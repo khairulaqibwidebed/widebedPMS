@@ -10,13 +10,14 @@
         <div class="invi-head">
           <span class="invi-pic"><img v-if="item.photo" :src="item.photo" alt=""></span>
           <div>
-            <div class="invi-tags"><span class="muted" v-if="item.code">{{ item.code }}</span><span class="pill" :class="STOCK_PILL[stockState(item)].tone">{{ STOCK_PILL[stockState(item)].label }}</span>
+            <div class="invi-tags"><span class="muted invi-code">{{ item.code || 'No code yet' }}</span><span class="pill" :class="STOCK_PILL[stockState(item)].tone">{{ STOCK_PILL[stockState(item)].label }}</span>
               <span class="pill grey" v-if="item.active === false">Switched off</span></div>
             <h1>{{ item.name }}</h1>
             <div class="sub">{{ `${item.category} · counted by the ${item.unit} · low stock below ${item.min || 0}${item.borrowable ? ' · staff borrow and return it' : ''}` }}</div>
           </div>
         </div>
         <div class="head-tools" v-if="canEdit">
+          <button type="button" class="btn" @click="openEdit()">Edit</button>
           <button type="button" class="btn" @click="open('return')">Record return</button>
           <button type="button" class="btn" v-if="stores.length > 1" @click="open('move')">Move between stores</button>
           <button type="button" class="btn btn-primary" @click="open('receive')">+ Receive stock</button>
@@ -27,6 +28,11 @@
         <div class="card kpi"><div class="label">All store rooms</div><div class="value">{{ total(item) }}</div><div class="hint">{{ `Low stock below ${item.min || 0}` }}</div></div>
         <div class="card kpi" v-for="s in stores.slice(0, item.borrowable ? 2 : 3)" :key="s.id"><div class="label">{{ s.name }}</div><div class="value">{{ inStore(item, s.id) }}</div><div class="hint">{{ lastCount(s.id) }}</div></div>
         <div class="card kpi" v-if="item.borrowable"><div class="label">Out with staff</div><div class="value" :class="{ alert: item.out }">{{ item.out || 0 }}</div><div class="hint">Borrowed, not returned yet</div></div>
+      </section>
+
+      <section class="card invi-price" aria-label="Price we pay">
+        <div class="card-head"><h2>Price we pay per unit</h2><span class="muted small">{{ item.costAt ? `Last changed ${stampText(item.costAt)}` : 'Optional. Enter it on Receive stock or on the item.' }}</span></div>
+        <PriceChart :points="priceHistory(item)" />
       </section>
 
       <div class="invi-cols">
@@ -40,7 +46,7 @@
                   <tr v-for="m in pageRows" :key="m.id" :class="{ picked: sel && sel.id === m.id }">
                     <td class="nowrap muted">{{ stampText(m.at) }}</td>
                     <td><span class="pill" :class="MOVE_TYPE[m.type]?.tone">{{ MOVE_TYPE[m.type]?.label || m.type }}</span><div class="muted small">{{ refText(m) }}</div></td>
-                    <td class="num"><b :class="m.qty < 0 ? 'out' : 'in'">{{ m.qty > 0 ? `+${m.qty}` : m.qty }}</b></td>
+                    <td class="num"><b :class="m.qty < 0 ? 'out' : 'in'">{{ m.qty > 0 ? `+${m.qty}` : m.qty }}</b><div class="muted small" v-if="m.unitPrice != null">{{ `@ ${rmText(m.unitPrice)}` }}</div></td>
                     <td><b>{{ m.type === 'issue' ? m.receivedByName : m.byName }}</b><div class="muted small">{{ [m.forWhat, m.note].filter(Boolean).join(' · ') }}</div></td>
                     <td><button type="button" class="link" v-if="(m.photoIds || []).length" @click="pick(m)">{{ `${m.photoIds.length} photo${m.photoIds.length > 1 ? 's' : ''}` }}</button><span class="muted small" v-else>—</span>
                       <div class="small" :class="proof(m).tone">{{ proof(m).text }}</div></td>
@@ -80,7 +86,10 @@
             <div class="field"><label for="mv-to">{{ drawer.kind === 'move' ? 'To' : 'Store room' }}</label>
               <select id="mv-to" class="input" v-model="drawer.storeId"><option v-for="s in stores" :key="s.id" :value="s.id">{{ s.name }}</option></select></div>
             <div class="field"><label for="mv-qty">How many</label><input id="mv-qty" class="input" type="number" min="1" inputmode="numeric" v-model.number="drawer.qty"></div>
+            <div class="field" v-if="drawer.kind === 'receive'"><label for="mv-price">Price paid per unit, RM (optional)</label>
+              <input id="mv-price" class="input" type="number" min="0" step="0.01" inputmode="decimal" v-model="drawer.unitPrice" :placeholder="item.cost != null ? `Last ${rmText(item.cost)}` : 'e.g. 18.50'"></div>
           </div>
+          <p class="help invi-pchg" v-if="drawer.kind === 'receive' && priceNote">{{ priceNote }}</p>
           <div class="field" v-if="drawer.kind === 'return'"><label for="mv-who">Returned by</label><input id="mv-who" class="input" v-model="drawer.fromName" maxlength="120" placeholder="Name, and the unit or job"></div>
           <div class="field"><label for="mv-note">{{ drawer.kind === 'receive' ? 'Supplier, PO or delivery order no. (optional)' : 'Note (optional)' }}</label><input id="mv-note" class="input" v-model="drawer.note" maxlength="300"></div>
           <div class="field" v-if="drawer.kind !== 'move'"><label>{{ drawer.kind === 'return' ? 'Photo of what came back' : 'Photo of the delivery order (optional)' }}</label>
@@ -92,6 +101,7 @@
       </aside>
     </div>
 
+    <ItemForm v-if="editing" :item="item" :categories="categories" :items="allItems" @close="editing = false" @saved="editing = false; go()" @deleted="$router.replace('/Procurement/inventory')" />
     <PhotoViewer :images="selPhotos" v-model="viewer.at" />
   </main>
 </template>
@@ -104,7 +114,9 @@ import { friendlyError } from '@/lib/finance-data.js';
 import { toast } from '@/lib/toast.js';
 import PhotoViewer from '@/components/PhotoViewer.vue';
 import CameraPhotos from '@/components/CameraPhotos.vue';
-import { loadSettings, loadItem, loadMovements, loadPhotos, receiveStock, moveStock, recordReturn, canManage, total, inStore, stockState,
+import ItemForm from './ItemForm.vue';
+import PriceChart from './PriceChart.vue';
+import { priceHistory, priceOf, rmText, loadItems, loadSettings, loadItem, loadMovements, loadPhotos, receiveStock, moveStock, recordReturn, canManage, total, inStore, stockState,
   STOCK_PILL, MOVE_TYPE, stampText, shortRef } from '@/lib/inventory.js';
 import { collection, documentId, getDocs, query, where } from 'firebase/firestore';
 import { db } from '@/lib/firebase.js';
@@ -113,13 +125,22 @@ const me = useSession();
 const TITLE = { receive: 'Receive stock', move: 'Move between store rooms', return: 'Record a return' };
 
 export default {
-  components: { PhotoViewer, CameraPhotos },
-  data() { return { STOCK_PILL, MOVE_TYPE, loading: true, busy: false, error: '', item: null, stores: [], moves: [], reqStatus: {}, sel: null, selPhotos: [], viewer: { at: null }, drawer: null }; },
-  computed: { canEdit() { return canManage(me); } },
+  components: { PhotoViewer, CameraPhotos, ItemForm, PriceChart },
+  data() { return { STOCK_PILL, MOVE_TYPE, loading: true, busy: false, error: '', item: null, stores: [], categories: [], allItems: [], editing: false, moves: [], reqStatus: {}, sel: null, selPhotos: [], viewer: { at: null }, drawer: null }; },
+  computed: {
+    canEdit() { return canManage(me); },
+    // "RM 2.00 → RM 3.00: up 50% on the last price" while typing the price paid
+    priceNote() {
+      const p = priceOf(this.drawer?.unitPrice), last = this.item?.cost;
+      if (p == null || last == null || !(last > 0)) return '';
+      const pct = (p - last) / last * 100;
+      return Math.abs(pct) < 0.05 ? `Same as the last price (${rmText(last)}).` : `${rmText(last)} → ${rmText(p)}: ${pct > 0 ? 'up' : 'down'} ${Math.abs(pct).toFixed(1)}% on the last price.`;
+    }
+  },
   watch: { '$route.params.id'() { this.go(); } },
   async mounted() { await this.go(); },
   methods: {
-    total, inStore, stockState, stampText,
+    total, inStore, stockState, stampText, priceHistory, rmText,
     storeName(id) { return (this.stores.find(s => s.id === id) || {}).name || id || ''; },
     refText(m) { return m.refType === 'request' ? `REQ ${shortRef(m.refId)}` : m.refType === 'count' ? `Count ${shortRef(m.refId)}` : m.type === 'move' && m.toStoreId ? `To ${this.storeName(m.toStoreId)}` : ''; },
     lastCount(storeId) {
@@ -139,7 +160,7 @@ export default {
       try {
         const id = this.$route.params.id;
         const [s, item, moves] = await Promise.all([loadSettings(), loadItem(id), loadMovements(id)]);
-        this.stores = s.stores; this.item = item; this.moves = moves;
+        this.stores = s.stores; this.categories = s.categories; this.item = item; this.moves = moves;
         // Confirmation state of the requests behind the handovers (one read of the open and done requests for these ids)
         const ids = [...new Set(moves.filter(m => m.refType === 'request').map(m => m.refId))];
         const st = {};
@@ -151,19 +172,24 @@ export default {
       } catch (e) { this.error = friendlyError(e, 'load this item'); }
       this.loading = false;
     },
+    // The other items are needed only when this one still has no code (so the new code can't clash)
+    async openEdit() {
+      if (!this.item.code && !this.allItems.length) this.allItems = await loadItems().catch(() => []);
+      this.editing = true;
+    },
     async pick(m) {
       this.sel = m; this.selPhotos = [];
       try { const p = await loadPhotos(m.photoIds); if (this.sel === m) this.selPhotos = p; } catch { /* stays empty */ }
     },
     open(kind) {
       const first = this.stores[0]?.id;
-      this.drawer = { kind, title: TITLE[kind], storeId: kind === 'move' ? (this.stores[1]?.id || first) : first, fromId: first, qty: null, note: '', fromName: '', photos: [], error: '' };
+      this.drawer = { kind, title: TITLE[kind], storeId: kind === 'move' ? (this.stores[1]?.id || first) : first, fromId: first, qty: null, unitPrice: '', note: '', fromName: '', photos: [], error: '' };
     },
     async save() {
       const d = this.drawer; d.error = ''; this.busy = true;
       try {
         const itemId = this.item.id;
-        if (d.kind === 'receive') await receiveStock(me, { itemId, storeId: d.storeId, qty: d.qty, note: d.note, photos: d.photos });
+        if (d.kind === 'receive') await receiveStock(me, { itemId, storeId: d.storeId, qty: d.qty, note: d.note, photos: d.photos, unitPrice: d.unitPrice });
         if (d.kind === 'move') await moveStock(me, { itemId, fromId: d.fromId, toId: d.storeId, qty: d.qty, note: d.note });
         if (d.kind === 'return') await recordReturn(me, { itemId, storeId: d.storeId, qty: d.qty, fromName: d.fromName, note: d.note, photos: d.photos });
         toast('Saved'); this.drawer = null; await this.go();
@@ -179,6 +205,10 @@ export default {
 .invi-head { display: flex; gap: 20px; align-items: flex-start; }
 .invi-pic { width: 96px; height: 96px; border-radius: 12px; background: var(--hover); overflow: hidden; flex: none; }
 .invi-pic img { width: 100%; height: 100%; object-fit: cover; }
+.invi-price { margin-bottom: 24px; }
+.invi-price .card-head { flex-wrap: wrap; gap: 8px; }
+.invi-pchg { margin: -6px 0 12px; }
+.invi-code { font-family: ui-monospace, Consolas, monospace; }
 .invi-tags { display: flex; gap: 8px; align-items: center; margin-bottom: 4px; font-size: 13px; }
 .invi-cols { display: flex; gap: 24px; flex-wrap: wrap; align-items: flex-start; }
 .invi-log { flex: 999 1 640px; min-width: 0; }

@@ -1995,11 +1995,24 @@ service cloud.firestore {
         && request.resource.data.categories is list && request.resource.data.categories.size() <= 30
         && request.resource.data.updatedBy == request.auth.uid;
     }
+    // Properties and units for the Request Items picker (not every role can read Portfolio). Inventory Full rebuilds it.
+    match /config/inventoryPlaces {
+      allow read: if anyStaff();
+      allow write: if invEdit()
+        && request.resource.data.keys().hasOnly(['list', 'updatedBy', 'updatedAt'])
+        && request.resource.data.list is list && request.resource.data.list.size() <= 1000
+        && request.resource.data.updatedBy == request.auth.uid;
+    }
 
     match /inventoryItems/{id} {
       allow read: if anyStaff();
-      allow create, update: if request.resource.data.keys().hasOnly(['code', 'name', 'category', 'unit', 'min', 'borrowable', 'photo', 'stock', 'out', 'active',
-             'createdAt', 'createdBy', 'createdByName', 'updatedAt', 'updatedBy', 'updatedByName'])
+      // code: given once (PREFIX-0001) and never changed after
+      // cost = the price we pay per unit (optional); prices = its history for the item page's line chart (120 at most)
+      allow create, update: if request.resource.data.keys().hasOnly(['code', 'name', 'category', 'unit', 'min', 'cost', 'costAt', 'prices', 'borrowable', 'photo', 'stock', 'out', 'active',
+             'lastMoveAt', 'createdAt', 'createdBy', 'createdByName', 'updatedAt', 'updatedBy', 'updatedByName'])
+        && (request.resource.data.get('cost', null) == null || (request.resource.data.cost is number && request.resource.data.cost >= 0))
+        && request.resource.data.get('prices', []) is list && request.resource.data.get('prices', []).size() <= 120
+        && (resource == null || resource.data.get('code', '') == '' || request.resource.data.code == resource.data.code)
         && request.resource.data.name is string && request.resource.data.name.size() > 0 && request.resource.data.name.size() <= 120
         && request.resource.data.min is number && request.resource.data.min >= 0
         && request.resource.data.stock is map && request.resource.data.stock.size() <= 20
@@ -2007,13 +2020,15 @@ service cloud.firestore {
         && request.resource.data.updatedBy == request.auth.uid
         && (resource == null || request.resource.data.createdBy == resource.data.createdBy)
         && invEdit();
-      allow delete: if isDirector();
+      // Only an item that never had stock (no lastMoveAt; the app also checks it has no log lines). Directors any.
+      allow delete: if isDirector() || (invEdit() && !('lastMoveAt' in resource.data) && resource.data.get('out', 0) == 0);
     }
 
     match /inventoryRequests/{id} {
       function reqKeys() {
-        return ['ref', 'uid', 'name', 'role', 'storeId', 'forWhat', 'reason', 'items', 'status', 'handedByUid', 'handedByName', 'handedAt',
-          'handNote', 'photoIds', 'rejectReason', 'confirmedAt', 'disputeNote', 'resolveNote', 'createdAt', 'updatedAt'];
+        return ['ref', 'uid', 'name', 'role', 'storeId', 'forWhat', 'propertyId', 'propertyName', 'unitId', 'unitCode', 'reason', 'items', 'status',
+          'handovers', 'handedByUid', 'handedByName', 'handedAt', 'handNote', 'shortReason', 'photoIds', 'rejectReason', 'confirmedAt', 'disputeNote',
+          'resolveNote', 'owedCancelReason', 'createdAt', 'updatedAt'];
       }
       allow read: if invView() || (anyStaff() && resource.data.uid == request.auth.uid);
       allow create: if request.resource.data.keys().hasOnly(reqKeys())
@@ -2022,23 +2037,32 @@ service cloud.firestore {
         && request.resource.data.forWhat is string && request.resource.data.forWhat.size() > 0 && request.resource.data.forWhat.size() <= 120
         && request.resource.data.get('reason', '') is string && request.resource.data.get('reason', '').size() <= 300
         && request.resource.data.photoIds == []
+        && request.resource.data.get('handovers', []) == []
         && anyStaff();
       // The requester: cancel while it is waiting
       allow update: if resource.data.status == 'pending' && changed().hasOnly(['status', 'updatedAt'])
         && request.resource.data.status == 'cancelled' && resource.data.uid == request.auth.uid;
-      // The requester: got everything, or something is wrong (with a note)
+      // The requester: got everything ('owed' when some items are still owed), or something is wrong (with a note)
       allow update: if resource.data.status == 'handedOver' && changed().hasOnly(['status', 'confirmedAt', 'disputeNote', 'updatedAt'])
-        && (request.resource.data.status == 'confirmed'
+        && (request.resource.data.status in ['confirmed', 'owed']
           || (request.resource.data.status == 'disputed' && request.resource.data.disputeNote is string
             && request.resource.data.disputeNote.size() >= 3 && request.resource.data.disputeNote.size() <= 300))
         && resource.data.uid == request.auth.uid;
-      // Inventory Full: hand over (1 to 4 photos), never their own request (a Director may)
-      allow update: if resource.data.status == 'pending'
-        && changed().hasOnly(['status', 'items', 'storeId', 'handedByUid', 'handedByName', 'handedAt', 'handNote', 'photoIds', 'updatedAt'])
+      // Inventory Full: hand over a new request or what is still owed (photos required, 12 kept at most), never their own (a Director may)
+      allow update: if resource.data.status in ['pending', 'owed']
+        && changed().hasOnly(['status', 'items', 'storeId', 'handedByUid', 'handedByName', 'handedAt', 'handNote', 'shortReason', 'photoIds', 'handovers', 'updatedAt'])
         && request.resource.data.status == 'handedOver' && request.resource.data.handedByUid == request.auth.uid
-        && request.resource.data.photoIds is list && request.resource.data.photoIds.size() > 0 && request.resource.data.photoIds.size() <= 4
+        && request.resource.data.photoIds is list && request.resource.data.photoIds.size() > 0 && request.resource.data.photoIds.size() <= 12
+        && request.resource.data.handovers is list && request.resource.data.handovers.size() <= 10
         && request.resource.data.items is list && request.resource.data.items.size() == resource.data.items.size()
         && invEdit() && (resource.data.uid != request.auth.uid || isDirector());
+      // Inventory Full: won't give what is still owed (a reason); the request is then done
+      allow update: if resource.data.status == 'owed'
+        && changed().hasOnly(['status', 'items', 'owedCancelReason', 'updatedAt'])
+        && request.resource.data.status == 'confirmed' && request.resource.data.owedCancelReason is string
+        && request.resource.data.owedCancelReason.size() >= 3 && request.resource.data.owedCancelReason.size() <= 300
+        && request.resource.data.items.size() == resource.data.items.size()
+        && invEdit();
       // Inventory Full: reject with a reason
       allow update: if resource.data.status == 'pending'
         && changed().hasOnly(['status', 'rejectReason', 'handedByUid', 'handedByName', 'updatedAt'])
@@ -2047,7 +2071,7 @@ service cloud.firestore {
         && invEdit();
       // Inventory Full: a "something is wrong" request sorted out (with a note)
       allow update: if resource.data.status == 'disputed' && changed().hasOnly(['status', 'resolveNote', 'updatedAt'])
-        && request.resource.data.status == 'resolved' && request.resource.data.resolveNote is string
+        && request.resource.data.status in ['resolved', 'owed'] && request.resource.data.resolveNote is string
         && request.resource.data.resolveNote.size() >= 3 && request.resource.data.resolveNote.size() <= 300
         && invEdit();
       allow delete: if false;
@@ -2058,12 +2082,13 @@ service cloud.firestore {
       allow read: if invView();
       allow create: if request.resource.data.by == request.auth.uid
         && request.resource.data.keys().hasOnly(['itemId', 'itemName', 'type', 'qty', 'storeId', 'toStoreId', 'balance', 'refType', 'refId', 'forWhat',
-             'note', 'photoIds', 'by', 'byName', 'receivedByUid', 'receivedByName', 'at'])
+             'note', 'photoIds', 'by', 'byName', 'receivedByUid', 'receivedByName', 'unitPrice', 'at'])
+        && (request.resource.data.get('unitPrice', null) == null || (request.resource.data.unitPrice is number && request.resource.data.unitPrice >= 0))
         && request.resource.data.type in ['receive', 'issue', 'return', 'adjust', 'move']
         && request.resource.data.qty is int && request.resource.data.itemId is string
         && request.resource.data.photoIds is list && request.resource.data.photoIds.size() <= 4
         && (request.resource.data.type != 'adjust' || isDirector())
-        && exists(docPath('inventoryItems', request.resource.data.itemId))
+        && existsAfter(docPath('inventoryItems', request.resource.data.itemId))   // after: bulk upload makes the item in the same write
         && invEdit();
       allow update, delete: if false;
     }
