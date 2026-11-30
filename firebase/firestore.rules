@@ -1,4 +1,5 @@
 rules_version = '2';
+// Draft 1.24, 30 Nov 2026 (Khairul): utilityBills linesOk allows up to 4 lines (Internet added as a utility kind). Nothing else changed.
 // Draft 1.23, 30 Nov 2026 (Khairul): MERGE of Neo's Inventory rules (his "Draft 1.20", firebase/firestore2, pushed as 2ce93fb) with
 //   Aircon Service (1.19 to 1.21) and Claims (1.22). Nothing else changed. Neo's own header text, kept here:
 //   Inventory access row ('inventory', Procurement group). Procurement have Base + Full by default (presetFor). KEEP IN STEP WITH
@@ -1494,7 +1495,7 @@ service cloud.firestore {
         return paid is number && paid >= 0 && paid <= d.total + 0.005
           && d.status == (paid > 0 && paid >= d.total - 0.005 ? 'paid' : (paid > 0.004 ? 'partly' : 'unpaid'));
       }
-      function linesOk(d) { return d.lines is list && d.lines.size() <= 3 && d.total is number && d.total >= 0; }
+      function linesOk(d) { return d.lines is list && d.lines.size() <= 4 && d.total is number && d.total >= 0; }
       function billKeys() {
         return ['bookingId', 'bookingNo', 'propertyId', 'propertyName', 'unitCode', 'tenantId', 'lines', 'total', 'lodgedAt', 'lodgedByUid',
           'lodgedByName', 'lodgedFrom', 'driveFolder', 'emailedAt', 'emailedByName', 'paid', 'status', 'paymentIds', 'lastPaymentId',

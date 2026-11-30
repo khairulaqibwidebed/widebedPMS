@@ -29,6 +29,8 @@ const LEADS = G('Leads & Agreements', 'handshake', [P('Owner Leads', '/Procureme
 const LEADS_DIR = G('Leads & Agreements', 'handshake', [...LEADS.items, P('Agreement Setup', '/Agreements/setup', 'filePen')]);
 // Marketing (20 Nov 2026): Agent Database follows its access tick (Marketing have it by default).
 const MARKETING = G('Marketing', 'megaphone', [P('Agent Database', '/Marketing/agents', 'users')]);
+// Procurement (30 Nov 2026): Inventory follows its access tick (Procurement have it by default); Request Items is for everyone.
+const PROCUREMENT = G('Procurement', 'package', [P('Inventory', '/Procurement/inventory', 'package'), P('Request Items', '/Procurement/request-items', 'listChecks')]);
 // Month-end order.
 const ACCOUNTING = G('Accounting', 'calculator', [P('Upload eZee Report', '/Finance/upload', 'upload'), P('Expenses & Others', '/Finance/expenses', 'receipt'),
   P('Month-End Payout', '/Finance/month-end', 'banknote'), P('Invoices & Receipts', '/Finance/invoices', 'files'), P('Claims', '/Finance/claims', 'coins'), P('Reports', '/Reports', 'pieChart')]);
@@ -43,7 +45,7 @@ const PLAYBOOK = G('Playbook', 'bookOpen', [P('Onboarding', '/Playbook/onboardin
 const SOPS = [P('SOPs', '/HR/sops', 'scrollText')];
 // Leave (26 Nov 2026): one item for everyone. Staff see their own leave; HR and Directors also the HR tabs (the page decides).
 const LEAVE = P('Leave', '/HR/leave', 'calendar');
-const HR_STAFF = G('HR', 'idCard', [P('Announcements', '/HR/announcements', 'megaphone'), LEAVE, P('Salary Advance', '/HR/salary-advance', 'coins'), P('Raise a Complaint', '/HR/raise-complaint', 'flag'), ...SOPS]);
+const HR_STAFF = G('HR', 'idCard', [P('Announcements', '/HR/announcements', 'megaphone'), LEAVE, P('Raise a Complaint', '/HR/raise-complaint', 'flag'), ...SOPS]);   // 30 Nov 2026: staff ask for a salary advance on My Claims (tab); HR and Directors keep Salary Advance below
 // Attendance (11 Nov 2026): Directors and HR only, never tickable.
 const ATTENDANCE = P('Attendance', '/HR/attendance', 'clock');
 const HR_DIR = G('HR', 'idCard', [P('Announcements', '/HR/announcements', 'megaphone'), ATTENDANCE, LEAVE, P('Salary Advance', '/HR/salary-advance', 'coins'), P('Raise a Complaint', '/HR/raise-complaint', 'flag'),
@@ -57,26 +59,26 @@ const MY_ACCOUNT = G('My Account', 'userCircle', [P('Profile & Appearance', '/Se
 export const TOP_ONLY = ['/Settings/roles', '/Settings/brand-logos', '/Settings/audit-log'];
 
 export const NAV = {
-  finance: [TOP, PORTFOLIO, LEADS, ACCOUNTING, PERFORMANCE, PLAYBOOK, HR_STAFF, MY_ACCOUNT],
-  director: [TOP, PORTFOLIO, LEADS_DIR, MARKETING, ACCOUNTING_DIR, PERFORMANCE_ADMIN, PLAYBOOK, HR_DIR,
+  finance: [TOP, PORTFOLIO, LEADS, PROCUREMENT, ACCOUNTING, PERFORMANCE, PLAYBOOK, HR_STAFF, MY_ACCOUNT],
+  director: [TOP, PORTFOLIO, LEADS_DIR, PROCUREMENT, MARKETING, ACCOUNTING_DIR, PERFORMANCE_ADMIN, PLAYBOOK, HR_DIR,
     G('Company Settings', 'settings', [P('Staff Accounts', '/Settings/staff', 'users'), P('Roles', '/Settings/roles', 'userCog'), P('Branch Management', '/Settings/branches', 'network'), P('Brand Logos', '/Settings/brand-logos', 'image'), P('Audit Log', '/Settings/audit-log', 'history')]),
     MY_ACCOUNT],
   // Portfolio is view-only for Operations, Procurement and Marketing (no fees, payouts or owner contact details).
   // 17 Nov 2026: Google Drive Folders (23 Nov: Branch Management) follows its access tick (Operations have it by default); navFor() adds it under Company Settings
-  operations: [TOP, PORTFOLIO, LEADS, PERFORMANCE, PLAYBOOK, HR_STAFF, MY_ACCOUNT],
+  operations: [TOP, PORTFOLIO, LEADS, PROCUREMENT, PERFORMANCE, PLAYBOOK, HR_STAFF, MY_ACCOUNT],
   // IT and HR: no Agreements (6 Nov 2026).
-  it: [TOP, PERFORMANCE, PLAYBOOK, HR_STAFF, MY_ACCOUNT],
-  hr: [TOP, PERFORMANCE_ADMIN, PLAYBOOK, HR_HR,
+  it: [TOP, PROCUREMENT, PERFORMANCE, PLAYBOOK, HR_STAFF, MY_ACCOUNT],
+  hr: [TOP, PROCUREMENT, PERFORMANCE_ADMIN, PLAYBOOK, HR_HR,
     G('Company Settings', 'settings', [P('Staff Accounts', '/Settings/staff', 'users'), P('Audit Log', '/Settings/audit-log', 'history')]),
     MY_ACCOUNT],
-  procurement: [TOP, PORTFOLIO, LEADS, PERFORMANCE, PLAYBOOK, HR_STAFF, MY_ACCOUNT],
-  marketing: [TOP, PORTFOLIO, LEADS, MARKETING, PERFORMANCE, PLAYBOOK, HR_STAFF, MY_ACCOUNT],
+  procurement: [TOP, PORTFOLIO, LEADS, PROCUREMENT, PERFORMANCE, PLAYBOOK, HR_STAFF, MY_ACCOUNT],
+  marketing: [TOP, PORTFOLIO, LEADS, PROCUREMENT, MARKETING, PERFORMANCE, PLAYBOOK, HR_STAFF, MY_ACCOUNT],
   // Housekeeping (17 Nov 2026): like IT to start; pages ticked for them are added by navFor()
-  housekeeping: [TOP, PERFORMANCE, PLAYBOOK, HR_STAFF, MY_ACCOUNT]
+  housekeeping: [TOP, PROCUREMENT, PERFORMANCE, PLAYBOOK, HR_STAFF, MY_ACCOUNT]
 };
 
 // Roles made on the Roles page start from this list (Agreements kept, as before); the pages they were ticked for are added by navFor().
-NAV.custom = [TOP, LEADS, PERFORMANCE, PLAYBOOK, HR_STAFF, MY_ACCOUNT];
+NAV.custom = [TOP, LEADS, PROCUREMENT, PERFORMANCE, PLAYBOOK, HR_STAFF, MY_ACCOUNT];
 const navOf = role => NAV[role] || NAV.custom;
 
 // Where a role lands after signing in: the Dashboard if they have one, otherwise the first page in their sidebar.

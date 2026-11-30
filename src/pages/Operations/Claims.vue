@@ -1,9 +1,18 @@
 <template>
   <main class="content soft-page">
     <div class="page-head">
-      <div><h1>My claims</h1><div class="sub">Claim back money you spent for the company. Need part of your salary early? Use <RouterLink to="/HR/salary-advance">Salary Advance</RouterLink> (HR).</div></div>
+      <div><h1>My claims</h1><div class="sub">Claim back money you spent for the company, or ask HR for part of your salary early (Salary advance tab).</div></div>
     </div>
 
+    <div class="tabs" v-if="!intern">
+      <button type="button" :class="{ on: tab === 'claims' }" @click="go('claims')">Claims</button>
+      <button type="button" :class="{ on: tab === 'advances' }" @click="go('advances')">Salary advance</button>
+    </div>
+
+    <!-- 30 Nov 2026: the staff side of Salary Advance (pages/HR/SalaryAdvance.vue, embedded). HR still works the requests under HR. -->
+    <SalaryAdvance v-if="tab === 'advances'" embedded />
+
+    <div v-show="tab === 'claims'">
     <div class="notice error" v-show="loadErr">{{ loadErr }}</div>
     <div class="notice ok" v-show="okMsg">{{ okMsg }}</div>
     <div class="loading-bar" v-show="loading"></div>
@@ -30,6 +39,7 @@
         </div>
       </Paged>
     </section>
+    </div>
 
     <!-- New claim -->
     <div class="modal-back" v-if="newOpen" @click.self="closeNew()" v-esc="() => closeNew()">
@@ -84,6 +94,7 @@
 // Data shape and flow: lib/claims.js.
 import { createClaim, newClaimId, watchMyClaims, withdrawClaim, TYPES, STATUS, STEP, PAY_METHODS, todayIso } from '@/lib/claims.js';
 import DriveFiles from '@/components/DriveFiles.vue';
+import SalaryAdvance from '@/pages/HR/SalaryAdvance.vue';
 import { friendlyError } from '@/lib/finance-data.js';
 import { rm, dmy } from '@/lib/format.js';
 import { useSession } from '@/stores/session.js';
@@ -93,9 +104,9 @@ const me = useSession();
 const blank = () => ({ type: '', amount: '', date: '', description: '', receiptsLink: '' });
 
 export default {
-  components: { DriveFiles },
+  components: { DriveFiles, SalaryAdvance },
   mixins: [liveMixin],
-  data() { return { TYPES, STEP, PAY_METHODS, list: [], loading: true, loadErr: '', okMsg: '', newOpen: false, newId: '', f: blank(), err: '', busy: false, sel: null, actErr: '' }; },
+  data() { return { intern: !!me.intern, tab: !me.intern && this.$route.query.tab === 'advances' ? 'advances' : 'claims', TYPES, STEP, PAY_METHODS, list: [], loading: true, loadErr: '', okMsg: '', newOpen: false, newId: '', f: blank(), err: '', busy: false, sel: null, actErr: '' }; },
   mounted() {
     this.liveUse('mine', watchMyClaims(me.user.uid, rows => {
       this.list = rows; this.loading = false;
@@ -106,6 +117,8 @@ export default {
   },
   methods: {
     rm, dmy, todayIso,
+    // The tab is kept in the address (?tab=advances) so a refresh or a notification lands on it
+    go(t) { this.tab = t; this.$router.replace({ query: t === 'advances' ? { tab: t } : {} }); },
     st(c) { return STATUS[c.status] || STATUS.submitted; },
     when(t) { return t?.toDate ? t.toDate().toLocaleDateString('en-GB', { day: 'numeric', month: 'short', year: 'numeric' }) : 'Just now'; },
     openNew() { this.f = blank(); this.err = ''; this.okMsg = ''; this.newId = newClaimId(); this.newOpen = true; },
