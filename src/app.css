@@ -1,17 +1,19 @@
-/* Widebed PMS. Colours follow the Figma "Widebed" theme. */
+/* Widebed PMS. Colours follow the Figma "Widebed" theme.
+   30 Nov 2026 redesign: Figtree for reading, Bricolage Grotesque for page titles and big numbers, cooler greys,
+   teal for good news, one easing curve for every movement. The sidebar keeps its light colours. */
 :root {
   --brand: #F26D4D;
   --accent: #C2452B;
   --accent-soft: #FDEBE6;
-  --bg: #F5F6F8;
+  --bg: #F3F4F6;
   --surface: #FFFFFF;
-  --border: #E5E7EB;
+  --border: #E3E6EB;
   --line: #EEF0F3;
-  --text: #1A1D23;
-  --text-2: #4B5260;
-  --muted: #7A8190;
-  --green: #1E7A4C;
-  --green-soft: #E6F4EC;
+  --text: #1B2330;
+  --text-2: #4A5363;
+  --muted: #6B7280;   /* was #7A8190: too faint for small grey text on white */
+  --green: #17705F;
+  --green-soft: #E1F2EE;
   --amber: #A66300;
   --amber-soft: #FDF3DC;
   --red: #C2452B;
@@ -19,7 +21,7 @@
   --red-soft: #FDEBE6;
   --blue: #2563A8;
   --blue-soft: #E5EFFA;
-  --radius: 12px;
+  --radius: 14px;
   --navy: var(--accent);
   --navy-soft: var(--accent-soft);
   --head: #F7F8FA;
@@ -31,8 +33,12 @@
   --ease: cubic-bezier(.2, .7, .3, 1);
   --fast: .15s;
   --med: .22s;
+  --slow: .26s;
 
-  font-family: 'Inter', system-ui, -apple-system, 'Segoe UI', Roboto, sans-serif;
+  /* Type: titles and big numbers in Bricolage Grotesque, everything else in Figtree */
+  --font-display: 'Bricolage Grotesque', 'Figtree', system-ui, sans-serif;
+
+  font-family: 'Figtree', 'Inter', system-ui, -apple-system, 'Segoe UI', Roboto, sans-serif;
   color: var(--text);
 }
 * { box-sizing: border-box; }
@@ -52,7 +58,7 @@ button { font: inherit; cursor: pointer; -webkit-tap-highlight-color: transparen
 
 /* ---------- Buttons ---------- */
 .btn { display: inline-flex; align-items: center; justify-content: center; gap: 8px;
-  height: 38px; padding: 0 16px; border-radius: 8px; border: 1px solid var(--border);
+  height: 38px; padding: 0 16px; border-radius: 10px; border: 1px solid var(--border);
   background: var(--surface); color: var(--text); font-weight: 600; white-space: nowrap;
   transition: background var(--fast), border-color var(--fast), color var(--fast), transform var(--fast); }
 .btn:active:not(:disabled) { transform: translateY(1px); }
@@ -80,7 +86,7 @@ button { font: inherit; cursor: pointer; -webkit-tap-highlight-color: transparen
 .login-card .lead { color: var(--muted); margin: 0 0 24px; }
 .field { display: grid; grid-template-columns: minmax(0, 1fr); gap: 6px; margin-bottom: 16px; }   /* minmax(0, …): a long placeholder or value can't push the field wider than its box (24 Nov 2026) */
 .field label { font-weight: 500; font-size: 13px; color: var(--text-2); }
-.input { height: 40px; border: 1px solid var(--border); border-radius: 8px; padding: 0 12px;
+.input { height: 40px; border: 1px solid var(--border); border-radius: 9px; padding: 0 12px;
   font: inherit; color: var(--text); background: var(--surface); width: 100%;
   transition: border-color var(--fast), outline-color var(--fast); }
 .input:focus { outline: 2px solid var(--brand); outline-offset: -1px; border-color: transparent; }
@@ -132,8 +138,8 @@ button { font: inherit; cursor: pointer; -webkit-tap-highlight-color: transparen
 
 .content { padding: 32px 40px 48px; max-width: none; width: 100%; margin: 0; box-sizing: border-box; }   /* sizing set in AppShell.vue */
 .page-head { display: flex; justify-content: space-between; align-items: flex-start; gap: 16px; flex-wrap: wrap; margin-bottom: 24px; }
-.page-head h1 { font-size: 28px; margin: 0; letter-spacing: -.01em; }
-.page-head .sub { color: var(--muted); margin-top: 4px; font-size: 13px; }
+.page-head h1 { font-family: var(--font-display); font-size: 34px; font-weight: 650; line-height: 1.1; margin: 0; letter-spacing: -.02em; }
+.page-head .sub { color: var(--muted); margin-top: 6px; font-size: 14px; max-width: 72ch; }
 .head-tools { display: flex; gap: 8px; align-items: center; flex-wrap: wrap; }
 /* Dashboards: the title on its own line, then the last-upload chip and the filters under it on the right. */
 .dash-head { flex-direction: column; align-items: stretch; gap: 12px; }
@@ -163,14 +169,14 @@ button { font: inherit; cursor: pointer; -webkit-tap-highlight-color: transparen
 .kpi-link.on { border-color: var(--accent); box-shadow: inset 0 0 0 1px var(--accent); }
 .kpi-link.on .label { color: var(--accent); }
 .card { background: var(--surface); border: 1px solid var(--border); border-radius: var(--radius); padding: 20px; min-width: 0; }
-.kpi .label { color: var(--text-2); font-size: 12px; transition: color var(--fast); }
-.kpi .value { font-size: 28px; font-weight: 700; margin: 2px 0; letter-spacing: -.01em; font-variant-numeric: tabular-nums; }
+.kpi .label { color: var(--text-2); font-size: 13px; font-weight: 500; transition: color var(--fast); }
+.kpi .value { font-family: var(--font-display); font-size: 32px; font-weight: 650; line-height: 1.2; margin: 2px 0; letter-spacing: -.02em; font-variant-numeric: tabular-nums; }
 .kpi .value.alert { color: var(--red); }
 .kpi .hint { color: var(--muted); font-size: 12px; }
 .grid-2 { display: grid; grid-template-columns: minmax(0,1fr) minmax(0,1fr); gap: 24px; align-items: start; }
 .stack { display: grid; gap: 24px; }
 .card-head { display: flex; justify-content: space-between; align-items: center; margin-bottom: 12px; }
-.card-head h2 { font-size: 15px; margin: 0; }
+.card-head h2 { font-size: 16px; font-weight: 700; margin: 0; }
 .rows { display: grid; }
 .row { display: flex; justify-content: space-between; align-items: center; gap: 12px; padding: 10px 0;
   border-bottom: 1px solid var(--line); font-size: 13px; }
@@ -405,11 +411,19 @@ button.link { background: none; border: 0; padding: 0; }
 
 /* ---------- Figma alignment (20 Oct): shared pieces used by every page ---------- */
 .crumb a { color: var(--navy); text-decoration: underline; text-underline-offset: 2px; }
-.tabs { display: flex; gap: 4px; border-bottom: 1px solid var(--border); margin: -4px 0 20px; overflow-x: auto; scrollbar-width: thin; }
-.tabs button, .tabs a { border: 0; background: none; padding: 12px 14px; color: var(--text-2); font-weight: 500; font-size: 14px;
-  border-bottom: 2px solid transparent; margin-bottom: -1px; white-space: nowrap; transition: color var(--fast), border-color var(--fast); }
+.tabs { display: flex; gap: 4px; margin: -4px 0 20px; box-shadow: inset 0 -1px 0 var(--border);
+  overflow-x: auto; overflow-y: hidden; scrollbar-width: thin; }
+/* 30 Nov 2026 fix: the tabs used to hang 1px below the row (margin-bottom: -1px) to cover its grey line. With overflow-x: auto
+   the row then had 1px to scroll and showed an up/down scroller. Now the grey line is a shadow inside the row, nothing hangs
+   out, and the row can't scroll up and down. Sideways swiping on phones still works. */
+.tabs button, .tabs a { position: relative; border: 0; background: none; padding: 12px 14px; color: var(--text-2); font-weight: 500; font-size: 14px;
+  white-space: nowrap; transition: color var(--fast); }
+/* The underline grows in under the picked tab and shrinks away under the old one */
+.tabs button::after, .tabs a::after { content: ''; position: absolute; left: 10px; right: 10px; bottom: 0; height: 2px; border-radius: 2px;
+  background: var(--navy); transform: scaleX(0); transition: transform var(--slow) var(--ease); }
 .tabs button:hover, .tabs a:hover { color: var(--text); }
-.tabs .on { color: var(--navy); font-weight: 600; border-bottom-color: var(--navy); }
+.tabs .on, .tabs [aria-selected="true"] { color: var(--text); font-weight: 600; }
+.tabs .on::after, .tabs [aria-selected="true"]::after { transform: scaleX(1); }
 .card > .table-wrap, .card .table-wrap { border-radius: 10px; }
 .card-intro { color: var(--muted); font-size: 12px; margin: -4px 0 14px; }
 .card-foot { display: flex; justify-content: space-between; align-items: center; gap: 12px; flex-wrap: wrap; margin-top: 14px; color: var(--muted); font-size: 12px; }
@@ -674,7 +688,7 @@ label.req::after { content: ' *'; color: #D93025; font-weight: 700; }
 /* ---------- Phones (PWA phase 1, 3 Nov 2026) ----------
    Shared rules that help every page. Page-by-page phone layouts come in phase 2. */
 @media (max-width: 860px) {
-  .page-head h1 { font-size: 22px; }
+  .page-head h1 { font-size: 26px; }
   .page-head { margin-bottom: 16px; }
   /* 16px text in fields stops iPhones zooming in when a field is tapped */
   .input, .select, select, textarea, .op-input { font-size: 16px; }
@@ -813,3 +827,27 @@ tr:hover .view-chev, .clickable:hover .view-chev, .view-chev-host:hover .view-ch
 .view-chev:hover, .view-chev:focus-visible { color: var(--theme-color, var(--brand)); transform: translateX(2px); }
 .view-chev:focus-visible { outline: 2px solid var(--brand); outline-offset: 1px; }
 td.chev-col { width: 1%; padding-left: 0; text-align: right; white-space: nowrap; }
+
+/* ---------- Redesign, 30 Nov 2026 ---------- */
+/* Pages fade in and rise 6px when they open. The old page simply leaves. (RouterView's page is the last thing in .main.) */
+.main > :last-child { animation: page-in .2s var(--ease); }
+@keyframes page-in { from { opacity: 0; transform: translateY(6px); } }
+
+/* Plain summary numbers (.kpi without .card) sit in one white band with thin lines between them, instead of floating
+   on the grey page. Clickable dashboard cards (.card.kpi) keep their own boxes. The lines are shadows, so a band of
+   3, 4 or 5 that wraps onto two rows still gets a line between every pair, and none on the outside edges. */
+.kpis:has(> .kpi:not(.card)) { gap: 0; background: var(--surface); border: 1px solid var(--border); border-radius: var(--radius); overflow: hidden; }
+.kpis > .kpi:not(.card) { padding: 18px 22px; min-width: 0; box-shadow: -1px 0 0 var(--line), 0 -1px 0 var(--line); }
+@media (max-width: 600px) { .kpis:has(> .kpi:not(.card)) { gap: 0 !important; } .kpis > .kpi:not(.card) { padding: 12px 14px; } }
+
+/* A smaller switch that sits inline in a toolbar (Today / This month / Last month). Same sliding highlight as .seg.slide. */
+.seg.inline { display: inline-grid; margin: 0; padding: 3px; }
+.seg.inline button { height: 30px; padding: 0 14px; white-space: nowrap; }
+.seg.inline.slide::before { top: 3px; bottom: 3px; left: 3px; width: calc((100% - 6px) / 2); }
+.seg.inline.slide:has(> button:nth-child(3))::before { width: calc((100% - 6px) / 3); }
+
+/* Cards and tables: rounder corners follow --radius; rows open and close smoothly */
+.table-wrap { border-radius: var(--radius); }
+.card > .table-wrap, .card .table-wrap { border-radius: 10px; }
+.modal, .drawer { border-radius: 16px; }
+.login-card .brand-name, .brand-name { font-family: var(--font-display); font-weight: 650; letter-spacing: -.01em; }
