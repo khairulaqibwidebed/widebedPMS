@@ -1,4 +1,6 @@
 rules_version = '2';
+// Draft 1.27, 30 Nov 2026 (Khairul): Tenant leads: Directors and Branch Directors delete a lead (offlineInquiries/{id}) that has no
+//   booking (bookingId empty) and is not Booked. Its private/main goes in the same batch (the private catch-all, finOrDir). Nothing else changed.
 // Draft 1.26, 30 Nov 2026 (Khairul): Neo's newer Inventory rules (his firestoer2, same Draft 1.20 header) merged in; only the "Procurement: Inventory" section changed. Housekeeping 1.25, Claims 1.22, Aircon 1.19 to 1.21 kept.
 // Draft 1.25, 30 Nov 2026 (Khairul): Housekeeping (Operations > Housekeeping, My Cleaning Tasks, tenant link /clean/<token>).
 //   Who: hkAdmin() = Directors, Branch Directors and Operations (a fixed list like Aircon, not a tick); isHK() = role 'housekeeping'.
@@ -901,7 +903,8 @@ service cloud.firestore {
             || (!changed().hasAny(['tenantId', 'bookingId']) && request.resource.data.status == 'booked' && bookingPaidNow(resource.data.get('bookingId', null))));
       // Draft 0.57: Stamp states (a Director copies the property's state onto the record; nothing else changes)
       allow update: if stampOnly();
-      allow delete: if false;
+      // Draft 1.27: a lead with no booking, Directors only (Tenant leads > open a lead > Delete)
+      allow delete: if resource.data.get('bookingId', null) == null && resource.data.get('status', '') != 'booked' && isDirector();
       // Contact details: Finance/Directors through the catch-all; the assignee here.
       match /private/{docId} {
         allow read: if isOps() && assignedToMe(id);

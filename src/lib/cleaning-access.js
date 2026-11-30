@@ -3,6 +3,8 @@
 import { dirLike } from '@/lib/access.js';
 
 export const HK_PATH = '/Operations/housekeeping';
+// 30 Nov 2026: Requests and Tenant links moved off Housekeeping to their own page (same people)
+export const CR_PATH = '/Operations/cleaning-requests';
 export const MY_TASKS_PATH = '/Housekeeping/tasks';
 // Directors, Branch Directors and Operations run Housekeeping (a fixed list like Aircon Service, not a tick)
 export const canHousekeeping = me => !!me?.role && (dirLike(me) || me.role === 'operations');

@@ -177,8 +177,8 @@ export default async function handler(req, res) {
       // Operations hear about it (same fields as services/notificationService.js send())
       { update: { name: docName(key, `notifications/${noteId}`), fields: toFields({
         recipientUid: null, recipientRole: 'operations', title: `Cleaning request: ${d.unitCode || 'a unit'}`.slice(0, 200),
-        message: `${d.tenantName || 'A tenant'} asked for ${type.label} on ${date} (${slot.label}). Review it on Housekeeping > Requests.`.slice(0, 600),
-        type: 'cleaning', link: '/Operations/housekeeping/requests', refId: id, readBy: [], starredBy: [], createdByUid: null, createdByName: 'Tenant link' }) },
+        message: `${d.tenantName || 'A tenant'} asked for ${type.label} on ${date} (${slot.label}). Review it on Facilities > Cleaning Requests.`.slice(0, 600),
+        type: 'cleaning', link: '/Operations/cleaning-requests/requests', refId: id, readBy: [], starredBy: [], createdByUid: null, createdByName: 'Tenant link' }) },
         currentDocument: { exists: false }, updateTransforms: [now('createdAt')] }
     ];
     const r = await fetch(`${base(key)}:commit`, { method: 'POST', headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${tok}` }, body: JSON.stringify({ writes }) });

@@ -6,15 +6,15 @@
          requests to review and assign. Links = one link per booking for the tenant. Points = done cleanings per housekeeper. -->
     <div class="page-head">
       <div>
-        <h1>Housekeeping</h1>
-        <div class="sub">Who is on duty where, tenant cleaning requests, the links tenants use, and housekeeping points.</div>
+        <h1>{{ view.title }}</h1>
+        <div class="sub">{{ view.sub }}</div>
       </div>
     </div>
 
     <div class="notice error" v-show="error">{{ error }}</div>
 
-    <div class="tabs" role="tablist" aria-label="Housekeeping">
-      <button v-for="t in TABS" :key="t.key" type="button" role="tab" :class="{ on: tab === t.key }" :aria-selected="String(tab === t.key)" @click="go(t.key)">
+    <div class="tabs" role="tablist" :aria-label="view.title">
+      <button v-for="t in view.tabs" :key="t.key" type="button" role="tab" :class="{ on: tab === t.key }" :aria-selected="String(tab === t.key)" @click="go(t.key)">
         {{ t.label }}<span class="pill amber hk-count" v-if="t.key === 'requests' && pendingCount">{{ pendingCount }}</span>
       </button>
     </div>
@@ -31,7 +31,9 @@
 
 <script>
 // Operations > Housekeeping (30 Nov 2026, Khairul). Data and rules: lib/cleaning.js (rules Draft 1.25).
-// One address per tab: /Operations/housekeeping/<roster|requests|links|points|settings>.
+// One address per tab. 30 Nov 2026: two pages share this component (same data):
+//   Housekeeping       /Operations/housekeeping/<roster|points|settings>
+//   Cleaning Requests  /Operations/cleaning-requests/<requests|links>
 // The requests and links are live (use-live), one listener per 30 properties (scoped()), at most 1000 each.
 import { collection, doc, getDoc, query, limit } from 'firebase/firestore';
 import { db } from '@/lib/firebase.js';
@@ -39,7 +41,7 @@ import { useSession } from '@/stores/session.js';
 import { scoped, getScoped, myProperties, NO_PROPERTY } from '@/lib/property-scope.js';
 import { liveMixin } from '@/lib/use-live.js';
 import { friendlyError } from '@/lib/finance-data.js';
-import { loadHkConfig, loadHousekeepers, HK_PATH } from '@/lib/cleaning.js';
+import { loadHkConfig, loadHousekeepers, HK_PATH, CR_PATH } from '@/lib/cleaning.js';
 import HkRoster from './housekeeping/HkRoster.vue';
 import HkRequests from './housekeeping/HkRequests.vue';
 import HkLinks from './housekeeping/HkLinks.vue';
@@ -47,24 +49,27 @@ import HkPoints from './housekeeping/HkPoints.vue';
 import HkSettings from './housekeeping/HkSettings.vue';
 
 const me = useSession();
-const TABS = [
-  { key: 'roster', label: 'Duty calendar' }, { key: 'requests', label: 'Requests' }, { key: 'links', label: 'Tenant links' },
-  { key: 'points', label: 'Points' }, { key: 'settings', label: 'Settings' }
-];
+const VIEWS = {
+  hk: { base: HK_PATH, title: 'Housekeeping', sub: 'Who is on duty where, housekeeping points and settings.',
+    tabs: [{ key: 'roster', label: 'Duty calendar' }, { key: 'points', label: 'Points' }, { key: 'settings', label: 'Settings' }] },
+  cr: { base: CR_PATH, title: 'Cleaning Requests', sub: 'Tenant cleaning requests to review and assign, and the links tenants use to ask.',
+    tabs: [{ key: 'requests', label: 'Requests' }, { key: 'links', label: 'Tenant links' }] }
+};
+const viewOf = route => (route.path.startsWith(CR_PATH) ? VIEWS.cr : VIEWS.hk);
 const merge = chunks => { const seen = new Set(), out = []; for (const list of chunks) for (const r of list || []) if (!seen.has(r.id)) { seen.add(r.id); out.push(r); } return out; };
 
 export default {
   mixins: [liveMixin],
   components: { HkRoster, HkRequests, HkLinks, HkPoints, HkSettings },
   data() {
-    return { TABS, tab: this.tabOf(this.$route), cfg: null, props: [], units: [], housekeepers: [], reqChunks: [], linkChunks: [], loading: true, ready: false, error: '' };
+    return { view: viewOf(this.$route), tab: this.tabOf(this.$route), cfg: null, props: [], units: [], housekeepers: [], reqChunks: [], linkChunks: [], loading: true, ready: false, error: '' };
   },
   computed: {
     requests() { return merge(this.reqChunks); },
     links() { return merge(this.linkChunks); },
     pendingCount() { return this.requests.filter(r => r.status === 'pending').length; }
   },
-  watch: { $route(to) { if (to.path.startsWith(HK_PATH)) this.tab = this.tabOf(to); } },
+  watch: { $route(to) { if (to.path.startsWith(HK_PATH) || to.path.startsWith(CR_PATH)) { this.view = viewOf(to); this.tab = this.tabOf(to); } } },
   async created() {
     const none = this.noProps();
     if (!none) {
@@ -84,8 +89,8 @@ export default {
     this.loading = false;
   },
   methods: {
-    tabOf(route) { const t = String(route.params.tab || ''); return TABS.some(x => x.key === t) ? t : 'roster'; },
-    go(key) { if (key !== this.tab) this.$router.replace(`${HK_PATH}/${key}`); },
+    tabOf(route) { const tabs = viewOf(route).tabs, t = String(route.params.tab || ''); return tabs.some(x => x.key === t) ? t : tabs[0].key; },
+    go(key) { if (key !== this.tab) this.$router.replace(`${this.view.base}/${key}`); },
     noProps() { const m = myProperties(me); return !!m && m.every(id => id === NO_PROPERTY); },
     // Properties and units of my properties, once per visit (as Aircon Service)
     async loadPlaces() {

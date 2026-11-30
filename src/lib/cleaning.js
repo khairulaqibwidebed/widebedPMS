@@ -25,7 +25,7 @@ import { db } from '@/lib/firebase.js';
 import { audit } from '@/lib/finance-data.js';
 import { myDay } from '@/lib/maintenance.js';
 
-export { HK_PATH, MY_TASKS_PATH, canHousekeeping, isHousekeeper } from '@/lib/cleaning-access.js';
+export { HK_PATH, CR_PATH, MY_TASKS_PATH, canHousekeeping, isHousekeeper } from '@/lib/cleaning-access.js';
 export { myDay };
 
 export const DEFAULT_HK_CFG = Object.freeze({
