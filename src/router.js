@@ -47,11 +47,12 @@ const routes = [
   ticked('/Finance/month-end', () => import('./pages/Finance/MonthEnd.vue'), 'Month-End Payout', 'monthEnd'),
   ticked('/Finance/invoices', () => import('./pages/Finance/Invoices.vue'), 'Invoices & Receipts', 'invoices'),
   ticked('/Finance/offline-payments', () => import('./pages/Finance/OfflinePayments.vue'), 'Offline Payments', 'offlinePayments'),
-  // Claims (30 Nov 2026): the Director approves, Finance checks and pays. Claims tick (Finance and Directors). Staff send theirs on /Operations/claims.
+  // Claims (30 Nov 2026): the Director approves, Finance checks and pays. Claims tick (Finance and Directors). Staff send theirs on /Claims.
   ticked('/Finance/claims', () => import('./pages/Finance/Claims.vue'), 'Claims', 'claims'),
 
   page('/Operations/issues', () => import('./pages/Operations/Issues.vue'), 'Issues', ALL),
-  page('/Operations/claims', () => import('./pages/Operations/Claims.vue'), 'My Claims', ALL),   // 30 Nov 2026: every role sends and follows their own claims
+  { path: '/Operations/claims', redirect: to => ({ path: '/Claims', query: to.query }) },   // old address (notifications sent before 30 Nov move)
+  page('/Claims', () => import('./pages/Claims/MyClaims.vue'), 'My Claims', ALL),   // 30 Nov 2026: every role sends and follows their own claims
   // 30 Nov 2026 (Khairul): Directors, Branch Directors, Operations and the "Maintenance" role only (lib/aircon.js)
   page(AIRCON_PATH, () => import('./pages/Operations/AirconService.vue'), 'Aircon Service', [], { allow: canAircon }),
   ticked('/Operations/offline-inquiries', () => import('./pages/Operations/SalesLeads.vue'), 'Tenant Leads', 'offlineInquiries'),

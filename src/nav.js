@@ -16,7 +16,7 @@ const G = (label, icon, items) => ({ label, icon, items });
 
 // 30 Nov 2026 (Khairul): Aircon Service under Issues, only for Directors, Branch Directors, Operations and "Maintenance" (only: below)
 // 30 Nov 2026 (Khairul): My Claims under Issues for every role (staff send claims; Finance pays them under Accounting > Claims). Place to be confirmed.
-const TOP = { items: [P('Dashboard', '/Dashboard', 'dashboard'), P('Issues', '/Operations/issues', 'alert'), P('My Claims', '/Operations/claims', 'receipt'),
+const TOP = { items: [P('Dashboard', '/Dashboard', 'dashboard'), P('Issues', '/Operations/issues', 'alert'), P('My Claims', '/Claims', 'receipt'),
   { ...P('Aircon Service', AIRCON_PATH, 'wind'), only: canAircon }] };
 // Owners, Properties and Bookings follow the Portfolio tick; Booking Forms, Offline Payments and Bulk Upload their own ticks.
 const PORTFOLIO = G('Portfolio', 'layers', [P('Owners', '/Portfolio/owners', 'user'), P('Properties', '/Portfolio/properties', 'building'),

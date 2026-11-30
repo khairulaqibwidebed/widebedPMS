@@ -35,7 +35,7 @@ const step = (me, action, note = '') => ({ at: Timestamp.now(), by: me.user.uid,
 const byNewest = (a, b) => ms(b.createdAt) - ms(a.createdAt) || String(b.ref).localeCompare(String(a.ref));
 export const todayIso = () => { const d = new Date(); return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`; };
 
-const financeLink = id => `/Finance/claims?id=${id}`, myLink = id => `/Operations/claims?id=${id}`;
+const financeLink = id => `/Finance/claims?id=${id}`, myLink = id => `/Claims?id=${id}`;
 const tellRole = (role, c, title, message = 'Open the claim for the details.') =>
   tell(notifyRole({ recipientRole: role, type: 'claim', refId: c.id, link: financeLink(c.id), title, message }));
 const tellStaff = (c, title, message = 'Open My claims for the details.') =>

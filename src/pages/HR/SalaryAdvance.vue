@@ -147,7 +147,7 @@ const TABS = ['requests', 'signature', 'log'];
 export default {
   components: { Advances, SignaturePad, ImageDrop },
   mixins: [liveMixin],
-  // embedded (30 Nov 2026): shown as the "Salary advance" tab of My Claims (pages/Operations/Claims.vue): only the person's own
+  // embedded (30 Nov 2026): shown as the "Salary advance" tab of My Claims (pages/Claims/MyClaims.vue): only the person's own
   // advances, no page heading and no HR tabs. HR and Directors still open the full page from HR > Salary Advance.
   props: { embedded: { type: Boolean, default: false } },
   data() {
@@ -161,7 +161,7 @@ export default {
   async mounted() {
     // Staff without the HR tabs now use My Claims > Salary advance (old links and notifications land there)
     const hrSide = ['hr', 'director', 'branchDirector'].includes(me.role);
-    if (!this.embedded && !hrSide) { this.$router.replace({ path: '/Operations/claims', query: { tab: 'advances', ...(this.$route.query.id ? { id: this.$route.query.id } : {}) } }); return; }
+    if (!this.embedded && !hrSide) { this.$router.replace({ path: '/Claims', query: { tab: 'advances', ...(this.$route.query.id ? { id: this.$route.query.id } : {}) } }); return; }
     if (this.intern || this.staffSide) return;   // HR and Directors: the full page has no My advances list now (saves its reads)
     await this.load();
     const id = this.tab === 'mine' && this.$route.query.id, a = id && this.list.find(x => x.id === id);
