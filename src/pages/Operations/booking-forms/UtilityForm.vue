@@ -151,9 +151,8 @@ import { loadAllBookings, guestNames } from '@/lib/booking-search.js';
 import { kindLabel, KINDS, PILL, PAY_MODES, money, r2, datesText, statusPill, loadBills, newBill, linesProblem, linkBills, purposeText, billMailLink, billOf } from '@/lib/utility-bills.js';
 
 const MODES = [{ value: '', label: 'Choose method' }, ...PAY_MODES.map(x => ({ value: x, label: x }))];
-// Each line has its own period (13 Nov 2026): electricityFrom/electricityTo, waterFrom/waterTo, sewerageFrom/sewerageTo
-const blank = (from = '', to = '') => ({ electricity: '', electricityFrom: from, electricityTo: to, water: '', waterFrom: from, waterTo: to,
-  sewerage: '', sewerageFrom: from, sewerageTo: to, driveFolder: '' });
+// Each line has its own period (13 Nov 2026): <kind>, <kind>From, <kind>To for every kind in KINDS (Internet added 30 Nov 2026)
+const blank = (from = '', to = '') => ({ ...Object.fromEntries(KINDS.flatMap(k => [[k.key, ''], [k.key + 'From', from], [k.key + 'To', to]])), driveFolder: '' });
 const today = () => { const d = new Date(); return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`; };
 const blankPay = () => ({ on: false, date: today(), amount: '', mode: '', bankRef: '', docsLink: '' });
 const newId = c => doc(collection(db, c)).id;
@@ -175,7 +174,7 @@ export default {
     },
     billed() { return KINDS.filter(u => r2(this.f[u.key]) > 0); },
     picked() { return this.bookings.find(b => b.id === this.bookingId) || null; },
-    total() { return r2(r2(this.f.electricity) + r2(this.f.water) + r2(this.f.sewerage)); },
+    total() { return r2(KINDS.reduce((t, k) => t + r2(this.f[k.key]), 0)); },
     lines() { return KINDS.map(u => ({ kind: u.key, from: this.f[u.key + 'From'], to: this.f[u.key + 'To'], amount: this.f[u.key] })); },
     billLabel() { const b = this.picked; return [b?.unitCode || b?.unitId, b?.bookingNo || b?.id, 'utility'].filter(Boolean).join(' '); },
     payLabel() { const b = this.picked; return [this.pay.date, b?.unitCode || b?.unitId, this.tenant.name || this.names[b?.id] || '', 'utilities'].filter(Boolean).join(' '); },
@@ -316,7 +315,8 @@ export default {
 .util-body { margin-top: 14px; }
 .util-body h3 { font-size: 15px; margin: 0 0 12px; }
 .util-body h4 { font-size: 14px; margin: 0; }
-.bills { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(260px, 100%), 1fr)); gap: 12px; margin-bottom: 8px; }
+/* 30 Nov 2026: four kinds, two per row (one column under 900px, below) */
+.bills { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 12px; margin-bottom: 8px; }
 .bill { border: 1px solid var(--border); border-radius: 10px; padding: 12px 12px 0; min-width: 0; }
 .bill :deep(input[type=number]), .pay-grid :deep(input[type=number]) { -moz-appearance: textfield; appearance: textfield; }
 .bill :deep(input[type=number]::-webkit-outer-spin-button), .bill :deep(input[type=number]::-webkit-inner-spin-button) { -webkit-appearance: none; margin: 0; }

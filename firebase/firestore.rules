@@ -1,9 +1,31 @@
 rules_version = '2';
-// Draft 1.20, 30 Nov 2026: Inventory access row ('inventory', Procurement group). Procurement have Base + Full by default
-//   (presetFor). KEEP IN STEP WITH PRESETS in lib/access.js. New collections (Procurement > Inventory, lib/inventory.js):
-//   config/inventory (store rooms, categories), inventoryItems, inventoryRequests, inventoryMovements (add-only log),
-//   inventoryPhotos (add-only) and inventoryCounts. Rules in the "Procurement: Inventory" section. (Draft 1.19, Aircon Service, is published in the console but is not in this file yet:
-//   when merging, keep both.)
+// Draft 1.24, 30 Nov 2026 (Khairul): utilityBills linesOk allows up to 4 lines (Internet added as a utility kind). Nothing else changed.
+// Draft 1.23, 30 Nov 2026 (Khairul): MERGE of Neo's Inventory rules (his "Draft 1.20", firebase/firestore2, pushed as 2ce93fb) with
+//   Aircon Service (1.19 to 1.21) and Claims (1.22). Nothing else changed. Neo's own header text, kept here:
+//   Inventory access row ('inventory', Procurement group). Procurement have Base + Full by default (presetFor). KEEP IN STEP WITH
+//   PRESETS in lib/access.js. New collections (Procurement > Inventory, lib/inventory.js): config/inventory (store rooms, categories),
+//   inventoryItems, inventoryRequests, inventoryMovements (add-only log), inventoryPhotos (add-only) and inventoryCounts. Rules are
+//   in the "Procurement: Inventory" section. (Neo's file lacked the Aircon draft; it is in here now.)
+// Draft 1.22, 30 Nov 2026 (Khairul): Staff claims (My Claims, Finance > Claims). claims/{id} { ref, uid, name, type, amount, date,
+//   description, receiptsLink, status, history, + each step's fields }. Flow: submitted (staff) -> checking (Director approves) -> paid
+//   (Finance: payDate, payMethod, payRef, paySlipLink). The Director may switch the approval step off in config/claims
+//   { directorApproval }: new claims then start at checking (create checks the status against it). Staff withdraw at submitted or
+//   checking; the Director rejects at submitted, Finance (claims.edit) at checking, both with a reason. Read: the claim's own staff
+//   member, Directors, and anyone with the Claims tick (claims.view). Nobody deletes. New ticks claims.view / claims.edit (Finance
+//   preset). counters/claims numbers CL-0001. config/claims is readable by every staff member (the form reads it). Salary advances
+//   are not touched. KEEP IN STEP WITH PRESETS.finance in lib/access.js.
+// Draft 1.21, 30 Nov 2026 (Khairul): Aircon Service, named aircons. units/{id}.airconList [{ id, name, added? }] (1 to 20, names
+//   typed by staff) with aircons == its size; airconServices gains airconIds and airconNames (the aircons ticked as serviced,
+//   up to 20 each). Same people as 1.20 (airconStaff(), own properties; Directors all), only the aircon fields on a unit.
+// Draft 1.20, 30 Nov 2026 (Khairul): Aircon Service, aircons per unit. units/{id} gains aircons (whole number 1 to 50), airconsAt,
+//   airconsBy, airconsByName. Set from a unit's history popup on Aircon Service by the same people as airconServices
+//   (airconStaff(), their own properties; Directors all). Only those four fields may change in that update. No unit = 1 aircon.
+// Draft 1.19, 30 Nov 2026 (Khairul): Aircon Service (Operations > Aircon Service). airconServices/{id} { propertyId, propertyName,
+//   unitId, unitCode, serviceDate 'YYYY-MM-DD' (Malaysia time, never in the future), staffUids, staff [{ uid, name }], notes,
+//   createdBy, createdByName, createdAt, updatedBy, updatedByName, updatedAt }. Read, add and edit: Directors, Branch Directors,
+//   Operations and the role named "Maintenance" (airconStaff()), for the properties on their staff record (Directors all).
+//   Delete: Directors only. The Maintenance role may also read its own properties and their units (to pick them on the form).
+//   KEEP IN STEP WITH lib/aircon.js canAircon().
 // Draft 1.18, 27 Nov 2026 (Khairul): Owner booking requests from the Owner Portal. ownerBookingRequests/{id} is written ONLY by the
 //   portal's server (Admin key, bypasses rules); staff read it (same readers as Bookings) and Confirm or Decline a waiting request.
 //   An update may only change status (pending -> confirmed | declined) with decidedAt / decidedByUid / decidedByName / declineReason /
@@ -513,7 +535,7 @@ service cloud.firestore {
       return r == 'finance' ? ['reports.view', 'reports.edit', 'ezeeUpload.view', 'ezeeUpload.edit', 'expenses.view', 'expenses.edit',
           'monthEnd.view', 'monthEnd.edit', 'invoices.view', 'invoices.edit', 'offlinePayments.view', 'offlinePayments.edit',
           'owners.view', 'owners.edit', 'portfolio.view', 'portfolio.edit', 'bookings.view', 'bookings.edit',
-          'bulkUpload.view', 'bulkUpload.edit', 'offlineInquiries.view', 'offlineInquiries.edit', 'split.v2']
+          'bulkUpload.view', 'bulkUpload.edit', 'offlineInquiries.view', 'offlineInquiries.edit', 'claims.view', 'claims.edit', 'split.v2']   // Draft 1.22: claims
         : r == 'operations' ? ['owners.view', 'portfolio.view', 'bookings.view', 'bookings.edit', 'offlineInquiries.view', 'offlineInquiries.edit',
           'bookingForms.view', 'newOwnerListings.view', 'newOwnerListings.edit', 'offlinePayments.view', 'driveFolders.view', 'driveFolders.edit',
           'bookingSettings.edit', 'split.v2']   // Draft 1.01: bookingSettings.edit
@@ -668,6 +690,9 @@ service cloud.firestore {
       return { 'branchDirector': 'Branch Director', 'finance': 'Finance', 'it': 'IT', 'hr': 'HR', 'operations': 'Operations', 'procurement': 'Procurement', 'marketing': 'Marketing', 'housekeeping': 'Housekeeping' }
         .get(role(), exists(roleDoc(role())) ? get(roleDoc(role())).data.get('name', '-') : '-');   // a role made on the Roles page is tagged by its name
     }
+    // Draft 1.19: the custom role named "Maintenance" (Settings > Roles, any capitals); Aircon Service staff (lib/aircon.js)
+    function maintRole()   { return myIssueTag().trim().lower() == 'maintenance'; }
+    function airconStaff() { return isDirector() || opsRole() || maintRole(); }
     // Draft 0.80: people tagged on the ticket (assigneeUids) too. Cheap checks first (1000-step limit per request).
     function canSeeIssue(d) { return anyStaff() && (d.raisedByUid == request.auth.uid || request.auth.uid in d.get('assigneeUids', []) || isDirector() || myIssueTag() in d.tags); }
     // Draft 0.80: who works a ticket (In progress, tags, edit, complete): Directors, the tagged roles, the tagged people
@@ -783,6 +808,12 @@ service cloud.firestore {
       allow write: if isTopDirector();
     }
 
+    // Draft 1.22: claims settings. Every staff member reads it (a new claim starts at Submitted or Checking by it); the Director writes.
+    match /config/claims {
+      allow read: if anyStaff();
+      allow write: if isTopDirector() && request.resource.data.directorApproval is bool;
+    }
+
     // Owner Leads defaults (Draft 0.70): read by whoever starts a listing; written by Directors (config/{docId} above).
     match /config/ownerLeadDefaults {
       allow read: if anyStaff();
@@ -894,15 +925,18 @@ service cloud.firestore {
     match /counters/{name} {
       allow read: if (name == 'offlineInquiries' && finOrDir())
         || (name == 'tenants' && (finOrDir() || isOps() || bulkEzee()))
-        || (name == 'issues' && anyStaff());
+        || (name == 'issues' && anyStaff())
+        || (name == 'claims' && anyStaff());   // Draft 1.22
       allow create: if request.resource.data.next == 2 && (
            (name == 'offlineInquiries' && isDirector())
         || (name == 'tenants' && (finOrDir() || isOps() || bulkEzee()))
-        || (name == 'issues' && anyStaff()));
+        || (name == 'issues' && anyStaff())
+        || (name == 'claims' && anyStaff()));
       allow update: if request.resource.data.next == resource.data.next + 1 && (
            (name == 'offlineInquiries' && isDirector())
         || (name == 'tenants' && (finOrDir() || isOps() || bulkEzee()))
-        || (name == 'issues' && anyStaff()));
+        || (name == 'issues' && anyStaff())
+        || (name == 'claims' && anyStaff()));
       // Direct bookings.
       allow read: if name == 'offlineBookings' && (finOrDir() || isOps() || bulkEzee());
       allow create: if name == 'offlineBookings' && (finOrDir() || isOps() || bulkEzee()) && request.resource.data.next == 2;
@@ -1015,6 +1049,7 @@ service cloud.firestore {
 
     match /properties/{propertyId} {
       allow read: if staff() || portfolioViewer() || isHR();   // Draft 0.74: the AI Agent with Properties Base (portfolioViewer). Draft 0.79: HR again (0.65, lost in a merge)
+      allow get: if maintRole() && propertyId in myRec().get('properties', []);   // Draft 1.19: Aircon Service form, one property at a time
       // Draft 0.77: was `allow write: if portfolioEditor()`, which also let every Portfolio/Accounting editor delete a
       // property. Now only Directors delete a property or switch it off/on (`active`); editors still add and edit.
       allow create: if portfolioEditor();
@@ -1050,7 +1085,19 @@ service cloud.firestore {
     }
 
     match /units/{unitId} {
+      // Draft 1.20: Aircon Service staff set how many aircons a unit has (only these fields, their own properties; Directors all).
+      // Cheap field checks first (Firestore stops a request after 1000 checks).
+      // Draft 1.21: plus airconList [{ id, name, added? }] (named aircons), 1 to 20, and then aircons must equal its size.
+      allow update: if changed().hasOnly(['aircons', 'airconList', 'airconsAt', 'airconsBy', 'airconsByName'])
+        && request.resource.data.aircons is int && request.resource.data.aircons >= 1 && request.resource.data.aircons <= 50
+        && (request.resource.data.get('airconList', null) == null
+          || (request.resource.data.airconList is list && request.resource.data.airconList.size() >= 1
+            && request.resource.data.airconList.size() <= 20 && request.resource.data.airconList.size() == request.resource.data.aircons))
+        && request.resource.data.airconsAt == request.time && request.resource.data.airconsBy == request.auth.uid
+        && request.resource.data.airconsByName is string && request.resource.data.airconsByName.size() <= 80
+        && airconStaff() && (isDirector() || resource.data.get('propertyId', '') in myRec().get('properties', []));
       allow read: if staff() || portfolioViewer();
+      allow read: if maintRole() && resource.data.get('propertyId', '') in myRec().get('properties', []);   // Draft 1.19: Aircon Service form (own properties)
       allow create, update: if portfolioEditor();
       allow delete: if isDirector();   // safe delete: the page only offers it for units with no history
       // Operations: no terms (arrangement, fixed rent, fees).
@@ -1405,6 +1452,37 @@ service cloud.firestore {
       // Draft 0.72: only a Director deletes a payment (the page writes an audit line with what it was)
       allow delete: if isDirector();
     }
+    // Draft 1.19: Aircon Service records (Operations > Aircon Service). See the top of this file.
+    match /airconServices/{recId} {
+      // By property: Directors every record, others only the properties on their staff record (as utilityBills myProp)
+      function acProp(pid) { return isDirector() || pid in myRec().get('properties', []); }
+      function acKeys() {
+        return ['propertyId', 'propertyName', 'unitId', 'unitCode', 'serviceDate', 'staffUids', 'staff', 'notes', 'airconIds', 'airconNames',
+          'createdBy', 'createdByName', 'createdAt', 'updatedBy', 'updatedByName', 'updatedAt'];
+      }
+      // 'YYYY-MM-DD', not after today in Malaysia time (UTC+8)
+      function acDateOk(s) {
+        return s is string && s.matches('^[0-9]{4}-[0-9]{2}-[0-9]{2}$')
+          && timestamp.date(int(s.split('-')[0]), int(s.split('-')[1]), int(s.split('-')[2])) <= request.time + duration.value(8, 'h');
+      }
+      function acOk(d) {
+        return d.keys().hasOnly(acKeys()) && d.propertyId is string && d.propertyId.size() > 0 && d.unitId is string && d.unitId.size() > 0
+          && acDateOk(d.serviceDate) && d.staffUids is list && d.staffUids.size() > 0 && d.staffUids.size() <= 20
+          && d.staff is list && d.staff.size() <= 20 && d.get('notes', '') is string && d.get('notes', '').size() <= 1000
+          && d.get('airconIds', []) is list && d.get('airconIds', []).size() <= 20
+          && d.get('airconNames', []) is list && d.get('airconNames', []).size() <= 20
+          && d.updatedBy == request.auth.uid && d.updatedAt == request.time;
+      }
+      allow read: if airconStaff() && acProp(resource.data.get('propertyId', ''));
+      allow create: if airconStaff() && acOk(request.resource.data) && acProp(request.resource.data.propertyId)
+        && request.resource.data.createdBy == request.auth.uid && request.resource.data.createdAt == request.time;
+      // Anyone with access edits; who made it and when never change
+      allow update: if airconStaff() && acProp(resource.data.get('propertyId', '')) && acOk(request.resource.data)
+        && acProp(request.resource.data.propertyId) && request.resource.data.createdBy == resource.data.createdBy
+        && request.resource.data.createdByName == resource.data.createdByName && request.resource.data.createdAt == resource.data.createdAt;
+      allow delete: if isDirector();
+    }
+
     // Utility bills (Operations > Booking Forms > Utility Lodgment Form, the offline payment form, the booking drawer).
     // Draft 1.03: many per booking (auto ids); a leftover utilityBills/{bookingId} is one bill. See the top of this file.
     match /utilityBills/{billId} {
@@ -1417,7 +1495,7 @@ service cloud.firestore {
         return paid is number && paid >= 0 && paid <= d.total + 0.005
           && d.status == (paid > 0 && paid >= d.total - 0.005 ? 'paid' : (paid > 0.004 ? 'partly' : 'unpaid'));
       }
-      function linesOk(d) { return d.lines is list && d.lines.size() <= 3 && d.total is number && d.total >= 0; }
+      function linesOk(d) { return d.lines is list && d.lines.size() <= 4 && d.total is number && d.total >= 0; }
       function billKeys() {
         return ['bookingId', 'bookingNo', 'propertyId', 'propertyName', 'unitCode', 'tenantId', 'lines', 'total', 'lodgedAt', 'lodgedByUid',
           'lodgedByName', 'lodgedFrom', 'driveFolder', 'emailedAt', 'emailedByName', 'paid', 'status', 'paymentIds', 'lastPaymentId',
@@ -2604,8 +2682,49 @@ service cloud.firestore {
       allow delete: if false;
     }
 
-    match /advances/{id} {
+    // Draft 1.22: staff claims (see the header). Cheap field checks first, role checks last.
+    match /claims/{id} {
       function grows()     { return request.resource.data.history is list && request.resource.data.history.size() == resource.data.history.size() + 1; }
+      function from(a, b)  { return resource.data.status == a && request.resource.data.status == b; }
+      function onlyKeys(k) { return changed().hasOnly(['status', 'history', 'updatedAt'].concat(k)); }
+      function mine()      { return signedIn() && resource.data.uid == request.auth.uid; }
+      function dirOn()     { return !exists(/databases/$(database)/documents/config/claims) || get(/databases/$(database)/documents/config/claims).data.get('directorApproval', true) == true; }
+      function claimsFull() { return anyStaff() && can('claims.edit'); }
+
+      allow read: if mine() || isDirector() || (anyStaff() && can('claims.view'));
+      allow create: if signedIn() && request.resource.data.uid == request.auth.uid && anyStaff()
+        && newKeysOnly(['ref', 'uid', 'name', 'type', 'amount', 'date', 'description', 'receiptsLink', 'status', 'history', 'createdAt', 'updatedAt'])
+        && request.resource.data.status == (dirOn() ? 'submitted' : 'checking')
+        && request.resource.data.ref is string && request.resource.data.name is string
+        && request.resource.data.type in ['transport', 'medical', 'meals', 'entertainment', 'supplies', 'other']
+        && request.resource.data.amount is number && request.resource.data.amount > 0 && request.resource.data.amount < 1000000
+        && request.resource.data.date is string && request.resource.data.date.size() == 10
+        && request.resource.data.description is string && request.resource.data.description.size() > 0 && request.resource.data.description.size() <= 1000
+        && request.resource.data.receiptsLink is string && request.resource.data.receiptsLink.size() > 0
+        && request.resource.data.history is list && request.resource.data.history.size() == 1;
+      // Staff: withdraw their own claim before it is paid or rejected.
+      allow update: if mine() && (from('submitted', 'withdrawn') || from('checking', 'withdrawn')) && grows() && onlyKeys(['withdrawnAt']);
+      // Director: approve (submitted -> checking) or reject with a reason.
+      allow update: if from('submitted', 'checking') && grows() && onlyKeys(['approvedAt', 'approvedBy', 'approvedByName'])
+        && request.resource.data.approvedBy == request.auth.uid && isDirector();
+      allow update: if from('submitted', 'rejected') && grows() && onlyKeys(['rejectReason', 'rejectedAt', 'rejectedBy', 'rejectedByName'])
+        && request.resource.data.rejectReason is string && request.resource.data.rejectReason.size() > 0 && request.resource.data.rejectReason.size() <= 1000
+        && request.resource.data.rejectedBy == request.auth.uid && isDirector();
+      // Finance (Claims Full): reject with a reason, or mark paid with the date, how, reference and the Drive link of the payment slip.
+      allow update: if from('checking', 'rejected') && grows() && onlyKeys(['rejectReason', 'rejectedAt', 'rejectedBy', 'rejectedByName'])
+        && request.resource.data.rejectReason is string && request.resource.data.rejectReason.size() > 0 && request.resource.data.rejectReason.size() <= 1000
+        && request.resource.data.rejectedBy == request.auth.uid && claimsFull();
+      allow update: if from('checking', 'paid') && grows() && onlyKeys(['payDate', 'payMethod', 'payRef', 'paySlipLink', 'paidAt', 'paidBy', 'paidByName'])
+        && request.resource.data.payMethod in ['bank', 'tng', 'cash']
+        && request.resource.data.payDate is string && request.resource.data.payDate.size() == 10
+        && request.resource.data.payRef is string && request.resource.data.payRef.size() <= 120
+        && request.resource.data.paySlipLink is string && request.resource.data.paySlipLink.size() > 0
+        && request.resource.data.paidBy == request.auth.uid && claimsFull();
+      allow delete: if false;
+    }
+
+    match /advances/{id} {
+      function grows()    { return request.resource.data.history is list && request.resource.data.history.size() == resource.data.history.size() + 1; }
       function from(a, b)  { return resource.data.status == a && request.resource.data.status == b; }
       function onlyKeys(k) { return changed().hasOnly(['status', 'history', 'updatedAt'].concat(k)); }
       // HR moves a request on, never their own.

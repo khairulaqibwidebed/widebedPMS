@@ -9,11 +9,15 @@
 // Booking Forms and Offline Payments sit in Portfolio, Owner/Tenant Leads and Agreements in Leads & Agreements.
 // Tickable pages a role can't view are dropped by navFor(), so one list can serve several roles.
 import { can, navPerm } from './lib/access.js';
+import { canAircon, AIRCON_PATH } from './lib/aircon.js';
 
 const P = (label, to = null, icon = 'dot') => ({ label, to, icon });
 const G = (label, icon, items) => ({ label, icon, items });
 
-const TOP = { items: [P('Dashboard', '/Dashboard', 'dashboard'), P('Issues', '/Operations/issues', 'alert')] };
+// 30 Nov 2026 (Khairul): Aircon Service under Issues, only for Directors, Branch Directors, Operations and "Maintenance" (only: below)
+// 30 Nov 2026 (Khairul): My Claims under Issues for every role (staff send claims; Finance pays them under Accounting > Claims). Place to be confirmed.
+const TOP = { items: [P('Dashboard', '/Dashboard', 'dashboard'), P('Issues', '/Operations/issues', 'alert'), P('My Claims', '/Claims', 'receipt'),
+  { ...P('Aircon Service', AIRCON_PATH, 'wind'), only: canAircon }] };
 // Owners, Properties and Bookings follow the Portfolio tick; Booking Forms, Offline Payments and Bulk Upload their own ticks.
 const PORTFOLIO = G('Portfolio', 'layers', [P('Owners', '/Portfolio/owners', 'user'), P('Properties', '/Portfolio/properties', 'building'),
   P('Bookings', '/Portfolio/bookings', 'calendar'), P('Fees & Rates', '/Portfolio/fees-rates', 'percent'), P('Utility Lodgment Form', '/Operations/booking-forms', 'clipboard'),
@@ -29,10 +33,10 @@ const MARKETING = G('Marketing', 'megaphone', [P('Agent Database', '/Marketing/a
 const PROCUREMENT = G('Procurement', 'package', [P('Inventory', '/Procurement/inventory', 'package'), P('Request Items', '/Procurement/request-items', 'listChecks')]);
 // Month-end order.
 const ACCOUNTING = G('Accounting', 'calculator', [P('Upload eZee Report', '/Finance/upload', 'upload'), P('Expenses & Others', '/Finance/expenses', 'receipt'),
-  P('Month-End Payout', '/Finance/month-end', 'banknote'), P('Invoices & Receipts', '/Finance/invoices', 'files'), P('Reports', '/Reports', 'pieChart')]);
+  P('Month-End Payout', '/Finance/month-end', 'banknote'), P('Invoices & Receipts', '/Finance/invoices', 'files'), P('Claims', '/Finance/claims', 'coins'), P('Reports', '/Reports', 'pieChart')]);
 const ACCOUNTING_DIR = G('Accounting', 'calculator', [P('Upload eZee Report', '/Finance/upload', 'upload'), P('Expenses & Others', '/Finance/expenses', 'receipt'),
   P('Statement Approvals', '/Finance/statement-approvals', 'fileCheck'), P('Month-End Payout', '/Finance/month-end', 'banknote'),
-  P('Invoices & Receipts', '/Finance/invoices', 'files'), P('Reports', '/Reports', 'pieChart')]);
+  P('Invoices & Receipts', '/Finance/invoices', 'files'), P('Claims', '/Finance/claims', 'coins'), P('Reports', '/Reports', 'pieChart')]);
 // Everyone evaluates and is evaluated; only Director/HR (performance tick) also get Quarterly Management.
 const PERFORMANCE = G('Performance', 'chart', [P('My Performance', '/Performance/my', 'trendingUp'), P('COH Evaluations', '/Performance/coh', 'userCheck'), P('KPI Management', '/Performance/kpi', 'target'), P('TMS Performance', '/Performance/tms', 'listChecks')]);
 const PERFORMANCE_ADMIN = G('Performance', 'chart', [P('My Performance', '/Performance/my', 'trendingUp'), P('Quarterly Management', '/Performance/quarters', 'calendarRange'), P('COH Evaluations', '/Performance/coh', 'userCheck'), P('KPI Management', '/Performance/kpi', 'target'), P('TMS Performance', '/Performance/tms', 'listChecks'), P('Final Approval', '/Performance/approval', 'badgeCheck'), P('One To One Session', '/Performance/one-to-one', 'fileText')]);
@@ -41,7 +45,7 @@ const PLAYBOOK = G('Playbook', 'bookOpen', [P('Onboarding', '/Playbook/onboardin
 const SOPS = [P('SOPs', '/HR/sops', 'scrollText')];
 // Leave (26 Nov 2026): one item for everyone. Staff see their own leave; HR and Directors also the HR tabs (the page decides).
 const LEAVE = P('Leave', '/HR/leave', 'calendar');
-const HR_STAFF = G('HR', 'idCard', [P('Announcements', '/HR/announcements', 'megaphone'), LEAVE, P('Salary Advance', '/HR/salary-advance', 'coins'), P('Raise a Complaint', '/HR/raise-complaint', 'flag'), ...SOPS]);
+const HR_STAFF = G('HR', 'idCard', [P('Announcements', '/HR/announcements', 'megaphone'), LEAVE, P('Raise a Complaint', '/HR/raise-complaint', 'flag'), ...SOPS]);   // 30 Nov 2026: staff ask for a salary advance on My Claims (tab); HR and Directors keep Salary Advance below
 // Attendance (11 Nov 2026): Directors and HR only, never tickable.
 const ATTENDANCE = P('Attendance', '/HR/attendance', 'clock');
 const HR_DIR = G('HR', 'idCard', [P('Announcements', '/HR/announcements', 'megaphone'), ATTENDANCE, LEAVE, P('Salary Advance', '/HR/salary-advance', 'coins'), P('Raise a Complaint', '/HR/raise-complaint', 'flag'),
@@ -92,7 +96,7 @@ export function homeFor(role) {
 export function navFor(me) {
   const role = (me && me.role) || '';
   if (role === 'director') return NAV.director;
-  const allowed = it => { const perm = navPerm(it.to); return !perm || can(me, perm); };
+  const allowed = it => { if (it.only && !it.only(me)) return false; const perm = navPerm(it.to); return !perm || can(me, perm); };
   // Branch Directors (24 Nov 2026): the Director's sidebar minus the company-wide pages (and ticks they don't get)
   if (role === 'branchDirector') return NAV.director.map(g => ({ ...g, items: g.items.filter(it => !TOP_ONLY.includes(it.to) && allowed(it)) })).filter(g => g.items.length);
 

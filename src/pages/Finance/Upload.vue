@@ -835,10 +835,10 @@ export default {
 </script>
 
 <style scoped>
-.st-in { height: 34px; max-width: 220px; margin: 6px 0 0 6px; }
-.help.ask { color: var(--danger, #c0392b); margin-top: 4px; max-width: 320px; }
+.st-in { height: 2.125rem; max-width: 13.75rem; margin: 0.375rem 0 0 0.375rem; }
+.help.ask { color: var(--danger, #c0392b); margin-top: 0.25rem; max-width: 20rem; }
     /* Property name box shrinks on a phone instead of pushing the page sideways */
-    .prev-h { margin: 18px 0 8px; font-size: 15px; }
+    .prev-h { margin: 1.125rem 0 0.5rem; font-size: 0.9375rem; }
     .name-cell { min-width: 0; }
     .name-cell .input { max-width: 100%; }
 </style>

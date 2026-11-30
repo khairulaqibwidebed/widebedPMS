@@ -3,7 +3,7 @@
     <div class="page-head">
       <div>
         <h1>Bulk Upload</h1>
-        <div class="sub">Add many properties or owners at once from an Excel or CSV file. Check the preview, then save.</div>
+        <div class="sub">Add many unit owners, or eZee new and cancelled bookings, at once from a file. Check the preview, then save.</div>
       </div>
       <!-- 13 Nov 2026: turns a file in any layout into these templates -->
       <router-link class="btn" to="/Portfolio/bulk-upload/converter" title="Turn your own Excel or CSV into the template layout">Converter</router-link>
@@ -23,17 +23,10 @@
 
     <!-- What kind of file -->
     <div class="bu-kinds" role="tablist" aria-label="What are you uploading">
-      <button type="button" class="bu-kind" :class="{ on: kind === 'properties' }" :disabled="saving" @click="setKind('properties')">
-        <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 21V5l8-3 8 3v16h-6v-6h-4v6z"/></svg>
-        <span><b>Properties</b><small>One property per row</small></span>
-      </button>
+      <!-- 30 Nov 2026: Properties and Booking details buttons removed (their code below is kept, just not reachable) -->
       <button type="button" class="bu-kind" :class="{ on: kind === 'owners' }" :disabled="saving" @click="setKind('owners')">
         <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 12a4 4 0 100-8 4 4 0 000 8zm0 2c-4 0-8 2-8 5v1h16v-1c0-3-4-5-8-5z"/></svg>
         <span><b>Unit owners</b><small>Owners with their units, one unit per row</small></span>
-      </button>
-      <button type="button" class="bu-kind" :class="{ on: kind === 'bookings' }" :disabled="saving" @click="setKind('bookings')">
-        <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M7 2v2H5a2 2 0 00-2 2v14a2 2 0 002 2h14a2 2 0 002-2V6a2 2 0 00-2-2h-2V2h-2v2H9V2zm-2 8h14v10H5z"/></svg>
-        <span><b>Booking details</b><small>Willow "Booking Details" sheet · saved to Portfolio &gt; Bookings</small></span>
       </button>
       <!-- 24 Nov 2026: eZee new and cancelled reservations, checked against the PMS before anything is saved.
            25 Nov 2026: for everyone who can open Bulk Upload, like the other uploads (rules Draft 1.12); Monthly check removed. -->
@@ -463,7 +456,7 @@ export default {
   popups: { ok: 'done' },   // 16 Nov 2026: its messages show as corner popups (lib/page-popups.js)
   components: { PropertyPicker, OptionPicker, BulkEzee },
   data() {
-    return { base: import.meta.env.BASE_URL, kind: 'properties', ezeeBusy: false, ezeeStage: 1, dragging: false, loading: false, saving: false, savedSoFar: 0, error: '', done: '', fileName: '', columns: [], rows: [], sheetsNote: '',
+    return { base: import.meta.env.BASE_URL, kind: 'owners', ezeeBusy: false, ezeeStage: 1, dragging: false, loading: false, saving: false, savedSoFar: 0, error: '', done: '', fileName: '', columns: [], rows: [], sheetsNote: '',
       properties: [], driveStates: {}, propertyId: '', newProp: { name: '', code: '', state: '' }, sheets: [], sheet: '', parsed: markRaw({}), propHints: {}, sheetMap: {}, fix: null, bkCtx: null, bankFixes: {}, bankDraft: {}, bankErr: {}, tenantsMade: 0, tenantsLinked: 0 };
   },
   computed: {
@@ -1278,76 +1271,76 @@ export default {
 </script>
 
 <style scoped>
-    .bu-steps { margin: 0 0 16px; padding: 0; list-style: none; }
-    .bu-kinds { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(240px, 100%), 1fr)); gap: 12px; margin-bottom: 16px; }
-    .bu-kind { display: flex; align-items: center; gap: 14px; text-align: left; padding: 16px; border: 1.5px solid var(--border); border-radius: var(--radius); background: var(--surface); color: var(--text); cursor: pointer; }
-    .bu-kind svg { width: 40px; height: 40px; padding: 9px; border-radius: 10px; background: var(--chip); fill: var(--text-2); flex: none; }
-    .bu-kind b { display: block; font-size: 15px; }
-    .bu-kind small { color: var(--muted); font-size: 12.5px; }
+    .bu-steps { margin: 0 0 1rem; padding: 0; list-style: none; }
+    .bu-kinds { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(15rem, 100%), 1fr)); gap: 0.75rem; margin-bottom: 1rem; }
+    .bu-kind { display: flex; align-items: center; gap: 0.875rem; text-align: left; padding: 1rem; border: 1.5px solid var(--border); border-radius: var(--radius); background: var(--surface); color: var(--text); cursor: pointer; }
+    .bu-kind svg { width: 2.5rem; height: 2.5rem; padding: 0.5625rem; border-radius: 0.625rem; background: var(--chip); fill: var(--text-2); flex: none; }
+    .bu-kind b { display: block; font-size: 0.9375rem; }
+    .bu-kind small { color: var(--muted); font-size: 0.7812rem; }
     .bu-kind:hover { border-color: var(--accent); }
     .bu-kind.on { border-color: var(--accent); background: var(--accent-soft); }
     .bu-kind.on svg { background: var(--accent); fill: #fff; }
     .bu-kind:disabled { opacity: .6; cursor: default; }
-    .bu-stats { display: grid; grid-template-columns: repeat(auto-fit, minmax(140px, 1fr)); gap: 10px; margin-bottom: 10px; }
-    .bu-stat { padding: 12px 14px; border-radius: 10px; background: var(--chip); }
-    .bu-stat b { display: block; font-size: 24px; line-height: 1.1; }
-    .bu-stat span { font-size: 12.5px; color: var(--text-2); }
+    .bu-stats { display: grid; grid-template-columns: repeat(auto-fit, minmax(8.75rem, 1fr)); gap: 0.625rem; margin-bottom: 0.625rem; }
+    .bu-stat { padding: 0.75rem 0.875rem; border-radius: 0.625rem; background: var(--chip); }
+    .bu-stat b { display: block; font-size: 1.5rem; line-height: 1.1; }
+    .bu-stat span { font-size: 0.7812rem; color: var(--text-2); }
     .bu-stat.ok { background: var(--green-soft); } .bu-stat.ok b { color: var(--green); }
     .bu-stat.skip { background: var(--amber-soft); } .bu-stat.skip b { color: var(--amber); }
     .bu-stat.bad { background: var(--red-soft); } .bu-stat.bad b { color: var(--red); }
-    .bu-note { margin: 0 0 12px; font-size: 13px; color: var(--text-2); }
-    .card-head h2 { display: flex; align-items: center; gap: 10px; }
-    .file-badge { font-size: 11px; font-weight: 700; padding: 3px 7px; border-radius: 6px; background: var(--accent-soft); color: var(--accent); }
-    .bu-actions { position: sticky; bottom: 0; background: var(--surface); padding: 12px 0 0; border-top: 1px solid var(--line); }
-    .prop-card { margin-bottom: 16px; }
-    .tpl-row { display: flex; align-items: center; gap: 12px; flex-wrap: wrap; margin-top: 12px; }
+    .bu-note { margin: 0 0 0.75rem; font-size: 0.8125rem; color: var(--text-2); }
+    .card-head h2 { display: flex; align-items: center; gap: 0.625rem; }
+    .file-badge { font-size: 0.6875rem; font-weight: 700; padding: 0.1875rem 0.4375rem; border-radius: 0.375rem; background: var(--accent-soft); color: var(--accent); }
+    .bu-actions { position: sticky; bottom: 0; background: var(--surface); padding: 0.75rem 0 0; border-top: 1px solid var(--line); }
+    .prop-card { margin-bottom: 1rem; }
+    .tpl-row { display: flex; align-items: center; gap: 0.75rem; flex-wrap: wrap; margin-top: 0.75rem; }
     .tpl-row .help { margin: 0; flex: 1 1 260px; }
     .tpl-btn { text-decoration: none; }
     /* 25 Nov 2026: the eZee file types, where the other uploads have Download template */
-    .ez-types { display: flex; flex-direction: column; gap: 6px; flex: none; }
-    .ez-types span { font-size: 12.5px; font-weight: 600; padding: 3px 10px; border-radius: 999px; background: var(--surface-2, #EEF0F3); color: var(--text-2, #4A4F5A); white-space: nowrap; }
-    .prop-row { display: flex; gap: 12px; flex-wrap: wrap; align-items: flex-end; }
+    .ez-types { display: flex; flex-direction: column; gap: 0.375rem; flex: none; }
+    .ez-types span { font-size: 0.7812rem; font-weight: 600; padding: 0.1875rem 0.625rem; border-radius: 62.4375rem; background: var(--surface-2, #EEF0F3); color: var(--text-2, #4A4F5A); white-space: nowrap; }
+    .prop-row { display: flex; gap: 0.75rem; flex-wrap: wrap; align-items: flex-end; }
     .prop-row .field { margin: 0; min-width: 0; flex: 1 1 220px; }
     .prop-row :deep(.op), .sheet-map :deep(.op) { display: block; }
     .prop-row :deep(.op-btn), .sheet-map :deep(.op-btn) { width: 100%; }
     .prop-row :deep(.op-val), .sheet-map :deep(.op-val) { max-width: none; }
     .prop-row .field.code { flex: 0 1 120px; }
-    .sheet-map { margin-top: 12px; }
-    .sheet-map .select, .sheet-map .input { min-width: 160px; }
-    .sheet-map .code-in { min-width: 110px; width: 120px; }
-    .counts { display: flex; gap: 8px; flex-wrap: wrap; margin-bottom: 12px; }
-    .cols { margin-bottom: 12px; font-size: 13px; }
-    .sheets { margin: 0 0 8px; }
+    .sheet-map { margin-top: 0.75rem; }
+    .sheet-map .select, .sheet-map .input { min-width: 10rem; }
+    .sheet-map .code-in { min-width: 6.875rem; width: 7.5rem; }
+    .counts { display: flex; gap: 0.5rem; flex-wrap: wrap; margin-bottom: 0.75rem; }
+    .cols { margin-bottom: 0.75rem; font-size: 0.8125rem; }
+    .sheets { margin: 0 0 0.5rem; }
     .cols summary { cursor: pointer; color: var(--text-2); }
-    .cols .help { margin: 6px 0 0; word-break: break-word; }
+    .cols .help { margin: 0.375rem 0 0; word-break: break-word; }
     tr.dim td { color: var(--muted); }
     /* Preview cards */
     /* 9 cards a page in a 3 x 3 grid; 2 across on a tablet, 1 on a phone */
-    .bu-cards { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 12px; }
+    .bu-cards { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 0.75rem; }
     @media (max-width: 1100px) { .bu-cards { grid-template-columns: repeat(2, minmax(0, 1fr)); } }
     @media (max-width: 640px) { .bu-cards { grid-template-columns: minmax(0, 1fr); } }
-    .bu-card { display: flex; flex-direction: column; gap: 10px; padding: 14px 16px; border: 1px solid var(--border); border-left: 4px solid var(--green); border-radius: var(--radius); background: var(--surface); min-width: 0; }
+    .bu-card { display: flex; flex-direction: column; gap: 0.625rem; padding: 0.875rem 1rem; border: 1px solid var(--border); border-left: 4px solid var(--green); border-radius: var(--radius); background: var(--surface); min-width: 0; }
     .bu-card.skip { border-left-color: var(--amber); }
     .bu-card.error { border-left-color: var(--red); }
-    .bu-card-head { display: flex; justify-content: space-between; align-items: flex-start; gap: 10px; }
+    .bu-card-head { display: flex; justify-content: space-between; align-items: flex-start; gap: 0.625rem; }
     .bu-card-title { min-width: 0; }
-    .bu-card-title b { display: block; font-size: 15px; word-break: break-word; }
-    .bu-row { font-size: 11.5px; color: var(--muted); }
+    .bu-card-title b { display: block; font-size: 0.9375rem; word-break: break-word; }
+    .bu-row { font-size: 0.7188rem; color: var(--muted); }
     .bu-card-head .pill { flex: none; }
-    .bu-kv { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 8px 14px; margin: 0; }
+    .bu-kv { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 0.5rem 0.875rem; margin: 0; }
     .bu-kv div { min-width: 0; }
-    .bu-kv dt { font-size: 11.5px; color: var(--muted); }
-    .bu-kv dd { margin: 0; font-size: 13px; word-break: break-word; }
+    .bu-kv dt { font-size: 0.7188rem; color: var(--muted); }
+    .bu-kv dd { margin: 0; font-size: 0.8125rem; word-break: break-word; }
     .bu-kv .empty dd { color: var(--muted); }
-    .bu-card-note { margin: 0; padding: 8px 10px; border-radius: 8px; background: var(--chip); font-size: 12.5px; color: var(--text-2); }
+    .bu-card-note { margin: 0; padding: 0.5rem 0.625rem; border-radius: 0.5rem; background: var(--chip); font-size: 0.7812rem; color: var(--text-2); }
     .bu-card.error .bu-card-note { background: var(--red-soft); color: var(--text); }
     .bu-card.skip .bu-card-note { background: var(--amber-soft); }
     .bu-card .fix-btn { align-self: flex-start; margin-top: 0; }
-    .fix-btn { margin-top: 6px; }
-    .fix-grid { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 12px 16px; }
+    .fix-btn { margin-top: 0.375rem; }
+    .fix-grid { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 0.75rem 1rem; }
     .fix-grid :deep(.op), .fix-grid :deep(.op-btn) { display: block; width: 100%; }
-    .actions { display: flex; justify-content: space-between; align-items: center; gap: 12px; flex-wrap: wrap; margin-top: 16px; }
-.bank-fix { display: flex; flex-wrap: wrap; gap: 6px; align-items: center; margin-top: 8px; }
+    .actions { display: flex; justify-content: space-between; align-items: center; gap: 0.75rem; flex-wrap: wrap; margin-top: 1rem; }
+.bank-fix { display: flex; flex-wrap: wrap; gap: 0.375rem; align-items: center; margin-top: 0.5rem; }
 .bank-fix .input { flex: 1 1 180px; min-width: 0; }
 .bank-fix-err { width: 100%; color: var(--red); margin: 0; }
 </style>
