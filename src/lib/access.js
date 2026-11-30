@@ -40,6 +40,9 @@ export const PAGES = [
   { key: 'expenses',         label: 'Expenses & Others',             group: 'Accounting',     to: ['/Finance/expenses'] },
   { key: 'monthEnd',         label: 'Month-End Payout',              group: 'Accounting',     to: ['/Finance/month-end'] },
   { key: 'invoices',         label: 'Invoices & Receipts',           group: 'Accounting',     to: ['/Finance/invoices'] },
+  // 30 Nov 2026 (Khairul): staff claims. Base: read every claim. Full: check, pay and attach the payment slip. The Director approves
+  // (Directors only, not a tick). KEEP IN STEP WITH claims/{id} in firestore.rules (Draft 1.22).
+  { key: 'claims',           label: 'Claims (check and pay)',        group: 'Accounting',     to: ['/Finance/claims'] },
   { key: 'reports',          label: 'Reports',                       group: 'Accounting',     to: ['/Reports'] },
   { key: 'playbook',         label: 'Playbook (Onboarding, Business Model)', group: 'Content', to: [], editOnly: true },
   { key: 'sops',             label: 'HR SOP pages',                  group: 'Content',     to: [], editOnly: true },
@@ -141,7 +144,7 @@ export const AI_ROLE = 'ai';
 // What each role gets before any ticks are changed (today's sidebar for that role).
 // Directors are not listed: they can do everything. KEEP IN STEP WITH presetFor() in firestore.rules.
 export const PRESETS = {
-  finance: [...both('reports'), ...both('ezeeUpload'), ...both('expenses'), ...both('monthEnd'), ...both('invoices'),
+  finance: [...both('reports'), ...both('ezeeUpload'), ...both('expenses'), ...both('monthEnd'), ...both('invoices'), ...both('claims'),
     ...both('offlinePayments'), ...both('owners'), ...both('portfolio'), ...both('bookings'), ...both('bulkUpload'), ...both('offlineInquiries'),
     ...both('agreements'), ...both('renewals'), SPLIT_MARK, 'split.v4'],
   // 13 Nov 2026: Operations work owner listings too (Owner Leads Edit; Operations Setup is theirs)
@@ -227,6 +230,7 @@ export function navPerm(path) {
 // Can this person open a route? Tickable pages need their View tick; every other page follows the role list.
 export function canOpen(meta, me, allRoles = []) {
   if (!me || !me.role) return false;
+  if (meta.allow) return !!meta.allow(me);   // 30 Nov 2026: a fixed test, e.g. Aircon Service (lib/aircon.js canAircon)
   if (meta.need) return can(me, meta.need);   // 23 Nov 2026: one exact tick, e.g. 'bookingSettings.edit' (an Edit-only tick)
   if (meta.perm) return can(me, meta.perm + '.view');
   const roles = meta.roles || allRoles;
