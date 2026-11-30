@@ -83,6 +83,7 @@ const routes = [
   // Request Items is open to every staff member. /count is a fixed address, so it wins over :id below.
   ticked('/Procurement/inventory', () => import('./pages/Procurement/Inventory/Inventory.vue'), 'Inventory', 'inventory'),
   ticked('/Procurement/inventory/count', () => import('./pages/Procurement/Inventory/InventoryCount.vue'), 'Inventory', 'inventory', { title: 'Stock count' }),
+  ticked('/Procurement/inventory/upload', () => import('./pages/Procurement/Inventory/InventoryUpload.vue'), 'Inventory', 'inventory', { title: 'Bulk upload items' }),
   ticked('/Procurement/inventory/:id', () => import('./pages/Procurement/Inventory/InventoryItem.vue'), 'Inventory', 'inventory', { title: 'Inventory item' }),
   page('/Procurement/request-items', () => import('./pages/Procurement/Inventory/RequestItems.vue'), 'Request Items', ALL),
 
