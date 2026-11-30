@@ -22,7 +22,8 @@ function localDriveApi() {
         const keys = ['DRIVE_SCRIPT_URL', 'DRIVE_SCRIPT_KEY', 'DRIVE_HR_SCRIPT_URL', 'DRIVE_HR_SCRIPT_KEY', 'GOOGLE_OAUTH_CLIENT_ID', 'GOOGLE_OAUTH_CLIENT_SECRET', 'GOOGLE_OAUTH_REFRESH_TOKEN', 'GOOGLE_SERVICE_ACCOUNT_JSON', 'DRIVE_ROOT_FOLDER_ID', 'FIREBASE_API_KEY'];
         console.log('[drive] ' + keys.map(k => `${k}: ${process.env[k] ? process.env[k].length + ' chars' : 'MISSING'}`).join(' | '));
       } else console.warn('[drive] vercel-drive.env.local not found next to package.json: uploads will say the Drive settings are missing.');
-      server.middlewares.use('/api/drive', (req, res) => {
+      // 30 Nov 2026: also api/cleaning.js (the tenant cleaning link); it needs FIREBASE_ADMIN_JSON in the same file
+      for (const name of ['drive', 'cleaning']) server.middlewares.use('/api/' + name, (req, res) => {
         const chunks = [];
         req.on('data', c => chunks.push(c));
         req.on('end', async () => {
@@ -31,9 +32,9 @@ function localDriveApi() {
             res.status = code => { res.statusCode = code; return res; };
             res.json = obj => { res.setHeader('Content-Type', 'application/json'); res.end(JSON.stringify(obj)); return res; };
             res.send = data => { res.end(Buffer.isBuffer(data) ? data : typeof data === 'string' ? data : Buffer.from(data)); return res; };
-            const mod = await server.ssrLoadModule('/api/drive.js');   // reloaded when the file changes
+            const mod = await server.ssrLoadModule(`/api/${name}.js`);   // reloaded when the file changes
             await mod.default(req, res);
-          } catch (e) { res.statusCode = 500; res.setHeader('Content-Type', 'application/json'); res.end(JSON.stringify({ error: e.message || 'Local drive function failed.' })); }
+          } catch (e) { res.statusCode = 500; res.setHeader('Content-Type', 'application/json'); res.end(JSON.stringify({ error: e.message || `Local ${name} function failed.` })); }
         });
       });
     }

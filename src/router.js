@@ -7,6 +7,7 @@ import { signOut } from 'firebase/auth';
 import { auth, ALLOWED_ROLES, markSeen } from './lib/firebase.js';
 import { canOpen } from './lib/access.js';
 import { canAircon, AIRCON_PATH } from './lib/aircon.js';
+import { canHousekeeping, isHousekeeper, HK_PATH, MY_TASKS_PATH } from './lib/cleaning-access.js';
 import { homeFor } from './nav.js';
 import { useSession } from './stores/session.js';
 
@@ -55,6 +56,12 @@ const routes = [
   page('/Claims', () => import('./pages/Claims/MyClaims.vue'), 'My Claims', ALL),   // 30 Nov 2026: every role sends and follows their own claims
   // 30 Nov 2026 (Khairul): Directors, Branch Directors, Operations and the "Maintenance" role only (lib/aircon.js)
   page(AIRCON_PATH, () => import('./pages/Operations/AirconService.vue'), 'Aircon Service', [], { allow: canAircon }),
+  // 30 Nov 2026 (Khairul): Housekeeping (duty calendar, tenant cleaning requests, tenant links, points). Directors, Branch
+  // Directors and Operations (lib/cleaning.js). One address per tab. Housekeepers have their own My Cleaning Tasks page.
+  page(HK_PATH + '/:tab(roster|requests|links|points|settings)?', () => import('./pages/Operations/Housekeeping.vue'), 'Housekeeping', [], { allow: canHousekeeping }),
+  page(MY_TASKS_PATH, () => import('./pages/Operations/MyCleaning.vue'), 'My Cleaning Tasks', [], { allow: isHousekeeper }),
+  // The tenant's cleaning request page: no sign-in. api/cleaning.js checks the link.
+  { path: '/clean/:token', component: () => import('./pages/Public/CleaningRequest.vue'), meta: { public: true, title: 'Cleaning request' } },
   ticked('/Operations/offline-inquiries', () => import('./pages/Operations/SalesLeads.vue'), 'Tenant Leads', 'offlineInquiries'),
   { path: '/Operations/sales-leads', redirect: to => ({ path: '/Operations/offline-inquiries', query: to.query }) },
   // One address per form (tabs); the old /Operations/booking-forms opens the Utility tab. The old Reservation address goes to New booking.

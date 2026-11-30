@@ -10,6 +10,7 @@
 // Tickable pages a role can't view are dropped by navFor(), so one list can serve several roles.
 import { can, navPerm } from './lib/access.js';
 import { canAircon, AIRCON_PATH } from './lib/aircon.js';
+import { canHousekeeping, isHousekeeper, HK_PATH, MY_TASKS_PATH } from './lib/cleaning-access.js';
 
 const P = (label, to = null, icon = 'dot') => ({ label, to, icon });
 const G = (label, icon, items) => ({ label, icon, items });
@@ -17,7 +18,9 @@ const G = (label, icon, items) => ({ label, icon, items });
 // 30 Nov 2026 (Khairul): Aircon Service under Issues, only for Directors, Branch Directors, Operations and "Maintenance" (only: below)
 // 30 Nov 2026 (Khairul): My Claims under Issues for every role (staff send claims; Finance pays them under Accounting > Claims). Place to be confirmed.
 const TOP = { items: [P('Dashboard', '/Dashboard', 'dashboard'), P('Issues', '/Operations/issues', 'alert'), P('My Claims', '/Claims', 'receipt'),
-  { ...P('Aircon Service', AIRCON_PATH, 'wind'), only: canAircon }] };
+  { ...P('Aircon Service', AIRCON_PATH, 'wind'), only: canAircon },
+  // 30 Nov 2026 (Khairul): Housekeeping for Directors, Branch Directors and Operations; My Cleaning Tasks for housekeepers (lib/cleaning.js)
+  { ...P('Housekeeping', HK_PATH, 'sparkle'), only: canHousekeeping }, { ...P('My Cleaning Tasks', MY_TASKS_PATH, 'listChecks'), only: isHousekeeper }] };
 // Owners, Properties and Bookings follow the Portfolio tick; Booking Forms, Offline Payments and Bulk Upload their own ticks.
 const PORTFOLIO = G('Portfolio', 'layers', [P('Owners', '/Portfolio/owners', 'user'), P('Properties', '/Portfolio/properties', 'building'),
   P('Bookings', '/Portfolio/bookings', 'calendar'), P('Fees & Rates', '/Portfolio/fees-rates', 'percent'), P('Utility Lodgment Form', '/Operations/booking-forms', 'clipboard'),
@@ -95,7 +98,8 @@ export function homeFor(role) {
 // same name, or as a new group just above My Account. NAV itself is never changed.
 export function navFor(me) {
   const role = (me && me.role) || '';
-  if (role === 'director') return NAV.director;
+  // Directors: everything, minus items only for another role (30 Nov 2026: My Cleaning Tasks is for housekeepers)
+  if (role === 'director') return NAV.director.map(g => ({ ...g, items: g.items.filter(it => !it.only || it.only(me)) }));
   const allowed = it => { if (it.only && !it.only(me)) return false; const perm = navPerm(it.to); return !perm || can(me, perm); };
   // Branch Directors (24 Nov 2026): the Director's sidebar minus the company-wide pages (and ticks they don't get)
   if (role === 'branchDirector') return NAV.director.map(g => ({ ...g, items: g.items.filter(it => !TOP_ONLY.includes(it.to) && allowed(it)) })).filter(g => g.items.length);
