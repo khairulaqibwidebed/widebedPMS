@@ -1,4 +1,9 @@
 rules_version = '2';
+// Draft 1.20, 30 Nov 2026: Inventory access row ('inventory', Procurement group). Procurement have Base + Full by default
+//   (presetFor). KEEP IN STEP WITH PRESETS in lib/access.js. New collections (Procurement > Inventory, lib/inventory.js):
+//   config/inventory (store rooms, categories), inventoryItems, inventoryRequests, inventoryMovements (add-only log),
+//   inventoryPhotos (add-only) and inventoryCounts. Rules in the "Procurement: Inventory" section. (Draft 1.19, Aircon Service, is published in the console but is not in this file yet:
+//   when merging, keep both.)
 // Draft 1.18, 27 Nov 2026 (Khairul): Owner booking requests from the Owner Portal. ownerBookingRequests/{id} is written ONLY by the
 //   portal's server (Admin key, bypasses rules); staff read it (same readers as Bookings) and Confirm or Decline a waiting request.
 //   An update may only change status (pending -> confirmed | declined) with decidedAt / decidedByUid / decidedByName / declineReason /
@@ -514,7 +519,8 @@ service cloud.firestore {
           'bookingSettings.edit', 'split.v2']   // Draft 1.01: bookingSettings.edit
         : r == 'it' ? ['split.v2']
         : r == 'hr' ? ['playbook.edit', 'sops.edit', 'split.v2']
-        : r == 'procurement' ? ['owners.view', 'portfolio.view', 'bookings.view', 'newOwnerListings.view', 'newOwnerListings.edit', 'split.v2']
+        : r == 'procurement' ? ['owners.view', 'portfolio.view', 'bookings.view', 'newOwnerListings.view', 'newOwnerListings.edit',
+          'inventory.view', 'inventory.edit', 'split.v2']   // Draft 1.20: inventory
         : r == 'marketing' ? ['owners.view', 'portfolio.view', 'bookings.view', 'newOwnerListings.view', 'newOwnerListings.edit', 'agents.view', 'agents.edit', 'split.v2']   // Draft 0.94: agents
         : r == 'ai' ? ['portfolio.view', 'split.v2']
         : r == 'housekeeping' ? ['split.v2']   // Draft 0.78
@@ -1972,6 +1978,120 @@ service cloud.firestore {
         allow write: if listingMover() && listingEditor() && docId == 'main';
         allow delete: if isDirector();   // Draft 0.67
       }
+    }
+
+    // ================= Procurement: Inventory (Draft 1.20) =================
+    // lib/inventory.js. Inventory Base reads stock, requests, the movement log and counts; Full receives, hands over (photos
+    // required), moves, records returns and counts. Every staff member reads the item list, asks for items and confirms (or
+    // flags) what they got. The movement log and photos are add-only. Only Directors approve a count or write a count adjustment.
+    function invView() { return !isAI() && canAny(['inventory.view', 'inventory.edit']); }
+    function invEdit() { return !isAI() && can('inventory.edit'); }
+
+    match /config/inventory {
+      allow read: if anyStaff();
+      allow write: if invEdit()
+        && request.resource.data.keys().hasOnly(['stores', 'categories', 'updatedBy', 'updatedByName', 'updatedAt'])
+        && request.resource.data.stores is list && request.resource.data.stores.size() > 0 && request.resource.data.stores.size() <= 20
+        && request.resource.data.categories is list && request.resource.data.categories.size() <= 30
+        && request.resource.data.updatedBy == request.auth.uid;
+    }
+
+    match /inventoryItems/{id} {
+      allow read: if anyStaff();
+      allow create, update: if request.resource.data.keys().hasOnly(['code', 'name', 'category', 'unit', 'min', 'borrowable', 'photo', 'stock', 'out', 'active',
+             'createdAt', 'createdBy', 'createdByName', 'updatedAt', 'updatedBy', 'updatedByName'])
+        && request.resource.data.name is string && request.resource.data.name.size() > 0 && request.resource.data.name.size() <= 120
+        && request.resource.data.min is number && request.resource.data.min >= 0
+        && request.resource.data.stock is map && request.resource.data.stock.size() <= 20
+        && request.resource.data.get('photo', '') is string && request.resource.data.get('photo', '').size() <= 120000
+        && request.resource.data.updatedBy == request.auth.uid
+        && (resource == null || request.resource.data.createdBy == resource.data.createdBy)
+        && invEdit();
+      allow delete: if isDirector();
+    }
+
+    match /inventoryRequests/{id} {
+      function reqKeys() {
+        return ['ref', 'uid', 'name', 'role', 'storeId', 'forWhat', 'reason', 'items', 'status', 'handedByUid', 'handedByName', 'handedAt',
+          'handNote', 'photoIds', 'rejectReason', 'confirmedAt', 'disputeNote', 'resolveNote', 'createdAt', 'updatedAt'];
+      }
+      allow read: if invView() || (anyStaff() && resource.data.uid == request.auth.uid);
+      allow create: if request.resource.data.keys().hasOnly(reqKeys())
+        && request.resource.data.uid == request.auth.uid && request.resource.data.status == 'pending'
+        && request.resource.data.items is list && request.resource.data.items.size() > 0 && request.resource.data.items.size() <= 30
+        && request.resource.data.forWhat is string && request.resource.data.forWhat.size() > 0 && request.resource.data.forWhat.size() <= 120
+        && request.resource.data.get('reason', '') is string && request.resource.data.get('reason', '').size() <= 300
+        && request.resource.data.photoIds == []
+        && anyStaff();
+      // The requester: cancel while it is waiting
+      allow update: if resource.data.status == 'pending' && changed().hasOnly(['status', 'updatedAt'])
+        && request.resource.data.status == 'cancelled' && resource.data.uid == request.auth.uid;
+      // The requester: got everything, or something is wrong (with a note)
+      allow update: if resource.data.status == 'handedOver' && changed().hasOnly(['status', 'confirmedAt', 'disputeNote', 'updatedAt'])
+        && (request.resource.data.status == 'confirmed'
+          || (request.resource.data.status == 'disputed' && request.resource.data.disputeNote is string
+            && request.resource.data.disputeNote.size() >= 3 && request.resource.data.disputeNote.size() <= 300))
+        && resource.data.uid == request.auth.uid;
+      // Inventory Full: hand over (1 to 4 photos), never their own request (a Director may)
+      allow update: if resource.data.status == 'pending'
+        && changed().hasOnly(['status', 'items', 'storeId', 'handedByUid', 'handedByName', 'handedAt', 'handNote', 'photoIds', 'updatedAt'])
+        && request.resource.data.status == 'handedOver' && request.resource.data.handedByUid == request.auth.uid
+        && request.resource.data.photoIds is list && request.resource.data.photoIds.size() > 0 && request.resource.data.photoIds.size() <= 4
+        && request.resource.data.items is list && request.resource.data.items.size() == resource.data.items.size()
+        && invEdit() && (resource.data.uid != request.auth.uid || isDirector());
+      // Inventory Full: reject with a reason
+      allow update: if resource.data.status == 'pending'
+        && changed().hasOnly(['status', 'rejectReason', 'handedByUid', 'handedByName', 'updatedAt'])
+        && request.resource.data.status == 'rejected' && request.resource.data.rejectReason is string
+        && request.resource.data.rejectReason.size() >= 3 && request.resource.data.rejectReason.size() <= 300
+        && invEdit();
+      // Inventory Full: a "something is wrong" request sorted out (with a note)
+      allow update: if resource.data.status == 'disputed' && changed().hasOnly(['status', 'resolveNote', 'updatedAt'])
+        && request.resource.data.status == 'resolved' && request.resource.data.resolveNote is string
+        && request.resource.data.resolveNote.size() >= 3 && request.resource.data.resolveNote.size() <= 300
+        && invEdit();
+      allow delete: if false;
+    }
+
+    // The movement log: one line per change in stock. Add-only. A count adjustment only by a Director (approving a count).
+    match /inventoryMovements/{id} {
+      allow read: if invView();
+      allow create: if request.resource.data.by == request.auth.uid
+        && request.resource.data.keys().hasOnly(['itemId', 'itemName', 'type', 'qty', 'storeId', 'toStoreId', 'balance', 'refType', 'refId', 'forWhat',
+             'note', 'photoIds', 'by', 'byName', 'receivedByUid', 'receivedByName', 'at'])
+        && request.resource.data.type in ['receive', 'issue', 'return', 'adjust', 'move']
+        && request.resource.data.qty is int && request.resource.data.itemId is string
+        && request.resource.data.photoIds is list && request.resource.data.photoIds.size() <= 4
+        && (request.resource.data.type != 'adjust' || isDirector())
+        && exists(docPath('inventoryItems', request.resource.data.itemId))
+        && invEdit();
+      allow update, delete: if false;
+    }
+
+    // Photos (handovers, returns, deliveries, shelves): a shrunk JPEG each. The person a handover was for reads its photos.
+    match /inventoryPhotos/{id} {
+      allow read: if invView() || (anyStaff() && resource.data.uid == request.auth.uid);
+      allow create: if request.resource.data.by == request.auth.uid
+        && request.resource.data.keys().hasOnly(['data', 'w', 'h', 'size', 'refId', 'uid', 'by', 'at'])
+        && request.resource.data.data is string && request.resource.data.data.size() <= 450000
+        && request.resource.data.data.matches('^data:image/jpeg;base64,.*')
+        && invEdit();
+      allow update, delete: if false;
+    }
+
+    // Stock counts: Inventory Full sends a blind count; a Director approves (the app writes the adjustments) or rejects.
+    match /inventoryCounts/{id} {
+      allow read: if invView();
+      allow create: if request.resource.data.by == request.auth.uid && request.resource.data.status == 'submitted'
+        && request.resource.data.keys().hasOnly(['storeId', 'storeName', 'lines', 'photoIds', 'note', 'status', 'by', 'byName', 'at'])
+        && request.resource.data.lines is list && request.resource.data.lines.size() > 0 && request.resource.data.lines.size() <= 400
+        && request.resource.data.photoIds is list && request.resource.data.photoIds.size() <= 3
+        && invEdit();
+      allow update: if resource.data.status == 'submitted'
+        && changed().hasOnly(['status', 'decidedBy', 'decidedByName', 'decidedAt', 'decideNote'])
+        && request.resource.data.status in ['approved', 'rejected'] && request.resource.data.decidedBy == request.auth.uid
+        && isDirector();
+      allow delete: if false;
     }
 
     // ================= Marketing: Agent Database (Draft 0.94) =================
