@@ -69,13 +69,14 @@ export const MAINT_STATUS = { pending: 'Pending', charged: 'Charged', progress: 
 export const maintStatus = t => t.status === 'deleted' ? 'cancelled' : t.status === 'done' && t.completion ? (t.billing?.status === 'charged' ? 'charged' : 'pending') : 'progress';
 
 export async function loadMaintenance(month, propertyId = '') {
-  const run = q => (propertyId ? getDocs(query(q, where('propertyId', '==', propertyId))) : getScoped(scoped(q)));
+  // per: the status `in` below has 3 values, so at most 10 properties per query (Firestore allows 30 combinations, 1 Dec 2026)
+  const run = (q, per) => (propertyId ? getDocs(query(q, where('propertyId', '==', propertyId))) : getScoped(scoped(q, 'propertyId', per ? { per } : {})));
   const issues = collection(db, 'issues');
   // Completed: by completion month (as before). The rest: every open / in progress / deleted Customer ticket, kept when
   // raised this month (equality filters only, so no extra Firestore index is needed).
   const [done, other] = await Promise.all([
     run(query(issues, where('type', '==', 'customer'), where('status', '==', 'done'), where('completion.month', '==', month))),
-    run(query(issues, where('type', '==', 'customer'), where('status', 'in', ['open', 'progress', 'deleted'])))]);
+    run(query(issues, where('type', '==', 'customer'), where('status', 'in', ['open', 'progress', 'deleted'])), 10)]);
   return [...done.docs, ...other.docs].map(d => ({ id: d.id, ...d.data() }))
     .filter(t => (t.status === 'done' ? !!t.completion : ticketMonth(t) === month))
     .sort((a, b) => a.id.localeCompare(b.id));
