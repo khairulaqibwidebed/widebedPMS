@@ -29,7 +29,7 @@
               <template v-for="r in pageRows" :key="r.key">
                 <tr :class="{ clickable: !!r.listingId }" @click="open(r)">
                   <td><!-- 17 Nov 2026: a lead not started shows only the Start button (no dash above it) -->
-                    <button v-if="!r.listingId && canStart && r.status === 'new'" class="btn btn-primary btn-sm lb-start" @click.stop="$emit('start', r.lead)" :disabled="busy">Start</button>
+                    <button v-if="startable(r)" class="btn btn-primary btn-sm lb-start" @click.stop="$emit('start', r.lead)" :disabled="busy">Start</button>
                     <b v-else>{{ r.listingId || '—' }}</b></td>
                   <td class="wrap">{{ r.subject || '—' }}</td>
                   <td>{{ r.property || '—' }}</td>
@@ -37,8 +37,8 @@
                   <td>{{ r.unitType || '—' }}</td>
                   <td class="num">{{ r.sizeSqft || '—' }}</td>
                   <td>{{ r.ownerName || '—' }}</td>
-                  <td><span v-if="!canSeeContact" class="muted">Restricted</span><template v-else>{{ r.listingId ? contactOf(r.listingId).ownerPhone || '—' : '—' }}</template></td>
-                  <td class="wrap"><span v-if="!canSeeContact" class="muted">Restricted</span><template v-else>{{ r.listingId ? contactOf(r.listingId).ownerEmail || '—' : '—' }}</template></td>
+                  <td><span v-if="!canSeeContact" class="muted">Restricted</span><template v-else>{{ rowContact(r).ownerPhone || '—' }}</template></td>
+                  <td class="wrap"><span v-if="!canSeeContact" class="muted">Restricted</span><template v-else>{{ rowContact(r).ownerEmail || '—' }}</template></td>
                   <td>{{ r.source || '—' }}</td>
                   <td>{{ full(r.date) || '—' }}</td>
                   <td class="nowrap">{{ r.listing ? stageText(r.listing) : '—' }}</td>
@@ -84,7 +84,7 @@
               <!-- 4. Remarks -->
               <div class="lb-rem" v-if="r.remarks"><span>Remarks</span><p>{{ r.remarks }}</p></div>
               <div class="lb-card-foot"><span class="muted">{{ [full(r.date), r.aging.text].filter(Boolean).join(' · ') }}</span>
-                <button v-if="!r.listingId && canStart && r.status === 'new'" class="btn btn-primary btn-sm" @click.stop="$emit('start', r.lead)" :disabled="busy">Start listing</button></div>
+                <button v-if="startable(r)" class="btn btn-primary btn-sm" @click.stop="$emit('start', r.lead)" :disabled="busy">Start listing</button></div>
             </article>
           </template>
         </div>
@@ -97,19 +97,20 @@
 
 <script>
 // Owner Leads list (13 Nov 2026, Khairul: Owner Leads and Listing Flow are one page). Every lead: the TMS Owner Leads
-// board cards not started yet (New, with Start) and every listing. Table by default, or Cards; the choice is remembered
+// board cards and website chat leads (1 Dec 2026) not started yet (New, with Start) and every listing. Table by default, or Cards; the choice is remembered
 // in this browser (wb.ownerLeadsView). Every status shows; the status cards and filters narrow the list.
-import { LEAD_STATUS, LEAD_KEYS, SOURCES, matches, full, listingLink, loadContact, stageText, stagesFor, stageDoneOf } from '@/lib/owner-leads.js';
+import { LEAD_STATUS, LEAD_KEYS, SOURCES, matches, full, listingLink, loadContact, loadWebLeadContact, stageText, stagesFor, stageDoneOf } from '@/lib/owner-leads.js';
 import OptionPicker from '@/components/OptionPicker.vue';
 
-const HINTS = { new: 'On the board, not started', progress: 'Owner interested', signed: 'Agreement signed', live: 'Handed over to Operations', cancelled: 'Owner not going ahead' };
+const HINTS = { new: 'Board cards and website leads, not started', progress: 'Owner interested', signed: 'Agreement signed', live: 'Handed over to Operations', cancelled: 'Owner not going ahead' };
 const VIEW_KEY = 'wb.ownerLeadsView';
 const readView = () => { try { return localStorage.getItem(VIEW_KEY) === 'cards' ? 'cards' : 'table'; } catch (_) { return 'table'; } };
 
 export default {
   components: { OptionPicker },
   // rows = leadRows(listings, leads); listings = the rows (toRow) for the stage column and progress
-  props: { rows: { type: Array, default: () => [] }, listings: { type: Array, default: () => [] }, loading: Boolean, busy: Boolean, canSeeContact: Boolean, canStart: Boolean },
+  // canStart = TMS cards (Directors and Procurement); canStartWeb = website leads (anyone who edits Owner Leads)
+  props: { rows: { type: Array, default: () => [] }, listings: { type: Array, default: () => [] }, loading: Boolean, busy: Boolean, canSeeContact: Boolean, canStart: Boolean, canStartWeb: Boolean },
   emits: ['start'],
   data() { return { LEAD_STATUS, LEAD_KEYS, SOURCES, HINTS, view: readView(), search: '', status: 'all', source: 'all', property: 'all', contacts: {} }; },
   computed: {
@@ -130,13 +131,16 @@ export default {
     count(k) { return this.rows.filter(r => r.status === k).length; },
     open(r) { if (r.listingId) this.$router.push(listingLink(r.listingId)); },
     progressOf(l) { const keys = stagesFor(l), done = keys.filter(k => stageDoneOf(l, k)).length; return { done, total: keys.length, pct: keys.length ? Math.round(done / keys.length * 100) : 0 }; },
-    // Owner phone and email, read once per listing as its row is shown (Directors, Procurement and Operations)
-    contactOf(id) {
-      if (!(id in this.contacts)) {
-        this.contacts[id] = { ownerPhone: '…', ownerEmail: '…' };
-        queueMicrotask(() => loadContact(id).then(c => { this.contacts[id] = c; }));
+    startable(r) { return !r.listingId && r.status === 'new' && (r.webId ? this.canStartWeb : this.canStart); },
+    // Owner phone and email, read once per listing or website lead as its row is shown (Directors, Procurement and Operations)
+    rowContact(r) { return r.listingId ? this.contactOf(r.listingId, loadContact) : r.webId ? this.contactOf(r.webId, loadWebLeadContact, 'web:') : {}; },
+    contactOf(id, load, prefix = '') {
+      const key = prefix + id;
+      if (!(key in this.contacts)) {
+        this.contacts[key] = { ownerPhone: '…', ownerEmail: '…' };
+        queueMicrotask(() => load(id).then(c => { this.contacts[key] = c; }));
       }
-      return this.contacts[id];
+      return this.contacts[key];
     }
   }
 };

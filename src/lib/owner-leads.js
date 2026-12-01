@@ -27,7 +27,7 @@ import { link, syncTask, moveOwnerLead, commentOwnerLead, deleteOwnerLead } from
 import { loadSharedVersions, sharedList } from '@/lib/shared-rates.js';
 import { DEFAULT_ARRANGEMENTS, feeType } from '@/lib/fee-types.js';
 import { createProperty, saveOwner, saveUnit, freshOwnerCode, forgetProperties, forgetUnits } from '@/lib/portfolio-data.js';
-import { newPropertyId, clashIn, stateOf } from '@/lib/states.js';
+import { newPropertyId, clashIn, stateOf, normState } from '@/lib/states.js';
 import { unitIdOf } from '@/lib/engine.js';
 import { loadBranches } from '@/lib/branches.js';
 
@@ -80,8 +80,33 @@ export const STATUS_MOVERS = ['director', 'branchDirector', 'procurement', 'oper
 // Who reads the Owner Leads board in the TMS (api/pms-task.js there)
 export const LEAD_READERS = ['director', 'branchDirector', 'procurement', 'marketing', 'operations'];
 export const UNIT_TYPES = ['Studio', '1 bedroom', '2 bedroom', '3 bedroom', '4+ bedroom'];
-// Same list as Tenant Leads (Operations/SalesLeads.vue)
-export const SOURCES = ['Walk-in', 'Phone call', 'WhatsApp', 'Referral', 'Agent', 'Other'];
+// Same list as Tenant Leads (Operations/SalesLeads.vue), plus Website chat (1 Dec 2026: owner leads from Willow)
+export const SOURCES = ['Walk-in', 'Phone call', 'WhatsApp', 'Referral', 'Agent', 'Website chat', 'Other'];
+
+// ---- Website owner leads (1 Dec 2026) ----
+// Owners who tapped "Yes, please contact me" in the website chat (Willow, the automation platform's "Widebed Website AI
+// chatbot" workflow). The platform writes them with its service account; nobody adds one here.
+//   websiteOwnerLeads/{chat id}             ownerName, property, state (as typed), unitType, rentType, bestTime, note,
+//                                           source 'Website chat', status new | started | notInterested, createdAt (ISO),
+//                                           sessionId, page; once started: listingId, startedAt/ByUid/ByName;
+//                                           Not interested: closeReason, closedAt/ByUid/ByName
+//   websiteOwnerLeads/{chat id}/private/main  phone, phoneKey, email (Directors, Procurement and Operations, like a listing's)
+// New ones show on Owner Leads as New (source Website chat). Start makes the NL listing and marks the lead started in the
+// same transaction, copying the phone and email into the listing's private part.
+export const WEB_LEADS = 'websiteOwnerLeads';
+const typeOf = t => UNIT_TYPES.find(x => x.toLowerCase() === String(t || '').trim().toLowerCase()) || '';
+// The remarks a website lead starts with: what the owner told Willow
+export function webLeadRemarks(w) {
+  return [w.rentType ? `Prefers ${w.rentType}.` : '', w.bestTime ? `Best time to call: ${w.bestTime}.` : '', w.note || '']
+    .map(x => String(x).trim()).filter(Boolean).join(' ');
+}
+// A website lead as the Owner Leads list and the Start listing popup use it (state as one of STATES, or '')
+export const webLeadOf = row => ({ ...row, web: true, state: normState(row.state), stateTyped: row.state || '', unitType: typeOf(row.unitType) || row.unitType || '' });
+export async function loadWebLeadContact(id) {
+  const p = await getDoc(doc(db, WEB_LEADS, id, 'private', 'main')).catch(() => null);
+  const c = p?.exists() ? p.data() : {};
+  return { ownerPhone: String(c.phone || ''), ownerEmail: String(c.email || '') };
+}
 
 export const STAGES = {
   agreement: { label: 'Service Agreement Signed', short: 'Agreement' },
@@ -790,11 +815,12 @@ async function sendRemarks(taskId, remarks) {
 }
 
 // A new listing (NL number from the counter, in one transaction). task = the TMS task it starts from, or null.
-export async function createListing(fields, contact, task) {
+// webLeadId (1 Dec 2026) = the website owner lead it starts from: marked started in the same transaction.
+export async function createListing(fields, contact, task, webLeadId = null) {
   const me = useSession();
   // State security (12 Nov 2026): every new listing is for one state; only staff in that state see it
   if (!fields.state) throw stop('Choose the state the listing is for.');
-  const h = entry(task ? `Started from the task system task "${task.title}".` : 'Started the listing.');
+  const h = entry(task ? `Started from the task system task "${task.title}".` : webLeadId ? 'Started from a website chat lead.' : 'Started the listing.');
   const defs = await loadLeadDefaults(true);   // Owner Leads > Defaults
   const branchId = await newLeadBranch(fields.state, me);   // 24 Nov 2026
   return runTransaction(db, async tx => {
@@ -802,17 +828,24 @@ export async function createListing(fields, contact, task) {
     const cs = await tx.get(cRef);
     const n = cs.exists() ? cs.data().next || 1 : 1, id = num('NL', n), ref = doc(db, 'newOwnerListings', id);
     if ((await tx.get(ref)).exists()) throw stop(`${id} already exists. Ask a Director to check counters/newOwnerListings.`);
+    const webRef = webLeadId ? doc(db, WEB_LEADS, webLeadId) : null;
+    if (webRef) {
+      const w = await tx.get(webRef);
+      if (!w.exists() || (w.data().status || 'new') !== 'new') throw stop('Someone already started or closed this website lead.');
+    }
     const first = String(fields.remarks || '').trim();
     const data = { ...blank(), ...fields, ...(first ? { remarks: first, remarksLog: [remarkEntry(first)] } : {}), stage: 1, status: 'progress', startedOn: nowIso().slice(0, 10),
-      tmsTaskId: task?.id || null, tmsSync: task ? { linked: false, pending: true, pendingNote: '', error: '', at: '' } : null,
+      tmsTaskId: task?.id || null, ...(webLeadId ? { websiteLeadId: webLeadId } : {}), tmsSync: task ? { linked: false, pending: true, pendingNote: '', error: '', at: '' } : null,
       createdByUid: me.user.uid, createdByName: me.name, createdAt: serverTimestamp(), updatedAt: serverTimestamp(), history: [h], branchId };
     data.setup = { ...data.setup, items: defs.setup.map(setupRow) };
     data.marketing = { ...data.marketing, items: defs.marketing.map(x => ({ title: x.title, group: x.group || '', on: false, note: '' })) };
     tx.set(cRef, { next: n + 1 });
     tx.set(ref, data);
     if (contact.ownerPhone || contact.ownerEmail) tx.set(doc(ref, 'private', 'main'), contact);
+    if (webRef) tx.update(webRef, { status: 'started', listingId: id, startedAt: serverTimestamp(), startedByUid: me.user.uid, startedByName: me.name || '' });
     audit(tx, me, { action: 'newOwnerListing.create', entity: `newOwnerListings/${id}`, reason: h.text,
-      changes: [{ field: 'status', old: null, new: 'progress' }, ...(task ? [{ field: 'tmsTaskId', old: null, new: task.id }] : [])] });
+      changes: [{ field: 'status', old: null, new: 'progress' }, ...(task ? [{ field: 'tmsTaskId', old: null, new: task.id }] : []),
+        ...(webLeadId ? [{ field: 'websiteLeadId', old: null, new: webLeadId }] : [])] });
     return id;
   });
 }
@@ -839,6 +872,24 @@ export async function startFromTask(t, fields = {}) {
   } catch (e) { tmsSync = { linked: false, pending: true, pendingNote: '', error: e.message, at: '', pendingStatus: 'progress', ...((fields.remarks || '').trim() ? { pendingRemarks: fields.remarks.trim() } : {}) }; message = `${id} started. Not linked in the task system yet: ${e.message}`; }
   await updateDoc(doc(db, 'newOwnerListings', id), { tmsSync, ...(tmsColumn ? { tmsColumn } : {}) }).catch(() => {});
   return { id, message };
+}
+
+// Start listing from a website owner lead (w = webLeadOf(row)); fields = the Start listing popup (state, property, owner...).
+// contact = { ownerPhone, ownerEmail } (only for those who see owner contacts: the private part's rules). Resolves { id, message }.
+export async function startFromWebsite(w, fields, contact = {}) {
+  const t = v => String(v ?? '').trim();
+  const id = await createListing({ title: `Website lead: ${fields.property || w.property || 'property not given'}`, description: w.note || '',
+    leadCreatedAt: w.createdAt || '', ...fields, source: fields.source || 'Website chat' }, { ownerPhone: t(contact.ownerPhone), ownerEmail: t(contact.ownerEmail) }, null, w.id);
+  return { id, message: `${id} started from the website lead.` };
+}
+// Not interested (Directors, Procurement and Operations): the lead leaves the New list. Reason required.
+export async function closeWebLead(w, reason) {
+  const me = useSession(), why = String(reason || '').trim().slice(0, 1000);
+  if (!why) throw stop('Write why the owner is not interested.');
+  const b = writeBatch(db);
+  b.update(doc(db, WEB_LEADS, w.id), { status: 'notInterested', closeReason: why, closedAt: serverTimestamp(), closedByUid: me.user.uid, closedByName: me.name || '' });
+  audit(b, me, { action: 'websiteOwnerLead.close', entity: `${WEB_LEADS}/${w.id}`, reason: why, changes: [{ field: 'status', old: 'new', new: 'notInterested' }] });
+  await b.commit();
 }
 
 export const listingLink = id => `/Procurement/listing-flow/${id}`;
@@ -1026,8 +1077,9 @@ export async function runMigration(plan, boardTaskIds = new Set()) {
   return notes;
 }
 
-// ----- Owner Leads overview rows: every listing, plus the TMS cards not started yet (New) -----
-export function leadRows(listings, leads, now = Date.now()) {
+// ----- Owner Leads overview rows: every listing, plus the TMS cards and website leads not started yet (New) -----
+// webLeads = webLeadOf rows of websiteOwnerLeads with status new (1 Dec 2026)
+export function leadRows(listings, leads, now = Date.now(), webLeads = []) {
   const byListing = new Map(leads.filter(x => x.pmsLink?.type === LINK_TYPE).map(x => [x.pmsLink.id, x]));
   const rows = listings.map(l => {
     const lead = byListing.get(l.id) || null;
@@ -1037,5 +1089,9 @@ export function leadRows(listings, leads, now = Date.now()) {
   });
   for (const lead of leads) if (!lead.pmsLink) rows.push({ key: lead.taskId, listingId: null, subject: lead.title, property: '', unit: '', unitType: '', sizeSqft: '', ownerName: '',
     source: '', date: tmsDate(lead.createdAt), status: lead.status === 'cancelled' ? 'cancelled' : 'new', remarks: '', aging: leadAging(lead, now), lead });
+  const started = new Set(listings.map(l => l.websiteLeadId).filter(Boolean));
+  for (const w of webLeads) if (!started.has(w.id)) rows.push({ key: `web:${w.id}`, listingId: null, webId: w.id, subject: `Website lead: ${w.property || 'property not given'}`,
+    property: w.property || '', unit: '', unitType: w.unitType || '', sizeSqft: '', ownerName: w.ownerName || '', source: 'Website chat', date: tmsDate(w.createdAt),
+    status: 'new', remarks: webLeadRemarks(w), aging: leadAging(w, now), lead: w });
   return rows;
 }
