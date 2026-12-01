@@ -35,7 +35,7 @@
             <span class="ol-sep" aria-hidden="true">|</span>
             <span class="pill" :class="tmsState(l)[1]">{{ `Task system: ${tmsState(l)[0]}` }}</span>
             <span class="muted" v-if="l.tmsTaskId">{{ procTask ? `Procurement task ${procTask.completed ? 'Completed' : procTask.status || 'Open'} · ${procTask.subtasksDone} of ${procTask.subtasksTotal}` : l.tmsSync?.linked === false ? 'Not linked yet' : tasksError ? 'Could not read the task' : '…' }}</span>
-            <span class="muted" v-else>Started here, not from a task.</span>
+            <span class="muted" v-else>{{ l.websiteLeadId ? 'Started from a website chat lead.' : 'Started here, not from a task.' }}</span>
             <button class="editlink" v-if="l.tmsTaskId || d.marketing.taskId" @click="loadTasks()" :disabled="tasksLoading">{{ tasksLoading ? 'Checking…' : 'Refresh' }}</button>
           </div>
         </div>
@@ -143,8 +143,8 @@
         </div>
       </div>
       <div class="notice warn" v-show="leadsError">{{ leadsError }}</div>
-      <LeadsBoard :rows="boardRows" :listings="listings" :loading="listLoading" :busy="busy" :can-see-contact="canSeeContact" :can-start="canEdit && hasInbox" @start="askStart" />
-      <p class="page-note">New leads are cards on the task system's Owner Leads board (Business Development &amp; Procurement) that nobody has started yet. Owner phone numbers and emails are shown only to Directors, Procurement and Operations.</p>
+      <LeadsBoard :rows="boardRows" :listings="listings" :loading="listLoading" :busy="busy" :can-see-contact="canSeeContact" :can-start="canEdit && hasInbox" :can-start-web="canEdit" @start="askStart" />
+      <p class="page-note">New leads are cards on the task system's Owner Leads board (Business Development &amp; Procurement), and owners who asked for a call back in the website chat (source Website chat), that nobody has started yet. Owner phone numbers and emails are shown only to Directors, Procurement and Operations.</p>
     </template>
 
     <!-- Director: older listings get the lead statuses (preview first) -->
@@ -238,17 +238,35 @@
     <!-- Start listing: the lead's details first -->
     <div class="modal-back" v-if="startLead" @click.self="startLead = null" v-esc="() => { startLead = null }">
       <div class="modal" role="dialog" aria-label="Start listing" style="max-width:560px;width:calc(100% - 32px)">
-        <div class="card-head"><h2>Start listing</h2></div>
-        <p class="help">{{ `"${startLead.title}" gets the next NL number, is linked to its card, and the card moves to In Progress. These can be filled in later too.` }}</p>
+        <div class="card-head"><h2>{{ startLead.web ? 'Website lead' : 'Start listing' }}</h2></div>
+        <!-- 1 Dec 2026: an owner who asked for a call back in the website chat; filled in from what they told Willow -->
+        <p class="help" v-if="startLead.web">{{ `${startLead.ownerName || 'The owner'} asked for a call back in the website chat on ${full(tmsDate(startLead.createdAt)) || 'an unknown date'}.${startLead.stateTyped && !startForm.state ? ` They wrote the state as "${startLead.stateTyped}".` : ''} Start listing gives it the next NL number; call the owner and add the unit later.` }}</p>
+        <p class="help" v-else>{{ `"${startLead.title}" gets the next NL number, is linked to its card, and the card moves to In Progress. These can be filled in later too.` }}</p>
         <div class="notice error" v-show="startError">{{ startError }}</div>
-        <div class="d-grid">
+        <div class="field" v-if="startLead.web && webNo"><label class="req" for="slNo">Why is the owner not interested?</label>
+          <textarea class="input" id="slNo" v-model="webNoReason" placeholder="e.g. Owner already has a manager"></textarea>
+          <p class="help">The lead leaves the New list. Nothing else changes.</p></div>
+        <div class="d-grid" v-else>
+          <template v-if="startLead.web">
+            <PropertyField :o="startForm" :properties="properties" id="slProp" />
+            <FormField id="slOwner" label="Owner name" v-model="startForm.ownerName" />
+            <template v-if="canSeeContact">
+              <FormField id="slPhone" label="Owner phone" v-model="startContact.ownerPhone" inputmode="tel" />
+              <FormField id="slEmail" label="Owner email" type="email" v-model="startContact.ownerEmail" />
+            </template>
+          </template>
           <div class="field"><label for="slState" class="req">State</label><OptionPicker class="full-pick" v-model="startForm.state" :options="[{ value: '', label: 'Choose the state' }, ...stateList.map(s => ({ value: s, label: s }))]" label="State" /></div>
           <div class="field"><label for="slType">Unit type</label><select class="select" id="slType" v-model="startForm.unitType"><option value="">Not set</option><template v-for="t in UNIT_TYPES" :key="t"><option :value="t">{{ t }}</option></template></select></div>
           <FormField id="slSize" label="Size (sq ft)" v-model="startForm.sizeSqft" inputmode="numeric" placeholder="e.g. 850" />
           <div class="field"><label for="slSrc">Source</label><select class="select" id="slSrc" v-model="startForm.source"><option value="">Not set</option><template v-for="t in SOURCES" :key="t"><option :value="t">{{ t }}</option></template></select></div>
           <div class="field span2"><label for="slRem">Remarks</label><textarea class="input" id="slRem" v-model="startForm.remarks"></textarea></div>
         </div>
-        <div class="modal-foot"><button class="btn" @click="startLead = null">Cancel</button><button class="btn btn-primary" @click="confirmStart()" :disabled="busy">Start listing</button></div>
+        <div class="modal-foot"><button class="btn" @click="startLead = null">Cancel</button>
+          <button class="btn btn-danger" v-if="startLead.web && webNo" @click="closeWeb()" :disabled="busy || !webNoReason.trim()">Mark Not interested</button>
+          <template v-else>
+            <button class="btn" v-if="startLead.web && mover && canEdit" @click="webNo = true; startError = ''">Not interested</button>
+            <button class="btn btn-primary" @click="confirmStart()" :disabled="busy">Start listing</button>
+          </template></div>
       </div>
     </div>
 
@@ -288,8 +306,9 @@
 // Opens with the Owner Leads View tick. Everything about a listing that isn't layout is in lib/owner-leads.js.
 // LeadsOverview.vue (the old overview page) is no longer used.
 // Live: the listings list (newest 300) and the open listing through use-live.js; "From task system" polls every 60 s.
+// 1 Dec 2026: website owner leads (websiteOwnerLeads, status new) are live too and show as New with Start.
 // The open listing refreshes by itself when nothing is typed; with unsaved changes it shows a notice instead.
-import { collection, doc, query, orderBy, limit } from 'firebase/firestore';
+import { collection, doc, query, orderBy, limit, where } from 'firebase/firestore';
 import { db } from '@/lib/firebase.js';
 import { useSession } from '@/stores/session.js';
 import { can } from '@/lib/access.js';
@@ -309,7 +328,8 @@ import {
   startFromTask, remarkEntry, placeOf, tmsState, full, stamp, errText, listingLink, stageText, serviceFeeOf, quoteTotal, payTypeLabel,
   LEAD_STATUS, UNIT_TYPES, SOURCES, STATUS_MOVERS, LEAD_READERS, statusOf, agingOf, moveCard, setNotProceeding, reopenListing, reconcile,
   blankContact, feeText, servicesTotal, renoFurnTotal, setupDoneOf, paidOf, partyMissing, inPortfolioOf, createInPortfolio,
-  leadRows, migrationPlan, runMigration, deleteListing
+  leadRows, migrationPlan, runMigration, deleteListing,
+  WEB_LEADS, webLeadOf, webLeadRemarks, loadWebLeadContact, startFromWebsite, closeWebLead, tmsDate
 } from '@/lib/owner-leads.js';
 import { loadOwners } from '@/lib/portfolio-data.js';
 import LiveStatus from '@/components/LiveStatus.vue';
@@ -341,6 +361,7 @@ export default {
       newRemark: '',   // the Remarks "new comment" box: added to d.remarksLog on Save
       uid: me.user?.uid || '', isDirector: ['director', 'branchDirector'].includes(me.role), isTop: me.role === 'director', mover: STATUS_MOVERS.includes(me.role), readsLeads: LEAD_READERS.includes(me.role),
       leads: [], leadsError: '', leadsLoaded: false, leadsIn: false, syncing: false, syncNotes: [], now: Date.now(),
+      webLeads: [], startContact: { ownerPhone: '', ownerEmail: '' }, webNo: false, webNoReason: '',   // website owner leads (1 Dec 2026)
       startLead: null, startForm: {}, startError: '', npOpen: false, npReason: '', delOpen: false, delReason: '', delTyped: '',
       canEdit: can(me, 'newOwnerListings.edit'), hasInbox: ['director', 'branchDirector', 'procurement'].includes(me.role),
       canAddPortfolio: PORTFOLIO_ADDERS.includes(me.role), canSeeContact: CONTACT_READERS.includes(me.role),
@@ -374,8 +395,8 @@ export default {
         ...(d.marketing.taskId ? [['Marketing task', t ? `${t.completed ? 'Completed' : t.status || 'Open'} · ${t.subtasksDone} of ${t.subtasksTotal}` : '…']] : [])
       ];
     },
-    // The page's list: every listing plus the TMS cards not started yet
-    boardRows() { return leadRows(this.listings, this.leads, this.now); },
+    // The page's list: every listing plus the TMS cards and website leads not started yet
+    boardRows() { return leadRows(this.listings, this.leads, this.now, this.webLeads); },
     plan() { return this.isTop ? migrationPlan(this.listings) : []; },
     lastRemark() { const log = this.d?.remarksLog || []; return log[log.length - 1] || null; },
     dirty() { return !!this.d && !!this.saved && (!sameData(this.d, this.saved) || !sameData(this.c, this.c0) || !!this.newRemark.trim()); },
@@ -415,6 +436,10 @@ export default {
     this.live('list', query(collection(db, 'newOwnerListings'), orderBy('createdAt', 'desc'), limit(LIST_LIMIT)),
       rows => { const first = this.listLoading; this.listings = leadsForMe(rows, this.bdBranches).map(toRow); this.listLoading = false; if (first) this.sync(); },
       { onError: e => { this.error = e.friendly; this.listLoading = false; } });
+    // Website owner leads nobody has started (1 Dec 2026); Branch Directors see their branches' states only
+    this.live('web', query(collection(db, WEB_LEADS), where('status', '==', 'new'), limit(LIST_LIMIT)),
+      rows => { this.webLeads = leadsForMe(rows.map(webLeadOf), this.bdBranches); },
+      { onError: e => console.warn('Could not load website leads:', e.code || e.message) });
     // The TMS Owner Leads board, every 60 s (pauses while the tab is hidden)
     if (this.readsLeads) this.livePoll('leads', () => this.pollLeads(), 60000,
       { onError: e => { this.leadsError = `Task system: ${String(e.message || '').replace(/\.?$/, '.')} New owner leads can't be shown right now; it tries again by itself.`; this.leadsLoaded = true; } });
@@ -435,7 +460,7 @@ export default {
   },
   async beforeRouteLeave() { return this.unsaved() ? this.askLeave() : true; },
   methods: {
-    stageDoneOf, stagePartOf, stageNote, stageText, agingOf, placeOf, tmsState, full, stamp, listingLink,
+    stageDoneOf, stagePartOf, stageNote, stageText, agingOf, placeOf, tmsState, full, stamp, listingLink, tmsDate,
     numberOf(k) { return this.stageKeys.indexOf(k) + 1; },
     unsaved() { return (this.newOpen && this.newDirty) || (this.editable && this.dirty); },
     async pollLeads() {
@@ -701,14 +726,31 @@ export default {
 
     // ----- new listings -----
     askStart(t) {
-      const mine = statesOf(useSession());
-      this.startLead = t; this.startError = ''; this.startForm = { state: mine.length === 1 ? mine[0] : '', unitType: '', sizeSqft: '', source: '', remarks: '' };
+      const mine = statesOf(useSession()), only = mine.length === 1 ? mine[0] : '';
+      this.startLead = t; this.startError = ''; this.webNo = false; this.webNoReason = ''; this.startContact = { ownerPhone: '', ownerEmail: '' };
+      if (!t.web) { this.startForm = { state: only, unitType: '', sizeSqft: '', source: '', remarks: '' }; return; }
+      // A website lead: filled in from what the owner told Willow (the state only if it is one you may choose)
+      this.startForm = { state: this.stateList.includes(t.state) ? t.state : only, property: t.property || '', ownerName: t.ownerName || '',
+        unitType: UNIT_TYPES.includes(t.unitType) ? t.unitType : '', sizeSqft: '', source: 'Website chat', remarks: webLeadRemarks(t) };
+      if (this.canSeeContact) loadWebLeadContact(t.id).then(c => { if (this.startLead === t) this.startContact = c; });
     },
     async confirmStart() {
-      const t = this.startLead, f = this.startForm;
+      const t = this.startLead, f = this.startForm, contact = { ...this.startContact };
       if (!f.state) { this.startError = 'Choose the state the listing is for.'; return; }
+      if (t.web && !String(f.property || '').trim()) { this.startError = 'Choose the property.'; return; }
       this.startLead = null;
-      await this.startTask(t, { state: f.state, unitType: f.unitType, sizeSqft: String(f.sizeSqft || '').trim(), source: f.source, remarks: f.remarks.trim() });
+      const fields = { state: f.state, unitType: f.unitType, sizeSqft: String(f.sizeSqft || '').trim(), source: f.source, remarks: f.remarks.trim(),
+        ...(t.web ? { property: f.property.trim(), ownerName: f.ownerName.trim() } : {}) };
+      await this.startTask(t, fields, contact);
+    },
+    // Website lead: Not interested (reason required); it leaves the New list
+    async closeWeb() {
+      const t = this.startLead;
+      if (this.busy || !t) return;
+      this.busy = true; this.startError = '';
+      try { await closeWebLead(t, this.webNoReason); this.startLead = null; this.okMsg = `The website lead from ${t.ownerName || 'the owner'} is marked Not interested.`; }
+      catch (e) { this.startError = errText(e, 'close the website lead'); }
+      this.busy = false;
     },
     async notProceeding() {
       if (this.busy) return;
@@ -739,11 +781,11 @@ export default {
       catch (e) { this.formError = errText(e, 'reopen the listing'); }
       this.busy = false;
     },
-    async startTask(t, fields = {}) {
+    async startTask(t, fields = {}, contact = {}) {
       if (this.busy || !(await this.leaveOk())) return;
       this.busy = true; this.error = '';
       try {
-        const { id, message } = await startFromTask(t, fields);
+        const { id, message } = t.web ? await startFromWebsite(t, fields, this.canSeeContact ? contact : {}) : await startFromTask(t, fields);
         this.busy = false;
         this.discardSilently();
         await this.$router.push(listingLink(id));

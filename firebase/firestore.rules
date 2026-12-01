@@ -1597,6 +1597,26 @@ service cloud.firestore {
       }
     }
 
+    // Website owner leads (1 Dec 2026): owners who asked for a call back in the website chat (Willow). Only the automation
+    // platform's service account writes new ones (no client create). Owner Leads readers see them. A listing editor starts
+    // one (new -> started, in the same transaction as the NL listing it names); a listing mover marks it Not interested.
+    // The owner's phone and email (private/main) only for listing movers, like a listing's. Directors delete.
+    match /websiteOwnerLeads/{id} {
+      allow read: if listingViewer() || listingEditor();
+      allow update: if resource.data.get('status', 'new') == 'new'
+        && changed().hasOnly(['status', 'listingId', 'startedAt', 'startedByUid', 'startedByName', 'closeReason', 'closedAt', 'closedByUid', 'closedByName'])
+        && ((listingEditor() && request.resource.data.status == 'started' && request.resource.data.listingId is string
+              && request.resource.data.startedByUid == request.auth.uid
+              && existsAfter(/databases/$(database)/documents/newOwnerListings/$(request.resource.data.listingId)))
+          || (listingMover() && listingEditor() && request.resource.data.status == 'notInterested'
+              && request.resource.data.closedByUid == request.auth.uid && request.resource.data.closeReason is string));
+      allow delete: if isDirector();
+      match /private/{docId} {
+        allow read: if listingMover() && listingViewer() && docId == 'main';
+        allow delete: if isDirector();
+      }
+    }
+
     // ================= Procurement: Inventory (Draft 1.20) =================
     // lib/inventory.js. Inventory Base reads stock, requests, the movement log and counts; Full receives, hands over (photos required), moves, records…
     function invView() { return !isAI() && canAny(['inventory.view', 'inventory.edit']); }
