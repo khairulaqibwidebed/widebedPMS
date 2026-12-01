@@ -122,7 +122,7 @@
           <div class="v-edit-grid" v-else>
             <div class="notice error" ref="edErr" v-show="formError" style="grid-column: 1 / -1">{{ formError }}</div>
             <FormField label="Payment Date" req type="date" v-model="ed.date" />
-            <FormField v-if="!view.bookingId" label="Amount (RM)" req type="number" min="0" step="0.01" v-model="ed.amount" />
+            <FormField v-if="!ed.bookingId" label="Amount (RM)" req type="number" min="0" step="0.01" v-model="ed.amount" />
             <div class="field"><label>Payment method</label>
               <OptionPicker class="fld-pick" v-model="ed.mode" :options="MODES" label="Payment method" /></div>
             <FormField label="Bank reference" v-model="ed.bankRef" placeholder="Reference no. on the bank slip" />
@@ -130,9 +130,12 @@
               <PropertyPicker block class="fld-pick" v-model="ed.propertyId" :properties="properties" :before="[{ value: '', label: 'Choose property' }]" @change="editProperty" /></div>
             <div class="field"><label>Unit</label>
               <OptionPicker class="fld-pick" v-model="ed.unitCode" :disabled="!ed.propertyId" :options="[{ value: '', label: 'Choose unit' }, ...units.map(x => ({ value: x.unitCode, label: x.unitCode }))]" label="Unit" searchable /></div>
-            <FormField label="Guest / tenant name" req v-model="ed.guest" placeholder="Full name as on IC / passport" />
+            <!-- 1 Dec 2026 (Khairul): an unlinked payment can search bookings here too (fills name, property and unit; not linked) -->
+            <div class="field" v-if="!ed.bookingId"><label class="req" for="edGuest">Guest / tenant name</label>
+              <ComboInput id="edGuest" v-model="ed.guest" :options="bookingOptions" :max="80" placeholder="Search bookings or type the name" empty-text="No booking matches. What you typed is kept as it is." @pick="pickEditBooking" /></div>
+            <FormField v-else label="Guest / tenant name" req v-model="ed.guest" placeholder="Full name as on IC / passport" />
             <!-- 24 Nov 2026 (Khairul): a booking's payment is edited as its lines (Rental / Utilities / Charges); bills follow the change -->
-            <PaymentLines v-if="view.bookingId && ed.u" class="wide" :lines="ed.lines" :u="ed.u" booked :month-opts="editMonthOpts" :can-edit="canEdit" :allow-add="false" />
+            <PaymentLines v-if="ed.bookingId && ed.u" class="wide" :lines="ed.lines" :u="ed.u" booked :month-opts="editMonthOpts" :can-edit="canEdit" :allow-add="false" />
             <FormField v-if="canEdit" label="Payment code" v-model="ed.remarks" placeholder="Add payment code" />
             <div class="field wide"><label class="req">Purpose</label><textarea class="input purpose-box" rows="3" maxlength="1000" v-model="ed.purpose"></textarea></div>
           </div>
@@ -1115,17 +1118,34 @@ export default {
     async startEdit() {
       const r = this.view;
       const pp = partsOf(r);
-      this.ed = { date: r.date, amount: r.amount, propertyId: r.propertyId || '', unitCode: r.unitCode || '', guest: r.guest, purpose: r.purpose, mode: r.mode || '', bankRef: r.bankRef || '', remarks: r.remarks || '', forMonth: r.forMonth || pp.forMonth || '',
+      this.ed = { date: r.date, amount: r.amount, propertyId: r.propertyId || '', unitCode: r.unitCode || '', guest: r.guest, purpose: r.purpose, mode: r.mode || '', bankRef: r.bankRef || '', remarks: r.remarks || '', forMonth: r.forMonth || pp.forMonth || '', bookingId: r.bookingId || '', bookingNo: r.bookingNo || '',
         u: null, lines: [] };
       // 24 Nov 2026 (Khairul): a booking's payment is edited as its lines; an older one-amount payment is one Rental line
       if (r.bookingId) this.ed.lines = Array.isArray(r.parts) && r.parts.length ? r.parts.map(x => newPayLine(x.type, x)) : [newPayLine('rental', { amount: r.amount, forMonth: r.forMonth })];
       // 23 Nov 2026: a booking's payment can pay its utility bills too; the bills it pays now start ticked
       if (r.bookingId) { const u = blankUtil(pp.bills); u.amount = pp.utilities ? pp.utilities.toFixed(2) : ''; u.touched = true; this.ed.u = u; this.loadBookingBills({ id: r.bookingId, propertyId: r.propertyId }, this.ed.u); }
       this.formError = ''; this.editing = true;   // a receipt uploaded before pressing Add details is kept
+      if (!r.bookingId && !this.activeBookings.length) this.loadActiveBookings();
       try {
         if (!this.properties.length) this.properties = await loadProperties();
         this.units = this.ed.propertyId ? await loadUnits(this.ed.propertyId) : [];
       } catch { this.formError = 'Could not load the property list.'; }
+    },
+    // 1 Dec 2026: a booking picked while editing an unlinked payment fills the name, property and unit only
+    async pickEditBooking(o) {
+      const b = this.activeBookings.find(x => x.id === o.key), e = this.ed; if (!b) return;
+      if (b.stay === 'Cancelled' && !await askConfirm({ title: 'This booking is cancelled', message: `${b.bookingNo || b.id} was cancelled. Link this payment to it anyway?`, confirmText: 'Use this booking' })) { e.guest = ''; return; }
+      e.guest = this.names[b.id] || e.guest || b.bookingNo || '';
+      if (b.propertyId && e.propertyId !== b.propertyId) {
+        e.propertyId = b.propertyId; this.units = [];
+        try { this.units = await loadUnits(e.propertyId); } catch { this.formError = 'Could not load the units.'; }
+      }
+      e.unitCode = b.unitCode || b.unitId || e.unitCode;
+      if (e.unitCode && !this.units.some(u => u.unitCode === e.unitCode)) this.units = [...this.units, { unitCode: e.unitCode }];
+      // linked: from now it is edited as a booking payment (the amount becomes one Rental line)
+      e.bookingId = b.id; e.bookingNo = b.bookingNo || b.id;
+      e.lines = [newPayLine('rental', { amount: e.amount, forMonth: e.forMonth })];
+      const u = blankUtil({}); u.touched = true; e.u = u; this.loadBookingBills({ id: b.id, propertyId: b.propertyId || e.propertyId }, e.u);
     },
     async editProperty() {
       this.ed.unitCode = ''; this.units = [];
@@ -1135,7 +1155,7 @@ export default {
     async saveEdit() {
       const e = this.ed, r = this.view;
       // 23 Nov 2026: a booking's payment is Rental + Utilities; the bills it pays follow the change
-      const pp = partsOf(r), withBills = !!r.bookingId && !!e.u;
+      const pp = partsOf(r), withBills = !!e.bookingId && !!e.u;
       // 24 Nov 2026 (Khairul): a booking's payment is its lines (Rental / Utilities / Charges)
       const L = withBills ? this.readLines(e.lines, e.u, true) : null;
       const total = withBills ? L.total : r2(e.amount), alloc = withBills ? L.alloc : [];
@@ -1144,7 +1164,7 @@ export default {
       if (this.formError) return this.showError('edErr');
       const prop = this.properties.find(p => p.id === e.propertyId);
       const data = { date: e.date, amount: total, propertyId: e.propertyId, propertyName: prop?.name || r.propertyName || '', unitCode: e.unitCode,
-        guest: String(e.guest).trim(), purpose: String(e.purpose).trim(), mode: e.mode || '', bankRef: String(e.bankRef).trim(), ...(this.canEdit ? { remarks: String(e.remarks || '').trim() } : {}), ...(r.bookingId ? { forMonth: withBills ? L.firstMonth : (r.forMonth || '') } : {}) };
+        guest: String(e.guest).trim(), purpose: String(e.purpose).trim(), mode: e.mode || '', bankRef: String(e.bankRef).trim(), ...(this.canEdit ? { remarks: String(e.remarks || '').trim() } : {}), ...(e.bookingId ? { forMonth: withBills ? L.firstMonth : (r.forMonth || '') } : {}), ...(e.bookingId && !r.bookingId ? { bookingId: e.bookingId, bookingNo: e.bookingNo } : {}) };
       const now = Object.fromEntries(alloc.map(x => [x.billId, x.amount]));
       const billsChanged = withBills && JSON.stringify(Object.entries(pp.bills).sort()) !== JSON.stringify(Object.entries(now).sort());
       if (withBills && this.needsParts(L.parts, Array.isArray(r.parts) && r.parts.length > 0)) { data.parts = L.parts; data.billIds = alloc.map(x => x.billId); }
