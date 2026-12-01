@@ -1,7 +1,7 @@
 <template>
-  <div class="drive" :class="{ drag }" @dragover.prevent="drag = true" @dragleave.self="drag = false" @drop.prevent="drop">
+  <div class="drive" :class="{ drag, ro: readonly }" @dragover.prevent="drag = !readonly" @dragleave.self="drag = false" @drop.prevent="drop">
     <div class="d-head">
-      <span class="d-title">Files <span class="muted">(photos, PDFs, videos) · drop files here</span></span>
+      <span class="d-title">Files <span class="muted" v-if="!readonly">(photos, PDFs, videos) · drop files here</span></span>
       <label class="btn" v-if="!readonly" :class="{ off: busy }">{{ busy ? `Uploading ${pct}%` : '+ Upload' }}
         <input type="file" multiple hidden :disabled="busy" accept="image/*,application/pdf,video/*" @change="pick"></label>
     </div>
@@ -40,7 +40,7 @@ import { askConfirm } from '@/lib/confirm.js';
 export default {
   popups: true,   // 16 Nov 2026: its messages show as corner popups (lib/page-popups.js)
   props: { kind: { type: String, required: true }, recordId: { type: String, required: true }, label: { type: String, default: '' }, listOnLoad: { type: Boolean, default: true }, readonly: { type: Boolean, default: false } },
-  emits: ['folder', 'removed'],
+  emits: ['folder', 'removed', 'loaded'],   // loaded(count, folderLink): after each listing or removal
   data() { return { drag: false, files: [], folderLink: '', loading: false, viewing: null, url: '', vLoading: false, vError: '', busy: false, pct: 0, error: '' }; },
   mounted() { ensureFolders(); if (this.listOnLoad) this.load(); },
   methods: {
@@ -57,7 +57,7 @@ export default {
     size(n) { return !n ? '' : n > 1048576 ? `${(n / 1048576).toFixed(1)} MB` : `${Math.ceil(n / 1024)} KB`; },
     async load() {
       this.loading = true; this.error = '';
-      try { const r = await listFiles(this.kind, this.recordId, this.label); this.files = r.files; this.folderLink = r.folderLink; }
+      try { const r = await listFiles(this.kind, this.recordId, this.label); this.files = r.files; this.folderLink = r.folderLink; this.$emit('loaded', this.files.length, this.folderLink); }
       catch (e) { this.error = e.message; }
       this.loading = false;
     },
@@ -65,14 +65,14 @@ export default {
       const yes = await askConfirm({ title: 'Remove this file?', message: `${f.name} will be moved to the Drive trash and disappear from this list.`, confirmText: 'Remove', danger: true });
       if (!yes) return;
       this.busy = true; this.error = '';
-      try { await removeFile(this.kind, f.id); this.files = this.files.filter(x => x.id !== f.id); this.$emit('removed', f); }
+      try { await removeFile(this.kind, f.id); this.files = this.files.filter(x => x.id !== f.id); this.$emit('removed', f); this.$emit('loaded', this.files.length, this.folderLink); }
       catch (e) { this.error = e.message; }
       this.busy = false;
     },
     pick(e) { const l = [...e.target.files]; e.target.value = ''; return this.send(l); },
-    drop(e) { this.drag = false; return this.send([...e.dataTransfer.files]); },
+    drop(e) { this.drag = false; if (this.readonly) return; return this.send([...e.dataTransfer.files]); },
     async send(list) {
-      if (!list.length || this.busy) return;
+      if (this.readonly || !list.length || this.busy) return;   // 1 Dec 2026: read-only boxes never upload (drag and drop got through before)
       this.busy = true; this.error = '';
       try {
         for (const [i, file] of list.entries()) this.folderLink = String(await uploadFile(this.kind, this.recordId, file, p => { this.pct = Math.round(((i + p) / list.length) * 100); }, this.label));
@@ -88,6 +88,7 @@ export default {
 <style scoped>
 .drive { border: 1.5px dashed var(--border); border-radius: 12px; padding: 12px 14px; background: color-mix(in srgb, var(--accent-soft) 25%, var(--surface)); transition: border-color .15s, background .15s; }
 .drive.drag { border-color: var(--accent); background: var(--accent-soft); }
+.drive.ro { border-style: solid; border-color: var(--line); background: var(--surface); }
 .d-prog { height: 4px; border-radius: 4px; background: var(--line); margin-bottom: 8px; overflow: hidden; }
 .d-prog span { display: block; height: 100%; background: var(--accent); transition: width .2s; }
 .d-folder { display: inline-block; margin-top: 4px; color: var(--accent); font-size: 13px; font-weight: 600; text-decoration: underline; text-underline-offset: 3px; }

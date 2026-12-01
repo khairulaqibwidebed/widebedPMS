@@ -2,7 +2,9 @@
   <section>
     <!-- Duty calendar: one row per housekeeper, one column per day. Each cell: where they are planned (roster) and where they
          clocked in (attendance app). Green = clocked in where planned, amber = somewhere else, red = planned but no clock-in. -->
-    <div class="hk-bar">
+    <!-- The calendar (week or month). Clicking a month day opens the day page instead (below, ?day=YYYY-MM-DD). -->
+    <template v-if="mode === 'plan'">
+    <div class="hk-bar" v-if="view === 'week'">
       <div class="hk-week">
         <button type="button" class="btn btn-sm" @click="move(-7)" aria-label="Previous week">‹ Prev</button>
         <button type="button" class="btn btn-sm" @click="thisWeek()" :disabled="monday === mondayOf(today)">This week</button>
@@ -11,16 +13,64 @@
       </div>
       <button type="button" class="btn btn-sm" :disabled="busy" @click="copyLast()">Copy last week's roster</button>
     </div>
+    <!-- On the tab line (Housekeeping.vue #hk-tab-tools): Week/Month, month picker (Month view), + Add duty -->
+    <Teleport to="#hk-tab-tools">
+        <div class="hk-seg" role="group" aria-label="Calendar view">
+          <button type="button" :class="{ on: view === 'week' }" @click="setView('week')">Week</button>
+          <button type="button" :class="{ on: view === 'month' }" @click="setView('month')">Month</button>
+        </div>
+        <!-- Same month picker as the other pages; up to 2 years ahead for future rosters -->
+        <MonthPicker v-if="view === 'month'" v-model="month" :ahead="24" />
+        <button type="button" class="btn btn-sm btn-primary" @click="openAdd([])">+ Add duty</button>
+    </Teleport>
     <div class="notice error" v-show="error">{{ error }}</div>
     <div class="notice warn" v-show="actualError">{{ actualError }}</div>
 
-    <div class="table-wrap">
+    <!-- Month view: a normal calendar, Monday to Sunday. Each day lists who is on duty where. -->
+    <div class="hk-month" v-if="view === 'month'">
+      <div class="hk-mhead" v-for="w in ['Sun', 'Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat']" :key="w">{{ w }}</div>
+      <template v-for="(d, i) in days" :key="d">
+        <!-- Days of the next or previous month stay empty -->
+        <div v-if="d.slice(0, 7) !== month" class="hk-mday out"></div>
+        <div v-else class="hk-mday" :class="{ today: d === today, open: openDay === d, right: i % 7 >= 4, up: i >= days.length - 14 }"
+             @mouseenter="openDay = d" @mouseleave="openDay = openDay === d ? '' : openDay" @click="openDayView(d)">
+          <!-- Layout B (1 Dec 2026): date + count pill, then the pictures 4 a row (no overlap), cleanings at the bottom -->
+          <div class="hk-mtop">
+            <b>{{ +d.slice(8, 10) }}</b>
+            <span class="hk-pill" v-if="onDay(d).length" :title="onDay(d).length + ' on duty'">{{ onDay(d).length }}</span>
+          </div>
+          <div class="hk-faces" v-if="onDay(d).length">
+            <span class="hk-face" v-for="p in onDay(d).slice(0, onDay(d).length > 12 ? 11 : 12)" :key="p.uid" :class="actual(p.uid, d).state">
+              <Avatar :uid="p.uid" :name="p.name" :role="p.role || 'housekeeping'" :size="24" />
+            </span>
+            <span class="hk-face hk-face-more" v-if="onDay(d).length > 12">+{{ onDay(d).length - 11 }}</span>
+          </div>
+          <div class="hk-dcount hk-mclean" v-if="jobsOn(d)">{{ jobsOn(d) + (jobsOn(d) === 1 ? ' cleaning' : ' cleanings') }}</div>
+          <!-- On hover: names only. Click the day for the full list (popup below). -->
+          <div class="hk-pop" v-if="openDay === d && onDay(d).length">
+            <div class="hk-pop-head">
+              <b>{{ dayLabel(d) }}</b>
+              <span class="hk-pop-sub">{{ onDay(d).length + ' on duty' }}</span>
+            </div>
+            <div class="hk-pop-name-row" v-for="p in onDay(d)" :key="p.uid">
+              <Avatar :uid="p.uid" :name="p.name" :role="p.role || 'housekeeping'" :size="22" />
+              <span>{{ p.name }}</span>
+            </div>
+            <div class="hk-pop-hint">Click the day to see properties and edit.</div>
+          </div>
+        </div>
+      </template>
+    </div>
+
+    <!-- 1 Dec 2026 (redesign): Plan = one number per person per day (properties), the names under it, clock-in under that. A date opens Today. -->
+    <div class="table-wrap" v-else>
       <table class="table hk-grid">
         <thead>
           <tr>
-            <th class="hk-name">Housekeeper</th>
-            <th v-for="d in days" :key="d" :class="{ today: d === today }">
-              <div>{{ dayLabel(d) }}</div>
+            <th class="hk-name">Staff</th>
+            <th v-for="d in days" :key="d" :class="{ today: d === today }" :data-label="dayLabel(d)">
+              <button type="button" class="hk-dayhead" @click="openDayView(d)" :title="'Open ' + dayLabel(d) + ' in Today'">{{ dayLabel(d) }}</button>
+              <span class="pill red hk-todaytag" v-if="d === today">Today</span>
               <div class="hk-dcount" v-if="jobsOn(d)">{{ jobsOn(d) + (jobsOn(d) === 1 ? ' cleaning' : ' cleanings') }}</div>
             </th>
           </tr>
@@ -28,21 +78,223 @@
         <tbody>
           <tr v-if="!people.length"><td :colspan="8" class="muted">No housekeepers yet. HR adds them on Settings > Staff Accounts with the Housekeeping role.</td></tr>
           <tr v-for="p in people" :key="p.uid">
-            <td class="hk-name strong">{{ p.name }}</td>
+            <td class="hk-name strong">{{ p.name }}<div class="hk-tag" v-if="p.maint">Maintenance</div></td>
             <td v-for="d in days" :key="d" class="hk-cell" :class="{ today: d === today }">
               <button type="button" class="hk-cell-btn" @click="openEdit(p, d)" :aria-label="'Edit duty of ' + p.name + ' on ' + dayLabel(d)">
-                <span class="hk-plan" v-for="(e, i) in planned(p.uid, d)" :key="i">{{ propName(e.propertyId, e.propertyName) + ' · ' + shiftLabel(e.shift) }}</span>
-                <span class="hk-off" v-if="!planned(p.uid, d).length">Off</span>
+                <span class="hk-cnt" :class="{ half: hasHalf(p.uid, d) }" v-if="planned(p.uid, d).length">{{ propCount(p.uid, d) }}</span>
+                <span class="hk-off" v-else>Off</span>
+                <span class="hk-names" v-if="planned(p.uid, d).length">{{ planNames(p.uid, d) }}</span>
                 <span class="hk-act" :class="actual(p.uid, d).state" v-if="actual(p.uid, d).text">{{ actual(p.uid, d).text }}</span>
               </button>
             </td>
           </tr>
         </tbody>
+        <tfoot v-if="people.length">
+          <tr><td>Staff on duty</td><td v-for="d in days" :key="d" class="hk-foot" :data-label="dayLabel(d)">{{ dutyOn(d) }}</td></tr>
+          <tr><td>Properties covered</td><td v-for="d in days" :key="d" class="hk-foot" :data-label="dayLabel(d)">
+            <span class="pill" :class="coverFor(d).y === 0 ? 'grey' : coverFor(d).x === coverFor(d).y ? 'green' : 'red'">{{ coverFor(d).y === 0 ? '–' : coverFor(d).x + '/' + coverFor(d).y }}</span></td></tr>
+        </tfoot>
       </table>
     </div>
     <div class="small hk-legend">
       <span><i class="dot ok"></i> Clocked in where planned</span><span><i class="dot diff"></i> Clocked in somewhere else</span>
-      <span><i class="dot miss"></i> Planned but no clock-in</span><span>Click a box to change the duty.</span>
+      <span><i class="dot miss"></i> Planned but no clock-in</span><span>{{ view === 'week' ? 'Click a number to change that person\'s day. Click a date to open it in Today. Covered counts properties that have a cleaning request or staff that day.' : 'Point at a day to see who is on duty. Click it to open it in Today.' }}</span>
+    </div>
+    </template>
+
+    <!-- 1 Dec 2026 (redesign): Today = one day, everything on it: numbers, every property with all its staff (shift, units, clock-in),
+         and every person on duty. Covered = a property that needs cover (a cleaning request that day, or staff on it) with at least
+         one staff on the roster. Every change saves at once; there is no Save button here. The address keeps ?day=YYYY-MM-DD. -->
+    <div class="hk-today" v-else-if="dayView">
+      <div class="toolbar hk-t-bar">
+        <button type="button" class="btn" @click="stepDay(-1)" aria-label="Previous day">‹ Prev</button>
+        <span class="hk-t-date"><b id="hkDayTitle">{{ dayLabel(dayView) + ' ' + dayView.slice(0, 4) }}</b><span class="pill red" v-if="dayView === today">Today</span></span>
+        <button type="button" class="btn" @click="stepDay(1)" aria-label="Next day">Next ›</button>
+        <button type="button" class="btn" :disabled="dayView === today" @click="goDay(today)">Today</button>
+        <input class="input hk-dsearch" type="search" v-model.trim="dayQ" placeholder="Search property, staff or unit" aria-label="Search property, staff or unit">
+        <span class="hk-save-state" :class="{ err: dayErr, ok: !dayErr && daySaved && !dayBusy }" aria-live="polite">{{ dayBusy ? 'Saving…' : dayErr ? 'Not saved' : daySaved ? 'Saved: ' + daySaved : '' }}</span>
+        <div class="seg inline hk-t-seg" role="group" aria-label="Show by">
+          <button type="button" :class="{ on: dayTab === 'property' }" :aria-pressed="String(dayTab === 'property')" @click="dayTab = 'property'">Properties</button>
+          <button type="button" :class="{ on: dayTab === 'staff' }" :aria-pressed="String(dayTab === 'staff')" @click="dayTab = 'staff'">Staff</button>
+        </div>
+        <button type="button" class="btn btn-primary hk-t-add" @click="openAdd([dayView])">+ Add duty</button>
+      </div>
+      <div class="notice error" v-show="error">{{ error }}</div>
+      <div class="notice error" v-show="dayErr">{{ dayErr }}</div>
+      <div class="notice warn" v-show="actualError">{{ actualError }}</div>
+
+      <div class="hk-day-empty" v-if="loading" role="status">Loading the duty roster…</div>
+      <template v-else>
+        <div class="hk-day-empty" v-if="!housekeepers.length && !maint.length">No housekeepers yet. HR adds them on Settings > Staff Accounts with the Housekeeping role.</div>
+        <template v-else>
+          <div class="kpis hk-t-kpis">
+            <div class="card kpi"><div class="label">Staff on duty</div><div class="value">{{ tStats.duty }}</div><div class="hint">{{ tStats.hkTotal + ' housekeepers' + (tStats.maint ? ' · ' + tStats.maint + ' maintenance on duty' : '') }}</div></div>
+            <div class="card kpi"><div class="label">Properties covered</div><div class="value" :class="{ alert: tStats.gaps }">{{ dayCover.x + ' of ' + dayCover.y }}</div><div class="hint">{{ tStats.gaps ? tStats.gaps + (tStats.gaps === 1 ? ' needs staff' : ' need staff') : 'None need staff' }}</div></div>
+            <div class="card kpi"><div class="label">Cleanings to do</div><div class="value">{{ tStats.todo }}</div><div class="hint">{{ tStats.done + ' done' }}</div></div>
+            <div class="card kpi"><div class="label">Clocked in</div><div class="value">{{ dayView > today ? '–' : tStats.clocked + ' of ' + tStats.hkDuty }}</div><div class="hint">{{ dayView > today ? 'Not a day yet' : (tStats.hkDuty - tStats.clocked) + ' not yet' }}</div></div>
+          </div>
+
+          <div class="pills hk-t-filters" role="group" aria-label="Filter properties" v-if="dayTab === 'property'">
+            <button type="button" class="pill-btn" :class="{ on: dayFilter === 'all' }" @click="dayFilter = 'all'">{{ 'All ' + tCounts.all }}</button>
+            <button type="button" class="pill-btn" :class="{ on: dayFilter === 'gap' }" @click="dayFilter = 'gap'">{{ 'Needs staff ' + tCounts.gap }}</button>
+            <button type="button" class="pill-btn" :class="{ on: dayFilter === 'jobs' }" @click="dayFilter = 'jobs'">{{ 'With cleanings ' + tCounts.jobs }}</button>
+            <button type="button" class="pill-btn" :class="{ on: dayFilter === 'noclock' }" @click="dayFilter = 'noclock'" v-if="dayView <= today">{{ 'Not clocked in ' + tCounts.noclock }}</button>
+            <span class="help hk-t-key"><i class="hk-dot ok"></i> clocked in <i class="hk-dot x"></i> clocked in elsewhere <i class="hk-dot no"></i> not yet</span>
+          </div>
+
+          <!-- Properties: one card each, every staff member on it as a chip (the dot on the picture = clock-in) -->
+          <template v-if="dayTab === 'property'">
+            <div class="hk-day-empty" v-if="!dayRows.length">No properties to show. Properties come from Portfolio > Properties.</div>
+            <div class="hk-day-empty" v-else-if="!shownRows.length">No property matches the search or filter.</div>
+            <template v-else>
+              <!-- Small tiles, one per property. Click one: its panel opens below with every staff member and the Unit | Staff table. -->
+              <div class="hk-tiles" role="list" ref="tiles">
+                <template v-for="(g, gi) in shownRows" :key="g.id">
+                <button type="button" class="hk-tile" role="listitem" :class="[g.state, { on: selCard === g.id }]"
+                  :aria-pressed="String(selCard === g.id)" :aria-label="g.name + ', ' + (g.state === 'gap' ? 'nobody assigned' : g.people.length + ' staff')" @click="selectCard(g.id)">
+                  <span class="hk-tile-name">{{ g.name }}</span>
+                  <span class="hk-tile-meta">
+                    <span class="pill red" v-if="g.state === 'gap'">Nobody assigned</span>
+                    <span class="pill green" v-else-if="g.people.length">{{ g.people.length + (g.people.length === 1 ? ' staff' : ' staff') }}</span>
+                    <span class="pill grey" v-else>No staff</span>
+                    <span class="hk-tile-u" v-if="unitsOf(g.id).length">{{ unitsOf(g.id).length + (unitsOf(g.id).length === 1 ? ' unit' : ' units') }}</span>
+                  </span>
+                  <span class="hk-tile-foot">
+                    <span class="pill amber" v-if="g.todo">{{ g.todo }} to do</span>
+                    <span class="pill green" v-if="g.done">{{ g.done }} done</span>
+                    <span class="hk-none" v-if="!g.todo && !g.done">No cleanings</span>
+                    <span class="hk-tile-cv" aria-hidden="true">{{ selCard === g.id ? '▴' : '▾' }}</span>
+                  </span>
+                </button>
+                <section class="hk-pd" v-if="selRow && gi === panelAt" ref="pd" aria-live="polite">
+                  <div class="hk-pd-head">
+                    <div class="hk-pc-t"><b>{{ selRow.name }}</b>
+                      <span class="hk-pc-sub">{{ (unitsOf(selRow.id).length ? unitsOf(selRow.id).length + ' units · ' : '') + selRow.people.length + ' staff on duty' }}</span></div>
+                    <span class="pill red" v-if="selRow.state === 'gap'">Nobody assigned</span>
+                    <button type="button" class="hk-pc-cv" @click="selCard = ''" aria-label="Close this property" title="Close">×</button>
+                  </div>
+                  <div class="hk-pc-ppl hk-pd-ppl">
+                    <button type="button" class="hk-ch" v-for="x in selRow.people" :key="x.p.uid + x.shift" @click="staffPop = x.p" :aria-label="'Open ' + x.p.name"
+                      :title="x.p.name + ' · ' + (x.shift !== 'full' ? shiftLabel(x.shift) : 'Full day') + ' · ' + (unitsText(x, 20) || 'whole property')">
+                      <span class="hk-ch-av"><Avatar :uid="x.p.uid" :name="x.p.name" :role="x.p.role || 'housekeeping'" :size="22" /><i class="hk-dot" :class="dotOf(x.p.uid)"></i></span>
+                      <span>{{ x.p.name }}</span><small v-if="(x.shift || 'full') !== 'full'">{{ shiftLabel(x.shift) }}</small>
+                    </button>
+                    <span class="hk-none" v-if="!selRow.people.length">{{ selRow.state === 'gap' ? 'Nobody yet' : 'No staff' }}</span>
+                  </div>
+                  <div class="hk-pc-units" v-if="unitsOf(selRow.id).length">
+                    <div class="hk-pu-scroll">
+                    <table class="table">
+                      <thead><tr><th>Unit</th><th>Staff</th></tr></thead>
+                      <tbody>
+                        <tr v-for="row in shownUnits(selRow)" :key="row.u.id">
+                          <td class="hk-pu-u">{{ row.u.unitCode }}</td>
+                          <td>
+                            <button type="button" class="hk-pu" v-for="x in row.staff" :key="x.p.uid" @click="staffPop = x.p" :title="x.p.name + (x.spec ? ' · this unit only' : ' · whole property')">
+                              <Avatar :uid="x.p.uid" :name="x.p.name" :role="x.p.role || 'housekeeping'" :size="20" /><span>{{ x.p.name }}</span></button>
+                            <span class="hk-gapnote" v-if="!row.staff.length">Nobody</span>
+                          </td>
+                        </tr>
+                        <tr v-if="!shownUnits(selRow).length"><td colspan="2" class="muted">No unit has staff on duty. Use the button below to see every unit.</td></tr>
+                      </tbody>
+                    </table>
+                    </div>
+                    <div class="hk-pu-more">
+                      <span>{{ unitAll ? 'Showing all ' + unitsOf(selRow.id).length + ' units' : unitStaffed(selRow).length + ' of ' + unitsOf(selRow.id).length + ' units have staff on duty. The other ' + (unitsOf(selRow.id).length - unitStaffed(selRow).length) + ' are hidden.' }}</span>
+                      <button type="button" class="btn hk-sm" v-if="unitAll" @click="unitAll = false">Show only units with staff</button>
+                      <button type="button" class="btn hk-sm" v-else-if="unitStaffed(selRow).length < unitsOf(selRow.id).length" @click="unitAll = true">{{ 'Show all ' + unitsOf(selRow.id).length + ' units' }}</button>
+                    </div>
+                  </div>
+                  <div class="hk-pd-bar">
+                    <span class="hk-pu-leg"></span>
+                    <span class="hk-cl-pills">
+                      <span class="pill amber" v-if="selRow.todo">{{ selRow.todo }} to do</span>
+                      <span class="pill green" v-if="selRow.done">{{ selRow.done }} done</span>
+                      <span class="hk-none" v-if="!selRow.todo && !selRow.done">No cleanings</span>
+                    </span>
+                    <button type="button" class="btn" :class="selRow.state === 'gap' ? 'btn-primary' : ''" @click="openAdd([dayView], [selRow.id])">{{ selRow.state === 'gap' ? 'Assign staff' : '+ Add staff' }}</button>
+                  </div>
+                </section>
+                </template>
+              </div>
+            </template>
+          </template>
+
+          <!-- Staff: one row per person on duty with every property they cover -->
+          <section class="card hk-sv" v-else>
+            <div class="card-head"><h2>Staff on duty</h2><span class="help">Click a name for details</span></div>
+            <div class="hk-nobody" v-if="!dayPeople.length"><p>Nobody is on duty on {{ dayLabel(dayView) + ' ' + dayView.slice(0, 4) }}.</p>
+              <button type="button" class="btn btn-primary" @click="openAdd([dayView])">+ Add duty</button></div>
+            <div class="hk-day-empty" v-else-if="!dayPeopleShown.length">No staff matches "{{ dayQ }}".</div>
+            <div class="hk-sv-list" v-else>
+              <div class="hk-sr" v-for="p in dayPeopleShown" :key="p.uid">
+                <button type="button" class="hk-sr-who" @click="staffPop = p" :aria-label="'Open ' + p.name">
+                  <span class="hk-ch-av"><Avatar :uid="p.uid" :name="p.name" :role="p.role || 'housekeeping'" :size="34" /><i class="hk-dot" :class="dotOf(p.uid)"></i></span>
+                  <span><b>{{ p.name }}</b><span class="hk-sr-meta">{{ (p.maint ? 'Maintenance · ' : '') + propCount(p.uid, dayView) + (propCount(p.uid, dayView) === 1 ? ' property' : ' properties') + ' · ' + (oneShift(p.uid, dayView) || (planned(p.uid, dayView).length ? 'Mixed shifts' : 'Not planned')) + ' · ' + jobsFor(p.uid, dayView).length + ' cleaning' + (jobsFor(p.uid, dayView).length === 1 ? '' : 's') }}</span></span>
+                </button>
+                <span class="pill hk-clock" :class="clockOf(p).cls">{{ clockOf(p).text }}</span>
+                <div class="hk-sr-props">
+                  <span class="hk-pp" :class="{ part: (e.shift || 'full') !== 'full' }" v-for="(e, j) in dayProps(p.uid, dayView)" :key="j">{{ propName(e.propertyId, e.propertyName) }}<small v-if="wSub(e)">{{ wSub(e) }}</small></span>
+                  <span class="hk-none" v-if="!dayProps(p.uid, dayView).length">No property yet</span>
+                </div>
+              </div>
+            </div>
+            <p class="hk-t-note" v-if="absent.length">{{ 'Not on duty: ' + absent.join(', ') + '.' }}</p>
+          </section>
+        </template>
+      </template>
+    </div>
+
+    <!-- Staff popup (click a name): what they do that day. Every property on the roster, with its shift and units, and their cleaning jobs. -->
+    <div class="modal-back" v-show="staffPop" @click.self="staffPop = null" v-esc="() => { if (!edit) staffPop = null }">
+      <div class="modal hk-sp" v-if="staffPop && dayView" role="dialog" aria-modal="true" aria-labelledby="hkSpTitle" style="max-width:640px">
+        <div class="hk-sp-head">
+          <Avatar :uid="staffPop.uid" :name="staffPop.name" :role="staffPop.role || 'housekeeping'" :size="48" />
+          <div class="hk-srow-who">
+            <h2 id="hkSpTitle">{{ staffPop.name }}</h2>
+            <span class="hk-srow-meta">{{ dayLabel(dayView) + ' · ' + (oneShift(staffPop.uid, dayView) || (planned(staffPop.uid, dayView).length ? 'Mixed shifts' : 'Not on the roster')) + (clockOf(staffPop).text && clockOf(staffPop).text !== '–' ? ' · ' + clockOf(staffPop).text : '') }}</span>
+          </div>
+        </div>
+        <div class="notice error" v-show="dayErr">{{ dayErr }}</div>
+
+        <div class="hk-sp-stats">
+          <div class="hk-sp-stat"><span>Properties</span><b>{{ spStats.props }}</b></div>
+          <div class="hk-sp-stat"><span>Cleanings</span><b>{{ spStats.jobs }}</b></div>
+          <div class="hk-sp-stat"><span>Points</span><b>{{ spStats.points }}</b></div>
+        </div>
+
+        <h3 class="hk-sp-h">Properties on duty ({{ dayProps(staffPop.uid, dayView).length }})</h3>
+        <div class="hk-sp-none hk-sp-none-plain" v-if="!dayProps(staffPop.uid, dayView).length">No property on the roster this day.</div>
+        <div class="table-wrap hk-sp-tw" v-else>
+          <table class="table">
+            <thead><tr><th>Property</th><th>Shift</th><th>Units</th><th></th></tr></thead>
+            <tbody>
+              <tr v-for="(e, j) in dayProps(staffPop.uid, dayView)" :key="j">
+                <td>{{ propName(e.propertyId, e.propertyName) }}</td>
+                <td>{{ shiftLabel(e.shift || 'full') }}</td>
+                <td class="muted">{{ unitsText(e, 6) || 'Whole property' }}</td>
+                <td class="num"><button type="button" class="editlink" :disabled="dayBusy" @click="removeFromProp(staffPop, e.propertyId, propName(e.propertyId, e.propertyName))">Remove</button></td>
+              </tr>
+            </tbody>
+          </table>
+        </div>
+
+        <h3 class="hk-sp-h">Cleaning jobs {{ dayView === today ? 'today' : 'on ' + dayLabel(dayView) }}</h3>
+        <div class="hk-sp-box">
+          <div class="hk-sp-none" v-if="!jobsFor(staffPop.uid, dayView).length">No cleaning assigned {{ dayView === today ? 'today' : 'this day' }}.</div>
+          <div class="hk-sp-job" v-for="r in jobsFor(staffPop.uid, dayView)" :key="r.id">
+            <div class="hk-sp-unit"><b>{{ r.unitCode }}</b><span>{{ r.propertyName }}</span></div>
+            <div class="hk-sp-when"><b>{{ r.slotLabel || '—' }}</b><span>{{ r.slotTime || '' }}</span></div>
+            <div class="hk-sp-type">{{ r.typeLabel }}<span v-if="r.notes">{{ r.notes }}</span></div>
+            <span class="pill" :class="r.status === 'done' ? 'green' : 'amber'">{{ r.status === 'done' ? 'Done' : 'To do' }}</span>
+          </div>
+        </div>
+
+        <div class="modal-foot hk-sp-foot">
+          <button type="button" class="btn hk-danger hk-sp-left" :disabled="dayBusy" @click="popRemoveDay()">Remove from day</button>
+          <button type="button" class="btn" @click="popEdit()">Edit duty</button>
+          <button type="button" class="btn btn-primary" @click="staffPop = null">Close</button>
+        </div>
+      </div>
     </div>
 
     <!-- Edit one person's duty on one day (and copy it to other days of the week) -->
@@ -60,12 +312,90 @@
         <div class="field hk-also">
           <label>Same duty on other days this week</label>
           <div class="hk-ticks">
-            <label class="hk-tick" v-for="d in days" :key="d" v-show="d !== edit.day"><input type="checkbox" :value="d" v-model="edit.also"> {{ dayLabel(d) }}</label>
+            <label class="hk-tick" v-for="d in weekOf(mondayOf(edit.day))" :key="d" v-show="d !== edit.day"><input type="checkbox" :value="d" v-model="edit.also"> {{ dayLabel(d) }}</label>
           </div>
         </div>
         <div class="modal-foot">
           <button type="button" class="btn" @click="edit = null">Cancel</button>
           <button class="btn btn-primary" :disabled="busy">Save duty</button>
+        </div>
+      </form>
+    </div>
+
+    <!-- Add duty (1 Dec 2026): several staff, several properties, several dates in one go. Existing duties are kept;
+         the same staff + property + shift on a day is not added twice. -->
+    <div class="modal-back" v-show="add" @click.self="add = null" v-esc="() => { add = null }">
+      <form class="modal hk-addm" v-if="add" role="dialog" aria-modal="true" aria-labelledby="hkAddTitle" @submit.prevent="saveAdd()">
+        <h2 id="hkAddTitle">Add duty</h2>
+        <div class="notice error" v-show="add.error">{{ add.error }}</div>
+        <div class="hk-add-cols">
+        <div class="hk-add-left">
+        <div class="field"><label class="req">Staff</label>
+          <!-- A fixed one-line row above the drop-down (so the box never moves): the picked people's pictures.
+               Hover shows the name; click a picture to take that person off. -->
+          <div class="hk-line">
+            <span class="muted small" v-if="!add.uids.length">Nobody chosen yet</span>
+            <button type="button" class="hk-face-btn" v-for="uid in add.uids.slice(0, 12)" :key="uid" :title="staffName(uid) + ' (click to remove)'"
+              @click="add.uids = add.uids.filter(x => x !== uid)" :aria-label="'Remove ' + staffName(uid)">
+              <Avatar :uid="uid" :name="staffName(uid)" :role="staffRole(uid)" :size="30" /><span class="hk-x" aria-hidden="true">×</span>
+            </button>
+            <span class="hk-more" v-if="add.uids.length > 12" :title="add.uids.slice(12).map(staffName).join(', ')">+{{ add.uids.length - 12 }} more</span>
+          </div>
+          <OptionPicker v-model="add.uids" multiple searchable picked-first :options="staffOptions" label="Staff" placeholder="Choose housekeeping or maintenance staff"
+            :display="add.uids.length ? add.uids.length + (add.uids.length === 1 ? ' person' : ' people') + ' chosen, click to add more' : ''" /></div>
+        <div class="field"><label class="req">Properties</label>
+          <div class="hk-line">
+            <span class="muted small" v-if="!add.props.length">No property chosen yet</span>
+            <span class="hk-chip" v-for="pid in add.props.slice(0, 2)" :key="pid" :title="propName(pid)"><span class="hk-chip-t">{{ propName(pid) }}</span>
+              <button type="button" @click="add.props = add.props.filter(x => x !== pid)" :aria-label="'Remove ' + propName(pid)">×</button>
+            </span>
+            <span class="hk-more" v-if="add.props.length > 2" :title="add.props.slice(2).map(p => propName(p)).join(', ')">+{{ add.props.length - 2 }} more</span>
+          </div>
+          <OptionPicker v-model="add.props" multiple searchable picked-first :options="propChoices" label="Properties" placeholder="Choose the properties"
+            :display="add.props.length ? add.props.length + (add.props.length === 1 ? ' property' : ' properties') + ' chosen, click to add more' : ''" /></div>
+        <!-- 1 Dec 2026: units of the chosen properties. None picked for a property = the whole property. -->
+        <div class="field"><label>Units</label>
+          <div class="hk-line">
+            <span class="muted small" v-if="!add.units.length">{{ add.props.length ? 'Whole property (no units picked)' : 'Choose a property first' }}</span>
+            <span class="hk-chip" v-for="id in add.units.slice(0, 4)" :key="id" :title="unitLabel(id, true)"><span class="hk-chip-t">{{ unitLabel(id) }}</span>
+              <button type="button" @click="add.units = add.units.filter(x => x !== id)" :aria-label="'Remove ' + unitLabel(id)">×</button>
+            </span>
+            <span class="hk-more" v-if="add.units.length > 4" :title="add.units.slice(4).map(x => unitLabel(x)).join(', ')">+{{ add.units.length - 4 }} more</span>
+          </div>
+          <OptionPicker v-model="add.units" multiple searchable picked-first :options="addUnitOptions" label="Units" :disabled="!add.props.length"
+            :placeholder="!add.props.length ? 'Choose a property first' : addUnitOptions.length ? 'Choose units (optional)' : 'This property has no units listed'"
+            :display="add.units.length ? add.units.length + (add.units.length === 1 ? ' unit' : ' units') + ' chosen, click to add more' : ''" />
+          <div class="help" v-if="add.props.length > 1">A property with no unit picked is assigned whole.</div></div>
+        <div class="field"><label>Shift</label>
+          <OptionPicker v-model="add.shift" :options="shiftOptions" label="Shift" /></div>
+        </div>
+        <div class="field hk-add-right"><label class="req">Dates</label>
+          <div class="hk-cal">
+            <div class="hk-cal-bar">
+              <button type="button" class="btn btn-sm" @click="add.cal = shiftMonth(add.cal, -1)" aria-label="Previous month">‹</button>
+              <b>{{ monthName(add.cal) }}</b>
+              <button type="button" class="btn btn-sm" @click="add.cal = shiftMonth(add.cal, 1)" aria-label="Next month">›</button>
+            </div>
+            <div class="hk-cal-grid">
+              <span class="hk-cal-w" v-for="(w, i) in ['S', 'M', 'T', 'W', 'T', 'F', 'S']" :key="i">{{ w }}</span>
+              <template v-for="d in monthGrid(add.cal)" :key="d">
+                <span v-if="d.slice(0, 7) !== add.cal"></span>
+                <button v-else type="button" class="hk-cal-d" :class="{ on: add.dates.includes(d), today: d === today, past: d < today }"
+                  :aria-pressed="String(add.dates.includes(d))" @click="toggleDate(d)">{{ +d.slice(8, 10) }}</button>
+              </template>
+            </div>
+            <div class="hk-cal-quick">
+              <button type="button" class="btn btn-sm" @click="pickDates('weekdays')">Mon to Fri</button>
+              <button type="button" class="btn btn-sm" @click="pickDates('all')">Whole month</button>
+              <button type="button" class="btn btn-sm" @click="add.dates = []" :disabled="!add.dates.length">Clear</button>
+            </div>
+          </div>
+          <div class="help">{{ add.dates.length ? add.dates.length + (add.dates.length === 1 ? ' day' : ' days') + ' picked: ' + datesText(add.dates) : 'Click the days. Click again to untick.' }}</div>
+        </div>
+        </div>
+        <div class="modal-foot">
+          <button type="button" class="btn" @click="add = null">Cancel</button>
+          <button class="btn btn-primary" :disabled="busy">{{ busy ? 'Saving…' : 'Add duty' }}</button>
         </div>
       </form>
     </div>
@@ -78,54 +408,353 @@ import { friendlyError } from '@/lib/finance-data.js';
 import { askConfirm } from '@/lib/confirm.js';
 import { toast } from '@/lib/toast.js';
 import { clock } from '@/pages/HR/attendance.js';
-import { loadRoster, saveRosterDay, copyWeek, loadActual, propertyOfPlace, myDay, mondayOf, weekOf, addDays, dayLabel, weekLabel } from '@/lib/cleaning.js';
+import { loadRoster, saveRosterDay, copyWeek, loadActual, loadRoleStaff, propertyOfPlace, HK_PATH, myDay, mondayOf, weekOf, addDays, isoDow, dayLabel, weekLabel } from '@/lib/cleaning.js';
+import { maintenanceRoleId } from '@/lib/maintenance.js';
+
+// 1 Dec 2026: month calendars start on Sunday (week view stays Monday to Sunday)
+const sundayOf = ymd => addDays(ymd, -(isoDow(ymd) % 7));
+// Every day from the Sunday on or before the 1st of the month (YYYY-MM) to the Saturday on or after its last day
+function monthGrid(ym) {
+  const first = ym + '-01', last = addDays(addDays(first, 32).slice(0, 8) + '01', -1), out = [];
+  for (let d = sundayOf(first), end = addDays(sundayOf(last), 6); d <= end; d = addDays(d, 1)) out.push(d);
+  return out;
+}
+const shiftMonth = (ym, n) => { const [y, m] = ym.split('-').map(Number), t = y * 12 + (m - 1) + n; return `${Math.floor(t / 12)}-${String(t % 12 + 1).padStart(2, '0')}`; };
+const monthName = ym => new Date(ym + '-01T00:00:00Z').toLocaleDateString('en-GB', { month: 'long', year: 'numeric', timeZone: 'UTC' });
 import OptionPicker from '@/components/OptionPicker.vue';
+import Avatar from '@/components/Avatar.vue';
+import MonthPicker from '@/components/MonthPicker.vue';
 
 const me = useSession();
 
 export default {
-  components: { OptionPicker },
-  props: { cfg: { type: Object, required: true }, properties: { type: Array, required: true }, housekeepers: { type: Array, required: true }, requests: { type: Array, required: true } },
+  components: { OptionPicker, Avatar, MonthPicker },
+  props: { mode: { type: String, default: 'today' }, cfg: { type: Object, required: true }, properties: { type: Array, required: true }, units: { type: Array, default: () => [] }, housekeepers: { type: Array, required: true }, requests: { type: Array, required: true } },
   data() {
     const today = myDay();
-    return { today, monday: mondayOf(today), roster: {}, actualMap: {}, error: '', actualError: '', busy: false, edit: null };
+    let view = 'week';
+    try { if (localStorage.getItem('hkRosterView') === 'month') view = 'month'; } catch { /* storage blocked */ }
+    return { today, view, monday: mondayOf(today), month: today.slice(0, 7), openDay: '', dayView: '', dayTab: 'property', staffPop: null, daySel: '', dayExtra: [], dayBusy: false, dayErr: '', daySaved: '', roster: {}, actualMap: {}, error: '', actualError: '', busy: false, edit: null, add: null, maint: [], loading: false, spAll: false, dayQ: '', dayFilter: 'all', rowAll: {}, selCard: '', tileCols: 1, unitAll: false };
   },
   computed: {
-    days() { return weekOf(this.monday); },
-    // Housekeepers, plus anyone on this week's roster who is no longer one (so their duty still shows)
+    // Week: Mon to Sun. Month: whole weeks around the month (days outside it are shown empty).
+    days() { return this.mode === 'plan' && this.view === 'month' ? monthGrid(this.month) : weekOf(this.monday); },
+    monthLabel() { return monthName(this.month); },
+    loadKey() { return this.days[0] + '_' + this.days.length; },
+    // Housekeepers always; Maintenance staff only when they have a duty in the days shown; plus anyone on the roster who
+    // is no longer either (so their duty still shows)
     people() {
       const list = [...this.housekeepers], seen = new Set(list.map(p => p.uid));
-      for (const d of this.days) for (const e of this.roster[d] || []) if (!seen.has(e.uid)) { seen.add(e.uid); list.push({ uid: e.uid, name: e.name || 'Former staff' }); }
+      const onRoster = new Map();
+      for (const d of this.days) for (const e of this.roster[d] || []) if (!onRoster.has(e.uid)) onRoster.set(e.uid, e.name);
+      for (const p of this.maint) if (!seen.has(p.uid) && onRoster.has(p.uid)) { seen.add(p.uid); list.push({ ...p, maint: true }); }
+      for (const [uid, name] of onRoster) if (!seen.has(uid)) { seen.add(uid); list.push({ uid, name: name || 'Former staff' }); }
       return list;
     },
-    propOptions() { return [{ value: '', label: 'Choose the property' }, ...this.properties.map(p => ({ value: p.id, label: p.name }))]; },
+    // Add duty: housekeepers first, then Maintenance
+    staffOptions() {
+      const seen = new Set(), out = [];
+      for (const p of this.housekeepers) if (!seen.has(p.uid)) { seen.add(p.uid); out.push({ value: p.uid, label: p.name + ' (Housekeeping)' }); }
+      for (const p of this.maint) if (!seen.has(p.uid)) { seen.add(p.uid); out.push({ value: p.uid, label: p.name + ' (Maintenance)' }); }
+      return out;
+    },
+    propChoices() { return this.properties.map(p => ({ value: p.id, label: p.name })); },
+    // Add duty: units of the chosen properties (with the property name when more than one is chosen)
+    addUnitOptions() {
+      if (!this.add) return [];
+      const many = this.add.props.length > 1;
+      return this.units.filter(u => this.add.props.includes(u.propertyId))
+        .map(u => ({ value: u.id, label: many ? `${u.unitCode} · ${this.propName(u.propertyId)}` : u.unitCode }));
+    },
+    // ----- Day popup editor -----
+    // People on the day, plus staff just added here who have no property yet
+    dayPeople() {
+      if (!this.dayView) return [];
+      const list = this.onDay(this.dayView), seen = new Set(list.map(p => p.uid));
+      const staff = [...this.housekeepers, ...this.maint.map(p => ({ ...p, maint: true }))];
+      for (const uid of this.dayExtra) if (!seen.has(uid)) { const p = staff.find(x => x.uid === uid); if (p) { seen.add(uid); list.push(p); } }
+      return list;
+    },
+    selPerson() { return this.dayPeople.find(p => p.uid === this.daySel) || null; },
+    // Staff not yet on this day
+    dayStaffOptions() {
+      const on = new Set(this.dayPeople.map(p => p.uid));
+      return this.staffOptions.filter(o => !on.has(o.value));
+    },
+    // Properties the selected person doesn't have yet that day
+    dayPropOptions() {
+      const has = new Set(this.selPerson ? this.planned(this.selPerson.uid, this.dayView).map(e => e.propertyId) : []);
+      return this.propChoices.filter(o => !has.has(o.value));
+    },
+    // ----- Day page, By property (redesign 1 Dec 2026) -----
+    // Every property (plus any on the roster or with a request that day). state: 'gap' = a cleaning that day but nobody
+    // on the roster there, 'ok' = staff on it, 'idle' = no requests and no staff (left out of "X of Y covered").
+    dayRows() {
+      const d = this.dayView; if (!d) return [];
+      const groups = new Map(this.byProperty(d).map(g => [g.id, g]));
+      const reqs = this.requests.filter(r => r.date === d && ['pending', 'assigned', 'done'].includes(r.status));
+      const ids = new Set([...this.properties.map(p => p.id), ...groups.keys(), ...reqs.map(r => r.propertyId).filter(Boolean)]);
+      const rank = { gap: 0, ok: 1, idle: 2 };
+      return [...ids].map(id => {
+        const mine = reqs.filter(r => r.propertyId === id), done = mine.filter(r => r.status === 'done').length;
+        const people = groups.get(id)?.people || [];
+        const state = people.length ? 'ok' : mine.length ? 'gap' : 'idle';
+        return { id, name: groups.get(id)?.name || this.propName(id, mine[0]?.propertyName), people, done, todo: mine.length - done, state };
+      }).sort((a, b) => rank[a.state] - rank[b.state] || a.name.localeCompare(b.name));
+    },
+    // Today: the search (name, staff or unit code) and the filter pills
+    shownRows() {
+      const q = this.dayQ.toLowerCase(), f = this.dayFilter;
+      return this.dayRows.filter(g => {
+        if (f === 'gap' && g.state !== 'gap') return false;
+        if (f === 'jobs' && !(g.todo || g.done)) return false;
+        if (f === 'noclock' && !g.people.some(x => this.noClock(x.p))) return false;
+        if (!q) return true;
+        return g.name.toLowerCase().includes(q) || g.people.some(x => (x.p.name || '').toLowerCase().includes(q) || this.unitCodes(x).some(c => c.toLowerCase().includes(q)));
+      });
+    },
+    dayPeopleShown() {
+      const q = this.dayQ.toLowerCase(); if (!q) return this.dayPeople;
+      return this.dayPeople.filter(p => (p.name || '').toLowerCase().includes(q) || this.planned(p.uid, this.dayView).some(e => this.propName(e.propertyId, e.propertyName).toLowerCase().includes(q)));
+    },
+    tCounts() {
+      const rows = this.dayRows;
+      return { all: rows.length, gap: rows.filter(g => g.state === 'gap').length, jobs: rows.filter(g => g.todo || g.done).length, noclock: rows.filter(g => g.people.some(x => this.noClock(x.p))).length };
+    },
+    tStats() {
+      const d = this.dayView, on = this.dayPeople.filter(p => this.planned(p.uid, d).length), hk = new Set(this.housekeepers.map(p => p.uid));
+      const hkOn = on.filter(p => hk.has(p.uid)), rows = this.dayRows;
+      return { duty: on.length, maint: on.filter(p => !hk.has(p.uid)).length, hkTotal: this.housekeepers.length, hkDuty: hkOn.length,
+        clocked: hkOn.filter(p => ['ok', 'diff'].includes(this.actual(p.uid, d).state)).length,
+        gaps: rows.filter(g => g.state === 'gap').length, todo: rows.reduce((t, g) => t + g.todo, 0), done: rows.reduce((t, g) => t + g.done, 0) };
+    },
+    // Housekeepers who are not on duty this day
+    // The panel opens right under the row of the tile you clicked, so that tile stays where it is and the rows below move down
+    panelAt() {
+      const i = this.shownRows.findIndex(g => g.id === this.selCard); if (i < 0) return -1;
+      const c = Math.max(1, this.tileCols);
+      return Math.min((Math.floor(i / c) + 1) * c, this.shownRows.length) - 1;
+    },
+    selRow() { return this.selCard ? this.dayRows.find(g => g.id === this.selCard) || null : null; },
+    absent() { const d = this.dayView; return this.housekeepers.filter(p => !this.planned(p.uid, d).length).map(p => p.name); },
+    dayCover() { const need = this.dayRows.filter(r => r.state !== 'idle'); return { x: need.filter(r => r.state === 'ok').length, y: need.length }; },
+    // Staff with at least one property on the roster that day (clock-in only doesn't count)
+    dutyCount() { return this.dayView ? this.people.filter(p => this.planned(p.uid, this.dayView).length).length : 0; },
+    // Staff popup stat boxes: properties on the roster, cleanings assigned, points from the done ones
+    spStats() {
+      if (!this.staffPop || !this.dayView) return { props: 0, jobs: 0, points: 0 };
+      const uid = this.staffPop.uid, jobs = this.jobsFor(uid, this.dayView);
+      return { props: new Set(this.planned(uid, this.dayView).map(e => e.propertyId)).size, jobs: jobs.length,
+        points: jobs.filter(r => r.status === 'done').reduce((t, r) => t + (Number(r.points) || 0), 0) };
+    },
+    propOptions() { return [{ value: '', label: 'Choose the property' }, ...this.propChoices]; },
     shiftOptions() { return [{ value: 'full', label: 'Full day' }, ...this.cfg.slots.map(s => ({ value: s.id, label: s.label }))]; }
   },
-  watch: { monday: { handler() { this.load(); }, immediate: true } },
+  watch: {
+    loadKey: { handler() { this.openDay = ''; this.load(); }, immediate: true },
+    '$route.query.day': { handler(d) { this.showDay(d); }, immediate: true },
+    // Add duty: a property taken off also takes off its units
+    'add.props'(props) { if (this.add) this.add.units = this.add.units.filter(id => props.includes(this.units.find(u => u.id === id)?.propertyId)); },
+    // Day page opened before the roster loaded: pick the first person once it arrives
+    roster() { if (this.dayView && !this.selPerson) this.daySel = this.onDay(this.dayView)[0]?.uid || ''; },
+    // Staff popup: each person opens with the short property list
+    staffPop() { this.spAll = false; },
+    mode() { this.staffPop = null; this.edit = null; this.add = null; this.selCard = ''; this.showDay(this.$route.query.day); },
+    dayView() { this.rowAll = {}; this.selCard = ''; this.unitAll = false; }
+  },
+  // A tap outside the days closes the hover card (phones have no mouse leave)
+  mounted() {
+    this._outside = ev => { if (this.openDay && !ev.target.closest?.('.hk-mday')) this.openDay = ''; };
+    document.addEventListener('click', this._outside);
+    this._resize = () => { if (this.selCard) this.measureTiles(); };
+    window.addEventListener('resize', this._resize);
+    this.loadMaint();
+  },
+  beforeUnmount() { document.removeEventListener('click', this._outside); window.removeEventListener('resize', this._resize); },
   methods: {
-    dayLabel, weekLabel, mondayOf,
+    dayLabel, weekLabel, mondayOf, weekOf, monthGrid, shiftMonth, monthName,
     move(n) { this.monday = addDays(this.monday, n); },
     thisWeek() { this.monday = mondayOf(this.today); },
+    moveMonth(n) { this.month = shiftMonth(this.month, n); },
+    // Maintenance staff (the custom role named "Maintenance" on Settings > Roles). None if that role doesn't exist.
+    async loadMaint() {
+      try { this.maint = await loadRoleStaff(await maintenanceRoleId(), 'Maintenance staff'); }
+      catch (e) { console.error('Maintenance staff:', e); this.maint = []; }
+    },
+    // Switching keeps you near the same dates: week -> the month of that Monday, month -> this week if in that month, else its first week
+    setView(v) {
+      if (v === this.view) return;
+      if (v === 'month') this.month = this.monday.slice(0, 7);
+      else this.monday = this.today.slice(0, 7) === this.month ? mondayOf(this.today) : mondayOf(this.month + '-01');
+      this.view = v;
+      try { localStorage.setItem('hkRosterView', v); } catch { /* storage blocked */ }
+    },
+    // People to list on a day in the month view: planned, or clocked in
+    onDay(d) { return this.people.filter(p => this.planned(p.uid, d).length || (this.actualMap[`${p.uid}_${d}`] || []).length); },
     async load() {
-      const days = this.days;
+      const days = this.days, key = this.loadKey;
       this.error = ''; this.actualError = '';
-      try { const r = await loadRoster(days); if (days[0] === this.monday) this.roster = r; }
+      // Loading shows only on the first load of these days (a reload after a save keeps the page as it is)
+      if (this._loadedKey !== key) this.loading = true;
+      try { const r = await loadRoster(days); if (key === this.loadKey) this.roster = r; }
       catch (e) { this.error = friendlyError(e, 'load the roster'); }
+      if (key === this.loadKey) { this.loading = false; this._loadedKey = key; }
       // Clock-ins: only days up to today have any
       const past = days.filter(d => d <= this.today);
       if (!past.length) { this.actualMap = {}; return; }
-      try { const a = await loadActual(past); if (days[0] === this.monday) this.actualMap = a; }
+      try { const a = await loadActual(past); if (key === this.loadKey) this.actualMap = a; }
       catch (e) { this.actualMap = {}; this.actualError = 'Clock-ins could not be read (' + friendlyError(e, 'read attendance') + '). Rules Draft 1.25 must be published.'; }
     },
     propName(id, fallback = '') { return this.properties.find(p => p.id === id)?.name || fallback || 'Unknown property'; },
     shiftLabel(s) { return s === 'full' ? 'Full day' : this.cfg.slots.find(x => x.id === s)?.label || s; },
     planned(uid, d) { return (this.roster[d] || []).filter(e => e.uid === uid); },
+    // ----- Day page (?day=YYYY-MM-DD in the address) -----
+    openDayView(d) { this.openDay = ''; this.$router.push({ path: `${HK_PATH}/today`, query: { day: d } }); },
+    closeDayView() { const q = { ...this.$route.query }; delete q.day; this.$router.push({ query: q }); },
+    stepDay(n) { this.$router.replace({ query: { ...this.$route.query, day: addDays(this.dayView, n) } }); },
+    // Follows the address: shows the day, loads its month or week if it isn't loaded, picks the first person
+    showDay(d) {
+      let ok = typeof d === 'string' && /^\d{4}-\d{2}-\d{2}$/.test(d);
+      if (this.mode !== 'today') { this.dayView = ''; return; }
+      if (!ok) { d = this.today; ok = true; }
+      if (d === this.dayView) return;
+      this.dayExtra = []; this.dayErr = ''; this.daySaved = '';
+      if (!this.days.includes(d)) this.monday = mondayOf(d);
+      const keep = this.daySel && (this.dayView ? true : false);
+      this.dayView = d;
+      if (!keep || !this.onDay(d).some(p => p.uid === this.daySel)) this.daySel = this.onDay(d)[0]?.uid || '';
+    },
+    // Save the selected person's list for the open day. Re-reads the day first so other people's changes are kept.
+    // person: who to save (default the selected person; By property passes the chip's person)
+    async saveDayPerson(rows, msg, person = null) {
+      const p = person || this.selPerson, d = this.dayView;
+      if (!p || this.dayBusy) return;
+      this.dayBusy = true; this.dayErr = '';
+      try {
+        const fresh = await loadRoster([d]);
+        const mine = rows.map(r => ({ uid: p.uid, name: p.name, propertyId: r.propertyId, propertyName: this.propName(r.propertyId, r.propertyName), shift: r.shift || 'full', units: r.units || [] }));
+        await saveRosterDay(d, [...(fresh[d] || []).filter(x => x.uid !== p.uid), ...mine], me);
+        await this.load();
+        this.daySaved = msg;
+      } catch (e) { this.dayErr = friendlyError(e, 'save the duty'); }
+      this.dayBusy = false;
+    },
+    addDayProp(pid) {
+      if (!pid || !this.selPerson) return;
+      const rows = this.dayProps(this.selPerson.uid, this.dayView);
+      this.saveDayPerson([...rows, { propertyId: pid, shift: 'full' }], this.propName(pid) + ' added');
+    },
+    removeDayProp(j) {
+      const rows = [...this.dayProps(this.selPerson.uid, this.dayView)], gone = rows.splice(j, 1)[0];
+      this.saveDayPerson(rows, this.propName(gone.propertyId, gone.propertyName) + ' removed');
+    },
+    setDayShift(j, shift) {
+      const rows = this.dayProps(this.selPerson.uid, this.dayView).map((e, i) => i === j ? { ...e, shift } : e);
+      this.saveDayPerson(rows, 'Shift changed');
+    },
+    // By property: × on a person's chip takes them off that property for this day (all shifts there). Asks first.
+    async removeFromProp(p, pid, pname) {
+      const ok = await askConfirm({ title: `Remove ${p.name} from ${pname}?`, message: `Only ${dayLabel(this.dayView)} changes. Their other properties that day stay.`, confirmText: 'Remove', danger: true });
+      if (!ok) return;
+      const rows = this.dayProps(p.uid, this.dayView).filter(e => e.propertyId !== pid);
+      await this.saveDayPerson(rows, `${p.name} removed from ${pname}`, p);
+    },
+    // Put a person on the day: they show on the left, selected, with no property until one is added
+    addDayStaff(uid) {
+      if (!uid) return;
+      if (!this.dayExtra.includes(uid)) this.dayExtra = [...this.dayExtra, uid];
+      this.daySel = uid; this.daySaved = ''; this.dayErr = '';
+    },
+    async removeDayStaff(who) {
+      const p = who || this.selPerson; if (!p) return;
+      const had = this.planned(p.uid, this.dayView).length;
+      if (had) {
+        const ok = await askConfirm({ title: `Remove ${p.name} from ${dayLabel(this.dayView)}?`, message: 'All their properties for this day are taken off the roster. Clock-ins are not changed.', confirmText: 'Remove', danger: true });
+        if (!ok) return;
+        await this.saveDayPerson([], p.name + ' removed from the day', p);
+        if (this.dayErr) return;
+      }
+      this.dayExtra = this.dayExtra.filter(x => x !== p.uid);
+      this.daySel = this.dayPeople.find(x => x.uid !== p.uid)?.uid || '';
+    },
+    // ----- Today and Plan helpers -----
+    // Today cards: a property's units, and for each unit who covers it (no units on the duty = the whole property)
+    unitsOf(pid) { return this.units.filter(u => u.propertyId === pid); },
+    unitRows(g) {
+      return this.unitsOf(g.id).map(u => ({ u, staff: g.people.filter(x => !(x.units || []).length || x.units.includes(u.id)).map(x => ({ p: x.p, spec: !!(x.units || []).length }))
+        .sort((a, b) => Number(b.spec) - Number(a.spec) || (a.p.name || '').localeCompare(b.p.name || '')) }));
+    },
+    // The Unit | Staff table starts with only the units that have staff on duty; a button shows the rest
+    unitStaffed(g) { return this.unitRows(g).filter(row => row.staff.length); },
+    shownUnits(g) { return this.unitAll ? this.unitRows(g) : this.unitStaffed(g); },
+    selectCard(id) {
+      this.measureTiles();
+      this.unitAll = false;
+      this.selCard = this.selCard === id ? '' : id;
+      if (this.selCard) this.$nextTick(() => [].concat(this.$refs.pd || [])[0]?.scrollIntoView?.({ block: 'nearest', behavior: 'smooth' }));
+    },
+    // How many tiles fit in a row now (the grid changes with the window)
+    measureTiles() {
+      const el = this.$refs.tiles;
+      if (el) this.tileCols = getComputedStyle(el).gridTemplateColumns.split(' ').filter(Boolean).length || 1;
+    },
+    // The small grey note beside a name: only when it is not the usual (Full day, whole property)
+    wSub(x) { const u = this.unitsText(x, 2), sh = (x.shift || 'full') !== 'full' ? this.shiftLabel(x.shift) : ''; return [sh, u].filter(Boolean).join(' · '); },
+    noClock(p) { return this.dayView <= this.today && this.housekeepers.some(h => h.uid === p.uid) && !['ok', 'diff'].includes(this.actual(p.uid, this.dayView).state); },
+    dotOf(uid) { const s = this.actual(uid, this.dayView).state; return s === 'ok' ? 'ok' : s === 'diff' ? 'x' : 'no'; },
+    clockOf(p) {
+      const a = this.actual(p.uid, this.dayView);
+      if (a.text) return { text: a.text.replace(/^In: /, 'In '), cls: { ok: 'green', diff: 'amber', miss: 'red' }[a.state] || 'grey' };
+      if (!this.housekeepers.some(h => h.uid === p.uid)) return { text: 'Not tracked', cls: 'grey' };
+      return { text: this.dayView > this.today ? '–' : 'Not yet', cls: 'grey' };
+    },
+    popEdit() { const p = this.staffPop; this.staffPop = null; if (p) this.openEdit(p, this.dayView); },
+    async popRemoveDay() { const p = this.staffPop; if (!p) return; this.daySel = p.uid; await this.removeDayStaff(p); if (!this.dayErr) this.staffPop = null; },
+    goDay(d) { this.$router.replace({ query: { ...this.$route.query, day: d } }); },
+    // Plan: properties a person has that day, the names (first 3), half-day shift, and the day's totals
+    propCount(uid, d) { return new Set(this.planned(uid, d).map(e => e.propertyId)).size; },
+    hasHalf(uid, d) { return this.planned(uid, d).some(e => (e.shift || 'full') !== 'full'); },
+    planNames(uid, d) {
+      const names = [...new Set(this.planned(uid, d).map(e => this.propName(e.propertyId, e.propertyName)))];
+      return names.slice(0, 3).join(', ') + (names.length > 3 ? ` +${names.length - 3}` : '');
+    },
+    dutyOn(d) { return this.people.filter(p => this.planned(p.uid, d).length).length; },
+    coverFor(d) {
+      const staffed = new Set((this.roster[d] || []).map(e => e.propertyId)), need = new Set(staffed);
+      for (const r of this.requests) if (r.date === d && r.propertyId && ['pending', 'assigned', 'done'].includes(r.status)) need.add(r.propertyId);
+      return { x: [...need].filter(id => staffed.has(id)).length, y: need.size };
+    },
+    // Day popup: a person's duties with repeats (same property + shift) taken out
+    dayProps(uid, d) {
+      const seen = new Set();
+      return this.planned(uid, d).filter(e => { const k = e.propertyId + '|' + (e.shift || 'full'); if (seen.has(k)) return false; seen.add(k); return true; });
+    },
+    // "Full day · 8 properties", "Maintenance · AM · 1 property", "Not planned (clocked in)"
+    staffMeta(p, d) {
+      const n = new Set(this.planned(p.uid, d).map(e => e.propertyId)).size;
+      if (!n) return (p.maint ? 'Maintenance · ' : '') + 'No property yet';
+      const shift = this.oneShift(p.uid, d) || 'Mixed shifts';
+      return (p.maint ? 'Maintenance · ' : '') + shift + ' · ' + n + (n === 1 ? ' property' : ' properties');
+    },
+    // Day popup, By property: [{ id, name, people: [{ p, shift }] }] sorted by property name
+    byProperty(d) {
+      const map = new Map();
+      for (const p of this.onDay(d)) for (const e of this.dayProps(p.uid, d)) {
+        if (!map.has(e.propertyId)) map.set(e.propertyId, { id: e.propertyId, name: this.propName(e.propertyId, e.propertyName), people: [] });
+        const g = map.get(e.propertyId);
+        if (!g.people.some(x => x.p.uid === p.uid)) g.people.push({ p, shift: e.shift || 'full', units: e.units || [] });
+      }
+      return [...map.values()].sort((a, b) => a.name.localeCompare(b.name));
+    },
+    // The shift label when all of that person's duties that day share one shift, else ''
+    oneShift(uid, d) { const s = [...new Set(this.planned(uid, d).map(e => e.shift || 'full'))]; return s.length === 1 ? this.shiftLabel(s[0]) : ''; },
     // Cleanings that day (not rejected or cancelled)
     jobsOn(d) { return this.requests.filter(r => r.date === d && ['pending', 'assigned', 'done'].includes(r.status)).length; },
     // Where they clocked in: text and state (ok | diff | miss | '')
     actual(uid, d) {
       const list = this.actualMap[`${uid}_${d}`] || [], plan = this.planned(uid, d);
-      if (!list.length) return plan.length && d < this.today ? { text: 'No clock-in', state: 'miss' } : { text: '', state: '' };
+      // Only housekeepers' clock-ins are read (rules), so Maintenance staff never show "No clock-in"
+      if (!list.length) return plan.length && d < this.today && this.housekeepers.some(p => p.uid === uid) ? { text: 'No clock-in', state: 'miss' } : { text: '', state: '' };
       const where = list.map(s => {
         const pid = propertyOfPlace(s.place, this.cfg.placeMap, this.properties);
         return { pid, text: (pid ? this.propName(pid) : s.inArea === false ? 'Off-site' : (s.place || 'Unknown place')) + ' ' + clock(s.clockIn) };
@@ -134,12 +763,86 @@ export default {
       return { text: 'In: ' + where.map(w => w.text).join(', '), state };
     },
     openEdit(p, d) {
-      this.edit = { uid: p.uid, name: p.name, day: d, rows: this.planned(p.uid, d).map(e => ({ propertyId: e.propertyId, shift: e.shift || 'full' })), also: [], error: '' };
+      this.edit = { uid: p.uid, name: p.name, day: d, rows: this.planned(p.uid, d).map(e => ({ propertyId: e.propertyId, shift: e.shift || 'full', units: e.units || [] })), also: [], error: '' };
+    },
+    // Unit code, or "code · property" (long = always with the property)
+    unitLabel(id, long = false) {
+      const u = this.units.find(x => x.id === id);
+      if (!u) return 'Unit';
+      return long || (this.add && this.add.props.length > 1) ? `${u.unitCode} · ${this.propName(u.propertyId)}` : u.unitCode;
+    },
+    // Cleaning requests assigned to this person on this day (assigned or done), by slot then unit
+    jobsFor(uid, d) {
+      return this.requests.filter(r => r.date === d && r.assignedUid === uid && ['assigned', 'done'].includes(r.status))
+        .sort((a, b) => (a.slotLabel || '').localeCompare(b.slotLabel || '') || String(a.unitCode || '').localeCompare(String(b.unitCode || ''), 'en', { numeric: true }));
+    },
+    // All unit codes of a roster entry, sorted
+    unitCodes(e) { return (e.units || []).map(id => this.units.find(x => x.id === id)?.unitCode).filter(Boolean).sort((a, b) => a.localeCompare(b, 'en', { numeric: true })); },
+    // "3C-0208, 3C-0209 +2" for a roster entry's units ('' when the whole property)
+    unitsText(e, max = 3) {
+      const codes = (e.units || []).map(id => this.units.find(x => x.id === id)?.unitCode).filter(Boolean);
+      return codes.length > max ? codes.slice(0, max).join(', ') + ` +${codes.length - max}` : codes.join(', ');
+    },
+    // ----- Add duty -----
+    // props: properties to start with (the day page's "+ Add staff" on a property passes that property)
+    openAdd(dates, props = []) {
+      const cal = dates[0]?.slice(0, 7) || (this.view === 'month' ? this.month : this.monday.slice(0, 7));
+      this.add = { uids: [], props: [...props], units: [], shift: 'full', dates: [...dates], cal, error: '' };
+    },
+    toggleDate(d) { const a = this.add.dates, i = a.indexOf(d); if (i >= 0) a.splice(i, 1); else a.push(d); },
+    // Quick picks for the month on show (added to what is already ticked); past days are skipped
+    pickDates(kind) {
+      const a = this.add, got = new Set(a.dates);
+      for (const d of monthGrid(a.cal)) if (d.slice(0, 7) === a.cal && d >= this.today && (kind === 'all' || isoDow(d) <= 5)) got.add(d);
+      a.dates = [...got];
+    },
+    staffName(uid) { return [...this.housekeepers, ...this.maint].find(p => p.uid === uid)?.name || 'Staff'; },
+    staffRole(uid) { return this.maint.some(p => p.uid === uid) && !this.housekeepers.some(p => p.uid === uid) ? this.maint.find(p => p.uid === uid).role : 'housekeeping'; },
+    datesText(list) { const s = [...list].sort(); return s.length > 6 ? s.slice(0, 5).map(dayLabel).join(', ') + ` and ${s.length - 5} more` : s.map(dayLabel).join(', '); },
+    async saveAdd() {
+      const a = this.add; a.error = '';
+      if (!a.uids.length) { a.error = 'Choose at least one staff member.'; return; }
+      if (!a.props.length) { a.error = 'Choose at least one property.'; return; }
+      if (!a.dates.length) { a.error = 'Pick at least one date on the calendar.'; return; }
+      const staff = [...this.housekeepers, ...this.maint];
+      const nameOf = uid => staff.find(p => p.uid === uid)?.name || '';
+      const dates = [...a.dates].sort();
+      this.busy = true;
+      try {
+        // Read the days again first, so changes someone else just made are kept
+        const fresh = await loadRoster(dates);
+        let added = 0;
+        // Units picked, per property (none for a property = the whole property)
+        const unitsOf = pid => a.units.filter(id => this.units.find(u => u.id === id)?.propertyId === pid);
+        for (const d of dates) {
+          const list = (fresh[d] || []).map(e => ({ ...e })); let changed = 0;
+          for (const uid of a.uids) for (const pid of a.props) {
+            const units = unitsOf(pid);
+            const had = list.find(e => e.uid === uid && e.propertyId === pid && (e.shift || 'full') === a.shift);
+            if (had) {
+              // Already there: add the new units. Either side "whole property" -> whole property.
+              const old = had.units || [];
+              const next = !old.length || !units.length ? [] : [...new Set([...old, ...units])];
+              if (next.length !== old.length) { had.units = next; changed++; }
+              continue;
+            }
+            list.push({ uid, name: nameOf(uid), propertyId: pid, propertyName: this.propName(pid), shift: a.shift, units });
+            changed++;
+          }
+          if (changed) { await saveRosterDay(d, list, me); added += changed; }
+        }
+        this.add = null;
+        toast(added ? `${added} ${added === 1 ? 'duty' : 'duties'} added` : 'Already on the roster, nothing added');
+        await this.load();
+      } catch (err) { a.error = friendlyError(err, 'add the duty'); }
+      this.busy = false;
     },
     async saveEdit() {
       const e = this.edit; e.error = '';
       if (e.rows.some(r => !r.propertyId)) { e.error = 'Choose a property on every row, or remove the empty row.'; return; }
-      const rows = e.rows.map(r => ({ uid: e.uid, name: e.name, propertyId: r.propertyId, propertyName: this.propName(r.propertyId), shift: r.shift || 'full' }));
+      // Units stay with their property (a row switched to another property drops the old property's units)
+      const rows = e.rows.map(r => ({ uid: e.uid, name: e.name, propertyId: r.propertyId, propertyName: this.propName(r.propertyId), shift: r.shift || 'full',
+        units: (r.units || []).filter(id => this.units.find(u => u.id === id)?.propertyId === r.propertyId) }));
       this.busy = true;
       try {
         // Read the days again first, so a change someone else just made to other people is kept
@@ -186,6 +889,230 @@ thead .hk-name { background: var(--head); }
 .hk-legend { display: flex; gap: 16px; flex-wrap: wrap; margin-top: 10px; color: var(--text-2); }
 .dot { display: inline-block; width: 8px; height: 8px; border-radius: 50%; margin-right: 4px; }
 .dot.ok { background: var(--green); } .dot.diff { background: var(--amber); } .dot.miss { background: var(--red); }
+.hk-seg { display: inline-flex; border: 1px solid var(--border); border-radius: 8px; overflow: hidden; }
+.hk-seg button { border: 0; background: var(--surface); color: var(--text-2); font: inherit; font-size: 13px; padding: 5px 12px; cursor: pointer; }
+.hk-seg button + button { border-left: 1px solid var(--border); }
+.hk-seg button.on { background: var(--accent-soft); color: var(--text); font-weight: 600; }
+.hk-month { display: grid; grid-template-columns: repeat(7, minmax(0, 1fr)); border: 1px solid var(--border); border-radius: 10px; background: var(--surface); }
+.hk-mhead { background: var(--head); padding: 8px 10px; font-size: 13px; font-weight: 600; color: var(--text-2); border-bottom: 1px solid var(--border); }
+.hk-mhead:first-child { border-top-left-radius: 10px; }
+.hk-mhead:nth-child(7) { border-top-right-radius: 10px; }
+/* z-index 0 makes each day its own layer, so the stacked faces of one day can never sit above another day's hover card */
+.hk-mday { position: relative; z-index: 0; min-height: 120px; padding: 10px 12px; border-right: 1px solid var(--border); border-bottom: 1px solid var(--border); min-width: 0; cursor: default; }
+.hk-mday:nth-child(7n) { border-right: 0; }
+.hk-mday.today { background: var(--accent-soft); }
+.hk-mday.out { background: var(--bg, transparent); }
+.hk-mday.open { z-index: 5; box-shadow: inset 0 0 0 1px var(--accent); }
+.hk-mtop { display: flex; justify-content: space-between; align-items: baseline; gap: 4px; margin-bottom: 10px; }
+.hk-mtop .hk-dcount { margin-top: 0; }
+/* Stacked faces; the ring shows the clock-in state */
+/* Pictures 4 a row, no overlap. Clock-in state: a coloured ring with a small gap around the picture. */
+.hk-faces { display: grid; grid-template-columns: repeat(4, 24px); gap: 8px; padding: 3px; }
+.hk-face { border-radius: 50%; display: inline-flex; }
+.hk-face.ok { box-shadow: 0 0 0 2px var(--surface), 0 0 0 4px var(--green); }
+.hk-face.diff { box-shadow: 0 0 0 2px var(--surface), 0 0 0 4px var(--amber); }
+.hk-face.miss { box-shadow: 0 0 0 2px var(--surface), 0 0 0 4px var(--red); }
+.hk-mday.today .hk-face.ok, .hk-mday.today .hk-face.diff, .hk-mday.today .hk-face.miss { --surface: var(--accent-soft); }
+.hk-face-more { width: 24px; height: 24px; align-items: center; justify-content: center; background: var(--head); color: var(--text-2); font-size: 10.5px; font-weight: 700; }
+.hk-pill { font-size: 11.5px; font-weight: 600; color: var(--text); background: var(--head); border: 1px solid var(--border); border-radius: 999px; padding: 0 8px; line-height: 18px; }
+.hk-mclean { margin-top: 8px; }
+.hk-more { margin-left: 4px; font-size: 12px; color: var(--text-2); font-weight: 600; }
+/* The hover card */
+.hk-pop { position: absolute; top: calc(100% - 6px); left: 6px; width: 240px; max-height: 360px; overflow-y: auto; padding: 10px; border: 1px solid var(--border);
+  border-radius: 10px; background: var(--surface); box-shadow: 0 10px 30px rgba(0, 0, 0, .14); cursor: auto; }
+.hk-mday.right .hk-pop { left: auto; right: 6px; }
+.hk-mday.up .hk-pop { top: auto; bottom: calc(100% - 6px); }
+.hk-pop-head { display: flex; justify-content: space-between; align-items: baseline; gap: 8px; font-size: 14px; padding: 2px 4px 8px; border-bottom: 1px solid var(--border); }
+.hk-pop-sub { font-size: 12px; color: var(--text-2); white-space: nowrap; }
+.hk-pop-row { display: flex; align-items: flex-start; gap: 10px; width: 100%; padding: 10px 6px; border: 0; border-bottom: 1px solid var(--border); border-radius: 0; background: transparent;
+  color: var(--text); font: inherit; font-size: 13px; text-align: left; cursor: pointer; }
+.hk-pop-row:hover { background: var(--head); }
+.hk-pop-text { display: flex; flex-direction: column; gap: 6px; min-width: 0; flex: 1; }
+.hk-pop-name { display: flex; align-items: center; gap: 6px; flex-wrap: wrap; min-height: 28px; }
+.hk-pop-name b { font-size: 13.5px; }
+.hk-badge { font-size: 11px; font-weight: 600; color: var(--text-2); background: var(--head); border: 1px solid var(--border); border-radius: 999px; padding: 0 7px; line-height: 18px; }
+.hk-pchips { display: flex; flex-wrap: wrap; gap: 4px; }
+.hk-pchip { font-size: 12px; line-height: 1.3; padding: 3px 8px; border-radius: 6px; background: var(--head); color: var(--text); max-width: 100%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+/* Hover card: names only */
+.hk-pop-name-row { display: flex; align-items: center; gap: 8px; padding: 5px 4px; font-size: 13px; font-weight: 500; }
+.hk-pop-hint { margin-top: 6px; padding: 6px 4px 0; border-top: 1px solid var(--border); font-size: 11.5px; color: var(--text-2); }
+/* ----- Day page (redesign 1 Dec 2026): 14px text or larger, 40px buttons ----- */
+.sr-only { position: absolute; width: 1px; height: 1px; padding: 0; margin: -1px; overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap; border: 0; }
+.hk-daypage { background: var(--surface); border: 1px solid var(--border); border-radius: var(--radius); display: flex; flex-direction: column; font-size: 13px; }
+.hk-daypage .btn { height: 1.875rem; padding: 0 0.625rem; font-size: 13px; border-radius: 0.5rem; }
+.hk-sp .btn { height: 2.125rem; padding: 0 0.75rem; font-size: 14px; }
+.hk-day-top { display: flex; justify-content: space-between; align-items: center; gap: 8px; flex-wrap: wrap; padding: 10px 16px 0; }
+.hk-day-head { display: flex; justify-content: space-between; align-items: center; gap: 10px; flex-wrap: wrap; padding: 8px 16px 10px; border-bottom: 1px solid var(--border); }
+.hk-day-date { display: flex; align-items: center; gap: 10px; min-width: 0; }
+.hk-day-title { min-width: 0; }
+.hk-day-title h2 { margin: 0 0 1px; font-size: 17px; font-weight: 700; display: flex; align-items: center; gap: 10px; flex-wrap: wrap; }
+.hk-today-pill { font-size: 12px; background: var(--accent-soft); color: var(--accent); }
+.hk-day-sum { display: flex; gap: 6px; flex-wrap: wrap; font-size: 13px; color: var(--text-2); }
+.hk-day-sum b { color: var(--text); font-weight: 700; }
+.hk-day-sum .hk-sum-gap, .hk-day-sum .hk-sum-gap b { color: var(--red); }
+.hk-day-right { display: flex; align-items: center; gap: 12px; flex-wrap: wrap; }
+.hk-dseg { margin: 0; min-width: 180px; padding: 0.1875rem; }
+.hk-dsearch { width: 210px; height: 1.875rem; font-size: 13px; padding: 0 0.625rem; border-radius: 0.5rem; }
+.hk-dseg button { height: 1.5rem; font-size: 13px; padding: 0 10px; }
+.hk-save-state { min-width: 0; font-size: 13px; color: var(--text-2); }
+.hk-save-state.ok { color: var(--green); }
+.hk-save-state.err { color: var(--red); font-weight: 600; }
+.hk-day-err { margin: 12px 24px 0; font-size: 14px; }
+.hk-day-empty { padding: 20px 16px; color: var(--text-2); font-size: 13px; }
+.hk-nobody { display: flex; align-items: center; justify-content: space-between; gap: 12px; flex-wrap: wrap; margin: 16px 24px 0; padding: 16px 18px;
+  border: 1px dashed var(--border); border-radius: 10px; background: var(--head); }
+.hk-nobody p { margin: 0; font-size: 13px; font-weight: 600; }
+/* By property: a table (cards on phones, below) */
+.hk-ptable-wrap { padding: 10px 16px 16px; }
+.hk-ptable { width: 100%; border-collapse: collapse; border: 1px solid var(--border); border-radius: 10px; overflow: hidden; }
+.hk-ptable th { font-size: 12.5px; color: var(--text-2); }
+.hk-ptable td { font-size: 13px; vertical-align: middle; padding: 4px 10px; }
+.hk-ptable th { padding: 6px 10px; }
+.hk-pcol-add { width: 1%; }
+.hk-prow.gap td { background: var(--red-soft); }
+.hk-prow.idle .hk-prow-name b { color: var(--text-2); font-weight: 500; }
+.hk-prow-name b { display: block; font-size: 13px; }
+.hk-gap-pill { display: inline-block; margin-top: 2px; font-size: 11.5px; }
+.hk-prow-ppl { display: flex; flex-wrap: wrap; gap: 4px; }
+.hk-person { display: inline-flex; align-items: stretch; max-width: 100%; border: 1px solid var(--border); border-radius: 999px; background: var(--surface); }
+.hk-person:hover, .hk-person:focus-within { border-color: var(--accent); }
+.hk-person-name { display: inline-flex; align-items: center; gap: 8px; min-width: 0; min-height: 24px; padding: 1px 6px 1px 2px; border: 0; border-radius: 999px 0 0 999px;
+  background: transparent; color: var(--text); font: inherit; font-size: 13px; font-weight: 500; text-align: left; cursor: pointer; }
+.hk-person-t { display: flex; flex-direction: column; min-width: 0; line-height: 1.25; }
+.hk-person-shift, .hk-person-units { color: var(--text-2); font-weight: 400; }
+.hk-person-units { font-size: 12px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.hk-person-x { flex: none; width: 24px; border: 0; border-left: 1px solid var(--border); border-radius: 0 999px 999px 0; background: transparent; color: var(--text-2);
+  font: inherit; font-size: 14px; line-height: 1; cursor: pointer; }
+.hk-person-x:hover:not(:disabled), .hk-person-x:focus-visible { background: var(--red-soft); color: var(--red); }
+.hk-none { color: var(--muted); font-size: 13px; white-space: nowrap; }
+.hk-cl-pills { display: inline-flex; gap: 6px; flex-wrap: wrap; }
+.hk-cl-pills .pill { font-size: 12px; padding: 1px 7px; white-space: nowrap; }
+.hk-padd { text-align: right; white-space: nowrap; }
+.hk-padd .btn { min-width: 64px; }
+/* 1 Dec 2026: 3 staff a row, then +N more; unit codes only on hover; quiet Add on rows that are fine */
+.hk-more-btn { align-self: center; height: 28px; padding: 0 10px; border: 1px solid var(--border); border-radius: 999px; background: var(--chip); color: var(--text-2); font: inherit; font-size: 13px; font-weight: 500; cursor: pointer; }
+.hk-more-btn:hover { border-color: var(--accent); color: var(--accent); }
+.hk-addbtn { background: transparent; border-color: transparent; color: var(--accent); }
+.hk-addbtn:hover { background: var(--accent-soft); }
+/* By staff: list on the left, the picked person on the right */
+.hk-dd { display: grid; grid-template-columns: 320px minmax(0, 1fr); min-height: 480px; }
+.hk-dd-left { border-right: 1px solid var(--border); padding: 12px; display: flex; flex-direction: column; gap: 4px; }
+.hk-dd-person { display: flex; align-items: center; gap: 10px; width: 100%; min-height: 40px; padding: 6px 10px; border: 1px solid transparent; border-radius: 10px; background: transparent;
+  color: var(--text); font: inherit; text-align: left; cursor: pointer; }
+.hk-dd-person:hover { background: var(--head); }
+.hk-dd-person.on { background: var(--accent-soft); border-color: var(--accent); }
+.hk-dd-who { flex: 1; min-width: 0; display: flex; flex-direction: column; }
+.hk-dd-who b { font-size: 14px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.hk-dd-who span { font-size: 14px; color: var(--text-2); }
+.hk-dd-addstaff { margin-top: 8px; padding-top: 8px; border-top: 1px solid var(--border); }
+.hk-dd-addstaff :deep(.op), .hk-dd-addstaff :deep(.op-btn), .hk-dd-addprop :deep(.op-btn), .hk-dd-addprop.op { width: 100%; }
+.hk-dd-right { padding: 18px 24px; display: flex; flex-direction: column; gap: 14px; min-width: 0; }
+.hk-dd-empty { color: var(--text-2); font-size: 14px; padding: 12px; }
+.hk-dd-head { display: flex; align-items: center; gap: 12px; flex-wrap: wrap; }
+.hk-dd-props { display: flex; flex-direction: column; border: 1px solid var(--border); border-radius: 10px; }
+.hk-dd-prop { display: flex; align-items: center; gap: 10px; padding: 8px 8px 8px 14px; }
+.hk-dd-prop + .hk-dd-prop { border-top: 1px solid var(--border); }
+.hk-dd-pname { flex: 1; min-width: 0; font-size: 14px; font-weight: 500; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.hk-dd-pname .hk-units { font-size: 14px; }
+.hk-dd-shift { flex: none; width: 140px; }
+.hk-dd-shift :deep(.op-btn) { width: 100%; }
+.hk-dd-none { padding: 14px; font-size: 14px; color: var(--text-2); }
+.hk-dd-actions { display: flex; justify-content: space-between; gap: 8px; flex-wrap: wrap; margin-top: auto; padding-top: 12px; border-top: 1px solid var(--border); }
+.hk-danger { color: var(--red); }
+.hk-danger:hover:not(:disabled) { border-color: var(--red); }
+.hk-srow-who { flex: 1; min-width: 0; display: flex; flex-direction: column; }
+.hk-srow-who b { font-size: 16px; }
+.hk-srow-meta { font-size: 14px; color: var(--text-2); }
+.hk-status { font-size: 14px; font-weight: 600; padding: 2px 10px; border-radius: 999px; background: var(--head); color: var(--text-2); white-space: nowrap; }
+.hk-status.ok { color: var(--green); background: var(--green-soft); }
+.hk-status.diff { color: var(--amber); background: var(--amber-soft); }
+.hk-status.miss { color: var(--red); background: var(--red-soft); }
+/* Staff popup: never taller than the screen, scrolls inside, buttons stay at the bottom */
+.hk-sp { max-width: 640px; max-height: calc(100vh - 8vh - 1rem); overflow-y: auto; display: flex; flex-direction: column; font-size: 14px; padding-bottom: 0; }
+.hk-sp-head { display: flex; align-items: center; gap: 12px; flex-wrap: wrap; padding-bottom: 14px; border-bottom: 1px solid var(--border); }
+.hk-sp-head h2 { margin: 0; font-size: 20px; }
+.hk-sp-stats { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 10px; margin-top: 16px; }
+.hk-sp-stat { display: flex; flex-direction: column; gap: 2px; padding: 12px 14px; border: 1px solid var(--border); border-radius: 10px; background: var(--head); }
+.hk-sp-stat span { font-size: 14px; color: var(--text-2); }
+.hk-sp-stat b { font-size: 24px; font-variant-numeric: tabular-nums; }
+.hk-sp-h { margin: 20px 0 8px; font-size: 16px; }
+.hk-sp-box { border: 1px solid var(--border); border-radius: 10px; }
+.hk-sp-none { padding: 14px; font-size: 14px; color: var(--text-2); }
+.hk-sp-none-plain { padding: 0; }
+.hk-sp-job { display: grid; grid-template-columns: minmax(0, 1.2fr) minmax(0, 0.8fr) minmax(0, 1fr) auto; gap: 12px; align-items: center; padding: 10px 14px; }
+.hk-sp-job + .hk-sp-job { border-top: 1px solid var(--border); }
+.hk-sp-job .pill { font-size: 14px; padding: 2px 10px; }
+.hk-sp-unit, .hk-sp-when, .hk-sp-type { display: flex; flex-direction: column; min-width: 0; font-size: 14px; }
+.hk-sp-unit span, .hk-sp-when span, .hk-sp-type span { font-size: 14px; color: var(--text-2); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.hk-sp-chips { display: flex; flex-wrap: wrap; gap: 8px; }
+.hk-sp-chip { display: inline-flex; flex-direction: column; max-width: 100%; padding: 6px 12px; border: 1px solid var(--border); border-radius: 10px; background: var(--surface); font-size: 14px; }
+.hk-sp-chip span { color: var(--text-2); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.hk-sp-more { justify-content: center; min-height: 40px; color: var(--accent); font: inherit; font-size: 14px; font-weight: 600; cursor: pointer; border-style: dashed; }
+.hk-sp-more:hover, .hk-sp-more:focus-visible { border-color: var(--accent); background: var(--accent-soft); }
+.hk-sp-foot { position: sticky; bottom: 0; margin-top: 20px; padding: 12px 0 16px; background: var(--surface); border-top: 1px solid var(--border); }
+@media (max-width: 760px) {
+  .hk-dd { grid-template-columns: 1fr; min-height: 0; }
+  .hk-dd-left { border-right: 0; border-bottom: 1px solid var(--border); max-height: 300px; overflow-y: auto; }
+}
+/* Phone: header stacks, each property row becomes a card (.hk-prow), buttons full width; nothing depends on hover */
+@media (max-width: 640px) {
+  .hk-day-top, .hk-day-head { padding-left: 16px; padding-right: 16px; }
+  .hk-day-top .btn { flex: 1 1 auto; }
+  .hk-day-date { width: 100%; justify-content: space-between; }
+  .hk-day-title { flex: 1; text-align: center; }
+  .hk-day-title h2 { font-size: 20px; justify-content: center; }
+  .hk-day-sum { justify-content: center; }
+  .hk-day-right, .hk-dseg, .hk-dsearch { width: 100%; min-width: 0; }
+  .hk-nobody { margin: 16px 16px 0; }
+  .hk-nobody .btn { width: 100%; }
+  .hk-day-err { margin: 12px 16px 0; }
+  .hk-ptable-wrap { padding: 12px 16px 16px; }
+  .hk-ptable, .hk-ptable tbody { display: block; border: 0; }
+  .hk-ptable thead { display: none; }
+  .hk-ptable tr.hk-prow { display: flex; flex-direction: column; gap: 10px; padding: 14px; margin-bottom: 10px; border: 1px solid var(--border); border-radius: 12px; }
+  .hk-ptable tr.hk-prow.gap { background: var(--red-soft); border-color: var(--red); }
+  .hk-ptable tr.hk-prow td { display: block; padding: 0; border: 0; background: transparent; }
+  .hk-ptable td[data-label]:not(.hk-prow-name)::before { content: attr(data-label); display: block; margin-bottom: 4px; font-size: 14px; color: var(--text-2); }
+  .hk-person { width: 100%; justify-content: space-between; }
+  .hk-person-name { flex: 1; }
+  .hk-padd { text-align: left; }
+  .hk-padd .btn { width: 100%; }
+  .hk-dd-prop { flex-wrap: wrap; }
+  .hk-dd-pname { flex-basis: 100%; white-space: normal; }
+  .hk-dd-shift { flex: 1; width: auto; }
+  .hk-sp { max-height: none; }
+  .hk-sp-stats { gap: 8px; }
+  .hk-sp-stat { padding: 10px; }
+  .hk-sp-job { grid-template-columns: 1fr auto; }
+}
+.hk-units { display: block; font-size: 11.5px; font-weight: 400; color: var(--text-2); }
+.hk-tag { font-size: 11px; font-weight: 500; color: var(--text-2); }
+/* Add duty: date picker */
+.hk-addm { max-width: 960px; }
+/* Drop-downs fill the column, so the closed box is as wide as its open list */
+.hk-addm :deep(.op), .hk-addm :deep(.op-btn), .hk-addm :deep(.op-input) { width: 100%; max-width: none; }
+.hk-add-cols { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1.1fr); gap: 24px; align-items: start; }
+/* The fixed row above Staff and Properties: always one line high, never wraps */
+.hk-line { display: flex; align-items: center; gap: 6px; height: 36px; margin-bottom: 6px; overflow: hidden; white-space: nowrap; }
+.hk-face-btn { position: relative; flex: none; padding: 0; border: 0; background: transparent; border-radius: 50%; cursor: pointer; }
+.hk-x { position: absolute; inset: 0; display: none; align-items: center; justify-content: center; border-radius: 50%; background: rgba(0, 0, 0, .55); color: #fff; font-size: 16px; font-weight: 700; }
+.hk-face-btn:hover .hk-x, .hk-face-btn:focus-visible .hk-x { display: flex; }
+.hk-chip { display: inline-flex; align-items: center; gap: 4px; min-width: 0; padding: 4px 4px 4px 10px; border: 1px solid var(--border); border-radius: 999px;
+  background: var(--head); font-size: 13px; font-weight: 500; }
+.hk-chip-t { max-width: 150px; overflow: hidden; text-overflow: ellipsis; }
+.hk-chip button { width: 22px; height: 22px; border: 0; border-radius: 50%; background: transparent; color: var(--text-2); font-size: 16px; line-height: 1; cursor: pointer; }
+.hk-chip button:hover { background: var(--border); color: var(--text); }
+.hk-cal { border: 1px solid var(--border); border-radius: 10px; padding: 12px; }
+.hk-cal-bar { display: flex; align-items: center; justify-content: space-between; margin-bottom: 8px; }
+.hk-cal-grid { display: grid; grid-template-columns: repeat(7, 1fr); gap: 4px; }
+.hk-cal-w { text-align: center; font-size: 11.5px; font-weight: 600; color: var(--text-2); padding-bottom: 2px; }
+.hk-cal-d { height: 46px; border: 1px solid transparent; border-radius: 8px; background: transparent; color: var(--text); font: inherit; font-size: 13px; cursor: pointer; }
+.hk-cal-d:hover { border-color: var(--border); }
+.hk-cal-d.today { border-color: var(--accent); }
+.hk-cal-d.past { color: var(--muted); }
+.hk-cal-d.on { background: var(--accent); border-color: var(--accent); color: #fff; font-weight: 600; }
+.hk-cal-quick { display: flex; gap: 6px; flex-wrap: wrap; margin-top: 10px; }
+@media (max-width: 860px) { .hk-add-cols { grid-template-columns: 1fr; gap: 0; } }
 .hk-row { display: flex; gap: 8px; align-items: center; margin-bottom: 8px; }
 .hk-prop { flex: 2; min-width: 0; }
 .hk-shift { flex: 1; min-width: 0; }
@@ -197,5 +1124,151 @@ thead .hk-name { background: var(--head); }
 @media (max-width: 640px) {
   .hk-row { flex-wrap: wrap; }
   .hk-prop { flex-basis: 100%; }
+  .hk-cal-d { height: 40px; }
+  .hk-mday { min-height: 72px; padding: 6px; }
+  .hk-faces { grid-template-columns: repeat(2, 24px); gap: 4px; }
+  .hk-mclean { display: none; }
+  .hk-mtop .hk-dcount { display: none; }
+  /* Phone: no hover card; a tap opens the day popup */
+  .hk-pop { display: none; }
 }
+/* ---- Today and Plan (1 Dec 2026 redesign): same page pattern as the rest of the PMS ---- */
+.hk-today { display: flex; flex-direction: column; font-size: 14px; }
+.hk-t-bar { align-items: center; gap: 8px; }
+.hk-t-bar .btn { height: 2.25rem; font-size: 14px; }
+.hk-t-date { display: inline-flex; align-items: center; gap: 8px; min-width: 11rem; justify-content: center; padding: 0 0.875rem; height: 2.25rem; border: 1px solid var(--accent); border-radius: 0.625rem; background: var(--accent-soft); color: var(--accent); font-size: 14px; white-space: nowrap; }
+.hk-t-date .pill { background: var(--surface); }
+.hk-t-bar .hk-dsearch { width: 16rem; max-width: 100%; }
+.hk-t-add { margin-left: auto; }
+.hk-t-kpis { margin-top: 0.25rem; }
+.hk-t-filters { margin-bottom: 1rem; }
+.hk-today .card { margin-bottom: 1rem; }
+.hk-t-key { display: inline-flex; align-items: center; gap: 6px; flex-wrap: wrap; }
+.hk-dot { display: inline-block; width: 8px; height: 8px; border-radius: 50%; background: #B4B9C2; flex: none; }
+.hk-dot.ok { background: var(--green); } .hk-dot.x { background: var(--amber); } .hk-dot.no { background: #B4B9C2; }
+.hk-t-table td { vertical-align: top; }
+.hk-t-table tr.gap td { background: var(--red-soft); }
+.hk-t-prop b { display: block; }
+.hk-t-prop .hk-t-n { display: block; color: var(--muted); font-size: 12px; }
+.hk-t-prop .pill { display: inline-block; margin-top: 4px; }
+.hk-t-act { text-align: right; white-space: nowrap; width: 1%; }
+.hk-w { display: inline-flex; align-items: center; gap: 6px; margin: 0 12px 4px 0; white-space: nowrap; vertical-align: top; }
+.hk-more-btn { height: 26px; padding: 0 10px; border: 1px solid var(--border); border-radius: 999px; background: var(--chip); color: var(--text-2); font: inherit; font-size: 12.5px; font-weight: 500; cursor: pointer; vertical-align: top; }
+.hk-more-btn:hover { border-color: var(--accent); color: var(--accent); }
+.hk-w-name { display: inline-flex; align-items: center; gap: 6px; padding: 0; border: 0; background: none; font: inherit; color: var(--text); cursor: pointer; text-align: left; }
+.hk-w-name:hover span, .hk-w-name:hover b { color: var(--accent); }
+.hk-w-sub { color: var(--muted); font-size: 12px; }
+.hk-t-note { margin: 0.75rem 0 0; color: var(--muted); font-size: 12px; }
+.hk-clock { white-space: normal; text-align: left; }
+.hk-sp-tw { margin-bottom: 4px; }
+.hk-sp-left { margin-right: auto; }
+.hk-dayhead { padding: 0; border: 0; background: none; font: inherit; font-weight: 600; color: var(--text); cursor: pointer; }
+.hk-dayhead:hover { color: var(--accent); text-decoration: underline; }
+.hk-todaytag { margin-left: 4px; font-size: 10px; padding: 0 6px; }
+.hk-cnt { display: inline-block; min-width: 2.125rem; padding: 3px 0; border-radius: 0.5rem; border: 1px solid var(--border); background: var(--surface); font-weight: 600; text-align: center; }
+.hk-cnt.half { background: var(--amber-soft); border-color: var(--amber); color: var(--amber); }
+.hk-names { display: block; margin-top: 4px; color: var(--muted); font-size: 11.5px; line-height: 1.3; text-align: left; }
+.hk-foot { text-align: center; }
+.hk-grid tfoot td { font-weight: 600; background: var(--hover); border-top: 1px solid var(--border); }
+.hk-grid tfoot tr:first-child td { border-bottom: 1px solid var(--line); }
+@media (max-width: 760px) {
+  .hk-t-bar .hk-dsearch { width: 100%; order: 9; }
+  .hk-t-add { margin-left: 0; flex: 1; }
+  .hk-t-kpis { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  .hk-t-table, .hk-t-table tbody { display: block; }
+  .hk-t-table thead { display: none; }
+  .hk-t-table tr { display: flex; flex-direction: column; gap: 8px; padding: 12px 0; border-bottom: 1px solid var(--line); }
+  .hk-t-table td { display: block; padding: 0 14px; border: 0; background: transparent; text-align: left; }
+  .hk-t-table tr.gap td { background: transparent; }
+  .hk-t-table tr.gap { background: var(--red-soft); }
+  .hk-t-table td[data-label]:not(.hk-t-prop)::before { content: attr(data-label); display: block; margin-bottom: 3px; font-size: 12px; color: var(--muted); }
+  .hk-t-act { width: auto; text-align: left; }
+  .hk-t-act .btn { width: 100%; }
+  .hk-w { white-space: normal; }
+}
+
+/* Today as cards (1 Dec 2026): one card per property, staff as chips; Staff view = one row per person */
+.hk-t-seg { margin-left: auto; }
+.hk-t-seg + .hk-t-add { margin-left: 0; }
+.hk-t-filters { align-items: center; }
+.hk-t-filters .hk-t-key { margin-left: auto; }
+.hk-sm { height: 2rem !important; padding: 0 0.75rem !important; font-size: 13px !important; }
+.hk-cards { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 0.75rem; margin-bottom: 1rem; }
+.hk-pc { display: flex; flex-direction: column; gap: 10px; padding: 0.875rem 1rem; background: var(--surface); border: 1px solid var(--border); border-radius: var(--radius); min-width: 0; }
+.hk-pc.gap { background: var(--red-soft); border-color: color-mix(in srgb, var(--red) 40%, var(--border)); }
+.hk-pc.w2 { grid-column: span 2; } .hk-pc.w3 { grid-column: 1 / -1; }
+.hk-pc-head { display: flex; justify-content: space-between; align-items: flex-start; gap: 8px; }
+.hk-pc-head b { font-size: 15px; }
+.hk-pc-ppl { display: flex; flex-wrap: wrap; gap: 6px; flex: 1; align-content: flex-start; }
+.hk-ch { display: inline-flex; align-items: center; gap: 6px; height: 30px; padding: 0 10px 0 3px; border: 0; border-radius: 999px; background: var(--chip); color: var(--text); font: inherit; font-size: 13px; cursor: pointer; }
+.hk-ch:hover { background: var(--accent-soft); color: var(--accent); }
+.hk-ch small { color: var(--muted); font-size: 11.5px; }
+.hk-ch-av { position: relative; display: inline-flex; flex: none; }
+.hk-ch-av .hk-dot { position: absolute; right: -2px; bottom: -2px; width: 9px; height: 9px; border: 1.5px solid var(--surface); }
+.hk-pc-foot { display: flex; justify-content: space-between; align-items: center; gap: 8px; padding-top: 8px; border-top: 1px solid var(--line); }
+.hk-pc.gap .hk-pc-foot { border-color: color-mix(in srgb, var(--red) 25%, var(--border)); }
+.hk-pc-foot .btn { height: 2rem; }
+.hk-sv-list { border-top: 1px solid var(--line); }
+.hk-sr { display: grid; grid-template-columns: 17rem 9rem minmax(0, 1fr); gap: 14px; align-items: start; padding: 12px 0; border-bottom: 1px solid var(--line); }
+.hk-sr:last-child { border-bottom: 0; }
+.hk-sr-who { display: flex; align-items: center; gap: 10px; padding: 0; border: 0; background: none; font: inherit; color: var(--text); text-align: left; cursor: pointer; }
+.hk-sr-who b { display: block; }
+.hk-sr-who:hover b { color: var(--accent); }
+.hk-sr-meta { display: block; font-size: 12px; color: var(--muted); }
+.hk-sr .hk-clock { justify-self: start; }
+.hk-sr-props { display: flex; flex-wrap: wrap; gap: 6px; }
+.hk-pp { display: inline-flex; align-items: center; height: 26px; padding: 0 10px; border-radius: 999px; background: var(--chip); font-size: 12.5px; }
+.hk-pp.part { background: var(--amber-soft); color: var(--amber); }
+.hk-pp small { margin-left: 5px; opacity: .8; }
+@media (max-width: 1100px) { .hk-cards { grid-template-columns: repeat(2, minmax(0, 1fr)); } .hk-pc.w3 { grid-column: span 2; } }
+@media (max-width: 760px) {
+  .hk-cards { grid-template-columns: minmax(0, 1fr); } .hk-pc.w2, .hk-pc.w3 { grid-column: 1 / -1; }
+  .hk-t-seg { margin-left: 0; }
+  .hk-sr { grid-template-columns: minmax(0, 1fr); gap: 8px; }
+  .hk-t-filters .hk-t-key { margin-left: 0; }
+}
+
+/* Today cards: open a card to see its units and who covers each */
+.hk-pc.open { grid-column: 1 / -1; border-color: var(--accent); }
+.hk-pc-t { flex: 1; min-width: 0; }
+.hk-pc-sub { display: block; font-size: 12px; color: var(--muted); }
+.hk-pc-cv { flex: none; width: 1.75rem; height: 1.75rem; border: 1px solid var(--border); border-radius: 0.5rem; background: var(--surface); color: var(--text-2); font-size: 14px; line-height: 1; cursor: pointer; }
+.hk-pc-cv:hover, .hk-pc.open .hk-pc-cv { border-color: var(--accent); background: var(--accent-soft); color: var(--accent); }
+.hk-pc-units { margin: 0 -1rem; border-top: 1px solid var(--border); }
+.hk-pc-units .table td { vertical-align: top; padding: 0.5rem 1rem; }
+.hk-pc-units .table th { padding: 0.5rem 1rem; }
+.hk-pu-u { width: 9.5rem; font-weight: 600; white-space: nowrap; }
+.hk-pu { display: inline-flex; align-items: center; gap: 6px; height: 1.75rem; margin: 0 6px 4px 0; padding: 0 10px 0 3px; border: 0; border-radius: 999px; background: var(--chip); color: var(--text); font: inherit; font-size: 12.5px; cursor: pointer; }
+.hk-pu.spec { background: var(--amber-soft); color: var(--amber); }
+.hk-pu:hover { background: var(--accent-soft); color: var(--accent); }
+.hk-gapnote { color: var(--red); font-size: 12.5px; }
+.hk-pu-leg { display: flex; flex-wrap: wrap; gap: 14px; padding: 8px 1rem 0; font-size: 12px; color: var(--muted); }
+.hk-pu-leg span { display: inline-flex; align-items: center; gap: 6px; }
+.hk-sw { display: inline-block; width: 12px; height: 12px; border-radius: 4px; background: var(--chip); border: 1px solid var(--border); }
+.hk-sw.spec { background: var(--amber-soft); border-color: var(--amber); }
+@media (max-width: 760px) { .hk-pc-units .table thead { display: none; } .hk-pc-units .table td { display: block; } .hk-pu-u { width: auto; padding-bottom: 0 !important; } }
+
+/* Today tiles + detail panel (1 Dec 2026): small tile per property, its panel opens below */
+.hk-tiles { display: grid; grid-template-columns: repeat(auto-fill, minmax(13.5rem, 1fr)); gap: 0.75rem; margin-bottom: 0.75rem; }
+.hk-tile { display: flex; flex-direction: column; gap: 8px; min-width: 0; padding: 0.75rem 0.875rem; text-align: left; font: inherit; color: var(--text); background: var(--surface); border: 1px solid var(--border); border-radius: var(--radius); cursor: pointer; transition: border-color var(--fast), background var(--fast); }
+.hk-tile:hover { border-color: var(--accent); background: var(--accent-soft); }
+.hk-tile.gap { background: var(--red-soft); border-color: color-mix(in srgb, var(--red) 40%, var(--border)); }
+.hk-tile.on { border-color: var(--accent); box-shadow: inset 0 0 0 1px var(--accent); background: var(--accent-soft); }
+.hk-tile-name { font-weight: 700; font-size: 14px; line-height: 1.25; }
+.hk-tile-meta { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
+.hk-tile-u { font-size: 12px; color: var(--muted); }
+.hk-tile-foot { display: flex; align-items: center; gap: 6px; flex-wrap: wrap; font-size: 12.5px; }
+.hk-tile-cv { margin-left: auto; color: var(--text-2); }
+.hk-pd { grid-column: 1 / -1; background: var(--surface); border: 1px solid var(--accent); border-radius: var(--radius); overflow: hidden; }
+.hk-pd-head { display: flex; align-items: flex-start; gap: 10px; padding: 0.875rem 1rem 0.5rem; }
+.hk-pd-head b { font-size: 16px; }
+.hk-pd-ppl { padding: 0 1rem 0.75rem; }
+.hk-pd .hk-pc-units { margin: 0; }
+.hk-pd-bar { display: flex; align-items: center; gap: 12px; flex-wrap: wrap; padding: 0.75rem 1rem; border-top: 1px solid var(--border); background: var(--head); }
+.hk-pd-bar .hk-pu-leg { padding: 0; margin-right: auto; }
+.hk-pd-bar .btn { height: 2rem; }
+.hk-pu-scroll { max-height: 22rem; overflow-y: auto; overscroll-behavior: contain; scrollbar-width: thin; }
+.hk-pu-scroll .table th { position: sticky; top: 0; z-index: 1; }
+.hk-pu-more { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; padding: 0.625rem 1rem; border-top: 1px solid var(--line); font-size: 12.5px; color: var(--muted); }
+.hk-pu-more span { margin-right: auto; }
 </style>
