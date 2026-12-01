@@ -105,14 +105,28 @@ function nextFor(cat, items) {
 
 // ---------- Settings ----------
 const cfgRef = () => doc(db, 'config', 'inventory');
+// A store room (outlet) may have PICs, the people in charge of it: stores[].pics = [{ uid, name }]. A PIC counts that store
+// room's stock without the Inventory tick; Procurement or a Director approves the count. config/inventory.pics =
+// { storeId: [uid] } is the same list for the security rules (they can't look inside the stores list).
 export async function loadSettings() {
   const s = await getDoc(cfgRef());
   const d = s.exists() ? s.data() : {};
-  return { stores: Array.isArray(d.stores) && d.stores.length ? d.stores : DEFAULT_STORES, categories: normCats(d.categories) };
+  const stores = (Array.isArray(d.stores) && d.stores.length ? d.stores : DEFAULT_STORES).map(x => ({ ...x, pics: Array.isArray(x.pics) ? x.pics : [] }));
+  return { stores, categories: normCats(d.categories) };
+}
+// The store rooms this person is PIC of
+export const picStores = (me, settings) => (settings?.stores || []).filter(s => (s.pics || []).some(p => p.uid === me?.user?.uid));
+// Active staff for the PIC picker: [{ uid, name, role }]
+export async function loadStaffList() {
+  const snap = await getDocs(collection(db, 'users'));
+  return snap.docs.map(d => ({ uid: d.id, ...d.data() })).filter(u => u.active !== false && u.role && u.role !== 'ai')
+    .map(u => ({ uid: u.uid, name: String(u.displayName || u.name || u.email || u.uid).slice(0, 80), role: u.role }))
+    .sort((a, b) => a.name.localeCompare(b.name));
 }
 // categories = [{ name, prefix, orig (the name it had, '' for a new one) }]. Renamed categories move their items with them.
 export async function saveSettings(me, { stores, categories }) {
-  const cleanStores = stores.map(s => ({ id: String(s.id).trim(), name: String(s.name || '').trim().slice(0, 60) })).filter(s => s.id && s.name);
+  const cleanStores = stores.map(s => ({ id: String(s.id).trim(), name: String(s.name || '').trim().slice(0, 60),
+    pics: (s.pics || []).filter(p => p?.uid).slice(0, 5).map(p => ({ uid: p.uid, name: String(p.name || '').slice(0, 80) })) })).filter(s => s.id && s.name);
   if (!cleanStores.length) throw new Error('Keep at least one store room.');
   const cats = categories.map(c => ({ name: String(c.name || '').trim().slice(0, 40), prefix: cleanPrefix(c.prefix), orig: c.orig || '' })).filter(c => c.name);
   if (!cats.length) throw new Error('Keep at least one category.');
@@ -125,7 +139,9 @@ export async function saveSettings(me, { stores, categories }) {
     const cur = await t.get(cfgRef());
     const old = normCats(cur.exists() ? cur.data().categories : null);
     const list = cats.map(c => ({ name: c.name, prefix: c.prefix, next: (old.find(o => o.prefix === c.prefix) || {}).next || 1 }));
-    t.set(cfgRef(), { stores: cleanStores.slice(0, 20), categories: list.slice(0, 30), updatedBy: me.user.uid, updatedByName: me.name || '', updatedAt: serverTimestamp() });
+    const st = cleanStores.slice(0, 20);
+    t.set(cfgRef(), { stores: st, pics: Object.fromEntries(st.map(s => [s.id, s.pics.map(p => p.uid)])), categories: list.slice(0, 30),
+      updatedBy: me.user.uid, updatedByName: me.name || '', updatedAt: serverTimestamp() });
   });
   if (renames.length) {
     const items = await loadItems();
@@ -151,7 +167,7 @@ export async function addCategory(me, name, prefix) {
     if (list.some(c => c.prefix === p)) throw new Error(`The prefix ${p} is already used.`);
     added = { name: n, prefix: p, next: 1 };
     t.set(cfgRef(), { stores: Array.isArray(d.stores) && d.stores.length ? d.stores : DEFAULT_STORES, categories: [...list, added],
-      updatedBy: me.user.uid, updatedByName: me.name || '', updatedAt: serverTimestamp() });
+      updatedBy: me.user.uid, updatedByName: me.name || '', updatedAt: serverTimestamp() }, { merge: true });   // merge: keeps pics
   });
   return added;
 }
@@ -174,7 +190,7 @@ function takeCodes(t, cfg, wants, items, me) {
     return codeOf(cat.prefix, n);
   });
   t.set(cfgRef(), { stores: Array.isArray(d.stores) && d.stores.length ? d.stores : DEFAULT_STORES, categories: cats,
-    updatedBy: me.user.uid, updatedByName: me.name || '', updatedAt: serverTimestamp() });
+    updatedBy: me.user.uid, updatedByName: me.name || '', updatedAt: serverTimestamp() }, { merge: true });   // merge: keeps pics
   return codes;
 }
 
@@ -491,10 +507,14 @@ export async function cancelOwed(me, r, reason) {
 }
 
 // ---------- Stock counts ----------
-export async function loadCounts() {
-  const snap = await getDocs(collection(db, 'inventoryCounts'));
+// Counted by Inventory Full or by a store room's PIC; approved by Procurement (Inventory Full) or a Director, never by the
+// person who counted (a Director may approve their own). all = false: only the counts I made (a PIC without the Inventory tick).
+export async function loadCounts(me = null, all = true) {
+  const q = all ? collection(db, 'inventoryCounts') : query(collection(db, 'inventoryCounts'), where('by', '==', me.user.uid));
+  const snap = await getDocs(q);
   return snap.docs.map(d => ({ id: d.id, ...d.data() })).sort((a, b) => (b.at?.toMillis?.() || 0) - (a.at?.toMillis?.() || 0));
 }
+export const canApproveCount = (me, c) => isDirectorRole(me) || (canManage(me) && c.by !== me?.user?.uid);
 export async function submitCount(me, { store, lines, note, photos = [] }) {
   const clean = lines.map(l => ({ itemId: l.itemId, name: l.name, expected: num(l.expected), counted: num(l.counted), diff: num(l.counted) - num(l.expected), reason: String(l.reason || '').trim().slice(0, 200) }));
   const bad = clean.find(l => l.diff !== 0 && l.reason.length < 3);
@@ -506,10 +526,13 @@ export async function submitCount(me, { store, lines, note, photos = [] }) {
       by: me.user.uid, byName: me.name, at: serverTimestamp() });
   });
   const n = clean.filter(l => l.diff !== 0).length;
-  notifyRole({ recipientRole: 'director', title: `Stock count to approve · ${store.name}`, message: n ? `${n} item${n > 1 ? 's' : ''} differ from the system count.` : 'Everything matched.', type: 'inventory', link: '/Procurement/inventory/count', refId: ref.id }).catch(() => {});
+  const msg = `${me.name} counted ${store.name}. ${n ? `${n} item${n > 1 ? 's' : ''} differ from the system count.` : 'Everything matched.'}`;
+  for (const role of ['procurement', 'director']) notifyRole({ recipientRole: role, title: `Stock count to approve · ${store.name}`, message: msg, type: 'inventory', link: '/Procurement/inventory/count', refId: ref.id }).catch(() => {});
   return ref.id;
 }
 export async function decideCount(me, c, approve, note = '') {
+  if (!canApproveCount(me, c)) throw new Error('Someone else in Procurement, or a Director, approves a count you made.');
+  if (!approve && String(note).trim().length < 3) throw new Error('Write a note saying why the count is rejected.');
   const cRef = doc(db, 'inventoryCounts', c.id);
   await runTransaction(db, async t => {
     const cur = await t.get(cRef);
@@ -530,6 +553,9 @@ export async function decideCount(me, c, approve, note = '') {
     }
     t.update(cRef, { status: approve ? 'approved' : 'rejected', decidedBy: me.user.uid, decidedByName: me.name, decidedAt: serverTimestamp(), decideNote: String(note || '').slice(0, 300) });
   });
+  if (c.by !== me.user.uid) notifyUser({ recipientUid: c.by, title: `Your count of ${c.storeName} was ${approve ? 'approved' : 'rejected'}`,
+    message: approve ? `${me.name} approved it${c.lines.some(l => l.diff) ? ' and the stock was adjusted' : ''}.` : `${me.name}: ${String(note).trim()}`,
+    type: 'inventory', link: '/Procurement/inventory/count', refId: c.id }).catch(() => {});
 }
 
 // ---------- Bulk upload ----------
@@ -634,7 +660,7 @@ export async function importUpload(me, rows, fileName, settings, items, onProgre
       const d = cur.exists() ? cur.data() : {}, list = normCats(d.categories);
       newCats.forEach(n => { if (!list.some(c => c.name.toLowerCase() === n.toLowerCase())) list.push({ name: n, prefix: guessPrefix(n, list.map(c => c.prefix)), next: 1 }); });
       t.set(cfgRef(), { stores: Array.isArray(d.stores) && d.stores.length ? d.stores : DEFAULT_STORES, categories: list.slice(0, 30),
-        updatedBy: me.user.uid, updatedByName: me.name || '', updatedAt: serverTimestamp() });
+        updatedBy: me.user.uid, updatedByName: me.name || '', updatedAt: serverTimestamp() }, { merge: true });   // merge: keeps pics
     });
   }
   for (let i = 0; i < fresh.length; i += 40) {

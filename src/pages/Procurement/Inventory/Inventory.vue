@@ -10,13 +10,13 @@
       <div class="head-tools">
         <RefreshButton @refresh="go()" />
         <template v-if="canEdit">
-          <router-link class="btn" to="/Procurement/inventory/count">Stock count</router-link>
+          <router-link class="btn" to="/Procurement/inventory/count">Stock count<span class="pill red" v-if="countsWaiting">{{ `${countsWaiting} to approve` }}</span></router-link>
           <router-link class="btn" to="/Procurement/inventory/upload">Bulk upload</router-link>
           <button type="button" class="btn" @click="openSettings()">Settings</button>
           <button type="button" class="btn" @click="itemForm = { item: null }">Add item</button>
           <button type="button" class="btn btn-primary" @click="openReceive(null)">+ Receive stock</button>
         </template>
-        <router-link v-else-if="isDir" class="btn" to="/Procurement/inventory/count">Stock counts</router-link>
+        <router-link v-else-if="isDir || myPics.length" class="btn" to="/Procurement/inventory/count">{{ myPics.length ? 'Count my store room' : 'Stock counts' }}<span class="pill red" v-if="countsWaiting">{{ `${countsWaiting} to approve` }}</span></router-link>
       </div>
     </div>
     <div class="notice error" v-if="error">{{ error }}</div>
@@ -207,12 +207,22 @@
               <button type="button" class="link" :disabled="busy" @click="doCodes()">Give them codes now</button></div>
           </template>
           <template v-else>
-            <div class="inv-set-row" v-for="(s, i) in drawer.stores" :key="s.id">
-              <input class="input" v-model="s.name" maxlength="60" :aria-label="`Store room ${i + 1} name`">
-              <button type="button" class="icon-btn" v-if="drawer.stores.length > 1 && !hasStock(s.id)" :aria-label="`Remove ${s.name}`" @click="drawer.stores.splice(i, 1)">×</button>
+            <div class="inv-store-card" v-for="(s, i) in drawer.stores" :key="s.id">
+              <div class="inv-set-row">
+                <input class="input" v-model="s.name" maxlength="60" :aria-label="`Store room ${i + 1} name`">
+                <button type="button" class="icon-btn" v-if="drawer.stores.length > 1 && !hasStock(s.id)" :aria-label="`Remove ${s.name}`" @click="drawer.stores.splice(i, 1)">×</button>
+              </div>
+              <div class="inv-pics">
+                <span class="small muted">Person in charge (PIC):</span>
+                <span class="chip inv-pic" v-for="(p, k) in s.pics" :key="p.uid">{{ p.name }} <button type="button" class="inv-x" :aria-label="`Remove ${p.name} as PIC of ${s.name}`" @click="s.pics.splice(k, 1); drawer.dirty = true">×</button></span>
+                <select class="input inv-pic-add" v-if="s.pics.length < 5" :value="''" @change="addPic(s, $event.target.value); $event.target.value = ''" :aria-label="`Add a PIC to ${s.name}`">
+                  <option value="">{{ drawer.staff.length ? '+ Add PIC' : 'Loading staff…' }}</option>
+                  <option v-for="u in drawer.staff.filter(u => !s.pics.some(p => p.uid === u.uid))" :key="u.uid" :value="u.uid">{{ `${u.name} · ${roleLabel(u.role)}` }}</option>
+                </select>
+              </div>
             </div>
-            <div class="inv-set-row"><input class="input" v-model="drawer.newStore" maxlength="60" placeholder="New store room, e.g. Willow store room" @keydown.enter.prevent="addStore()"><button type="button" class="btn" @click="addStore()">Add</button></div>
-            <p class="help">A store room that still has stock can't be removed. Move its stock out first.</p>
+            <div class="inv-set-row"><input class="input" v-model="drawer.newStore" maxlength="60" placeholder="New store room or outlet, e.g. Willow store room" @keydown.enter.prevent="addStore()"><button type="button" class="btn" @click="addStore()">Add</button></div>
+            <p class="help">The PIC counts that store room's stock on their phone (Request Items shows them a Count stock button); Procurement or a Director approves the count before stock changes. A store room that still has stock can't be removed.</p>
             <div class="inv-places">
               <span class="help">{{ placesText }}</span>
               <button type="button" class="link" :disabled="busy" @click="refreshPlaces()">Refresh properties and units</button>
@@ -254,7 +264,7 @@ import CameraPhotos from '@/components/CameraPhotos.vue';
 import ItemForm from './ItemForm.vue';
 import { loadSettings, saveSettings, storeIdOf, loadItems, receiveStock, loadOpenRequests, loadRequest, handOver, rejectRequest, resolveDispute, cancelOwed,
   loadPhotos, syncPlaces, loadPlaces, giveMissingCodes, guessPrefix, cleanPrefix, codeOf, owedOf, owedFor, canManage, isDirectorRole, total, inStore,
-  stockState, STOCK_PILL, REQ_STATUS, MAX_PHOTOS, stampText, priceOf, rmText } from '@/lib/inventory.js';
+  stockState, STOCK_PILL, REQ_STATUS, MAX_PHOTOS, stampText, priceOf, rmText, loadStaffList, loadCounts, picStores } from '@/lib/inventory.js';
 
 const me = useSession();
 const msg = (e, what) => (e.code ? friendlyError(e, what) : e.message);
@@ -263,11 +273,12 @@ export default {
   components: { RefreshButton, PhotoViewer, CameraPhotos, ItemForm },
   data() {
     return { REQ_STATUS, STOCK_PILL, MAX_PHOTOS, loading: true, busy: false, error: '', stores: [], categories: [], items: [], requests: [], places: { list: [], at: 0 },
-      search: '', storeFilter: '', cat: 'all', stateFilter: 'all', showOff: false, drawer: null, itemForm: null, viewer: { list: [], at: null } };
+      search: '', storeFilter: '', cat: 'all', stateFilter: 'all', showOff: false, drawer: null, itemForm: null, viewer: { list: [], at: null }, countsWaiting: 0 };
   },
   computed: {
     canEdit() { return canManage(me); },
     isDir() { return isDirectorRole(me); },
+    myPics() { return picStores(me, { stores: this.stores }); },
     active() { return this.items.filter(it => it.active !== false); },
     noPhoto() { return this.active.filter(it => !it.photo); },
     noCode() { return this.items.filter(it => !it.code); },
@@ -364,6 +375,8 @@ export default {
           this.stores = s.stores; this.categories = s.categories; this.items = items; this.places = places;
           const order = { disputed: 0, pending: 1, owed: 2, handedOver: 3 };
           this.requests = reqs.sort((a, b) => order[a.status] - order[b.status]);
+          // Stock counts waiting for someone who may approve them (not counts I made, unless I'm a Director)
+          if (this.canEdit || this.isDir) loadCounts(me).then(cs => { this.countsWaiting = cs.filter(c => c.status === 'submitted' && (this.isDir || c.by !== me.user?.uid)).length; }).catch(() => {});
         }
       } catch (e) { this.error = friendlyError(e, 'load the inventory'); }
       this.loading = false;
@@ -429,12 +442,18 @@ export default {
     // ---- Settings ----
     openSettings() {
       const count = name => this.items.filter(it => it.category === name).length;
-      this.drawer = { kind: 'settings', tab: 'cats', stores: this.stores.map(s => ({ ...s })), newStore: '', newCat: '', newPrefix: '', error: '', dirty: false,
-        categories: this.categories.map(c => ({ ...c, orig: c.name, count: count(c.name) })) };
+      this.drawer = { kind: 'settings', tab: 'cats', stores: this.stores.map(s => ({ ...s, pics: [...(s.pics || [])] })), newStore: '', newCat: '', newPrefix: '', error: '', dirty: false,
+        staff: [], categories: this.categories.map(c => ({ ...c, orig: c.name, count: count(c.name) })) };
+      const d = this.drawer;
+      loadStaffList().then(list => { d.staff = list; }).catch(e => { d.error = msg(e, 'load the staff list'); });
     },
     addStore() {
       const d = this.drawer, n = d.newStore.trim(); if (!n) return;
-      d.stores.push({ id: storeIdOf(n, d.stores.map(s => s.id)), name: n }); d.newStore = ''; d.dirty = true;
+      d.stores.push({ id: storeIdOf(n, d.stores.map(s => s.id)), name: n, pics: [] }); d.newStore = ''; d.dirty = true;
+    },
+    addPic(s, uid) {
+      const u = this.drawer.staff.find(x => x.uid === uid);
+      if (u && !s.pics.some(p => p.uid === uid)) { s.pics.push({ uid: u.uid, name: u.name }); this.drawer.dirty = true; }
     },
     addCat() {
       const d = this.drawer, n = d.newCat.trim(); d.error = '';
@@ -468,6 +487,7 @@ export default {
 
 <style scoped>
 .inv-store { max-width: 200px; }
+.head-tools .btn .pill { margin-left: 6px; }
 .inv-up { color: var(--red); font-weight: 600; } .inv-down { color: var(--green); font-weight: 600; }
 .inv-price-in { max-width: 220px; }
 .pills { display: flex; gap: 6px; flex-wrap: wrap; }
@@ -515,6 +535,11 @@ tr.off td { opacity: .55; }
 .inv-rm { color: var(--red); }
 .inv-newrow td { background: var(--accent-soft); }
 .inv-set-row { display: flex; gap: 8px; align-items: center; margin-bottom: 8px; }
+.inv-store-card { border: 1px solid var(--border); border-radius: 10px; padding: 10px 12px; margin-bottom: 10px; }
+.inv-store-card .inv-set-row { margin-bottom: 6px; }
+.inv-pics { display: flex; gap: 6px; flex-wrap: wrap; align-items: center; }
+.inv-pic { display: inline-flex; align-items: center; gap: 2px; }
+.inv-pic-add { width: auto; min-width: 150px; height: 32px; font-size: 13px; }
 .inv-places { display: flex; gap: 12px; align-items: center; justify-content: space-between; flex-wrap: wrap; border-top: 1px solid var(--line); padding-top: 12px; margin-top: 12px; }
 @media (max-width: 640px) { .inv-2 { grid-template-columns: minmax(0, 1fr); } }
 </style>

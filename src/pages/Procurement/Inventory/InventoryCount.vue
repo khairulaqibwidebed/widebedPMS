@@ -1,20 +1,23 @@
 <template>
   <main class="content invc">
     <div class="loading-bar" v-show="loading || busy"></div>
-    <div class="invc-crumb"><router-link class="link" to="/Procurement/inventory">Inventory</router-link><span class="muted"> / Stock count</span></div>
+    <div class="invc-crumb" v-if="seeAll"><router-link class="link" to="/Procurement/inventory">Inventory</router-link><span class="muted"> / Stock count</span></div>
+    <div class="invc-crumb" v-else><router-link class="link" to="/Procurement/request-items">Request Items</router-link><span class="muted"> / Stock count</span></div>
 
     <div class="page-head">
       <div>
         <h1>Stock count</h1>
-        <div class="sub">Count what is on the shelf without seeing the system number. Any difference needs a reason, and a Director approves it before stock changes.</div>
+        <div class="sub">Count what is on the shelf without seeing the system number. Any difference needs a reason, and Procurement or a Director approves the count before stock changes.</div>
       </div>
       <div class="head-tools"><RefreshButton @refresh="go()" /></div>
     </div>
     <div class="notice error" v-if="error">{{ error }}</div>
+    <div class="notice warn" v-if="!loading && !canCount && !seeAll">Only the person in charge (PIC) of a store room, Procurement and the Directors count stock. Ask Procurement to make you the PIC of your store room.</div>
+    <div class="notice ok" v-if="!canEdit && countStores.length">{{ `You are the PIC of ${countStores.map(s => s.name).join(' and ')}.` }}</div>
 
-    <!-- Waiting for a Director -->
+    <!-- Waiting for approval -->
     <section class="card invc-sec" v-if="waiting.length">
-      <div class="card-head"><h2>{{ `Waiting for a Director · ${waiting.length}` }}</h2></div>
+      <div class="card-head"><h2>{{ `Waiting for approval · ${waiting.length}` }}</h2></div>
       <article class="invc-sub" v-for="c in waiting" :key="c.id">
         <div class="invc-sub-head">
           <div><b>{{ c.storeName }}</b> <span class="muted">{{ `· counted by ${c.byName} · ${stampText(c.at)} · ${c.lines.length} items` }}</span></div>
@@ -30,20 +33,22 @@
           <button type="button" class="invc-ph" v-for="(p, i) in photos[c.id] || []" :key="p.id" @click="viewer = { list: photos[c.id], at: i }" :aria-label="`Open shelf photo ${i + 1}`"><img :src="p.data" alt=""></button>
           <button type="button" class="link" v-if="!photos[c.id]" @click="loadFor(c)">{{ `Show ${c.photoIds.length} shelf photo${c.photoIds.length > 1 ? 's' : ''}` }}</button>
         </div>
-        <div class="invc-dec" v-if="isDir">
+        <div class="invc-dec" v-if="canApprove(c)">
           <input class="input" v-model="decideNote[c.id]" maxlength="300" placeholder="Note (optional; needed to reject)" :aria-label="`Note on the count of ${c.storeName}`">
           <button type="button" class="btn" :disabled="busy" @click="decide(c, false)">Reject</button>
           <button type="button" class="btn btn-primary" :disabled="busy" @click="decide(c, true)">{{ diffs(c).length ? 'Approve and adjust stock' : 'Approve' }}</button>
         </div>
+        <p class="muted small" v-else>{{ c.by === myUid ? 'You counted this. Someone else in Procurement, or a Director, approves it.' : 'Waiting for Procurement or a Director.' }}</p>
       </article>
     </section>
 
     <!-- Count now -->
-    <section class="card invc-sec" v-if="canEdit">
+    <section class="card invc-sec" v-if="canCount">
       <div class="card-head"><h2>Count now</h2></div>
       <div class="invc-top">
         <div class="field"><label for="cn-store">Store room</label>
-          <select id="cn-store" class="input" v-model="storeId" :disabled="checked"><option v-for="s in stores" :key="s.id" :value="s.id">{{ s.name }}</option></select></div>
+          <select id="cn-store" class="input" v-model="storeId" :disabled="checked"><option v-for="s in countStores" :key="s.id" :value="s.id">{{ s.name }}</option></select></div>
+        <div class="invc-pic small muted" v-if="picText">{{ picText }}</div>
         <div class="invc-prog"><b>{{ `${filled} / ${lines.length}` }}</b><span class="muted small">counted</span>
           <div class="invc-bar" role="progressbar" aria-label="Items counted" :aria-valuenow="filled" aria-valuemin="0" :aria-valuemax="lines.length"><i :style="{ width: (lines.length ? filled / lines.length * 100 : 0) + '%' }"></i></div></div>
       </div>
@@ -73,7 +78,7 @@
       <div class="invc-foot">
         <button type="button" class="btn" v-if="checked" @click="checked = false">Back to counting</button>
         <button type="button" class="btn btn-primary" v-if="!checked" :disabled="!filled" @click="checked = true">Check differences</button>
-        <button type="button" class="btn btn-primary" v-else :disabled="busy" @click="send()">{{ busy ? 'Sending…' : 'Send to a Director' }}</button>
+        <button type="button" class="btn btn-primary" v-else :disabled="busy" @click="send()">{{ busy ? 'Sending…' : 'Send for approval' }}</button>
       </div>
     </section>
 
@@ -92,8 +97,10 @@
 </template>
 
 <script>
-// Procurement > Inventory > Stock count (/Procurement/inventory/count), 30 Nov 2026. Inventory Full: a blind count of one store
-// room, sent to the Directors. Directors approve (each difference becomes a "Count adjusted" log line) or reject. lib/inventory.js.
+// Procurement > Inventory > Stock count (/Procurement/inventory/count), 30 Nov 2026 (PICs 1 Dec 2026). Open to every staff member;
+// the page decides: Inventory Full counts any store room, a store room's PIC (person in charge, set in Inventory > Settings)
+// counts theirs. A blind count is sent to Procurement and the Directors; Procurement (Inventory Full) or a Director approves
+// (each difference becomes a "Count adjusted" log line) or rejects. Nobody approves their own count, except a Director.
 import { useSession } from '@/stores/session.js';
 import { friendlyError } from '@/lib/finance-data.js';
 import { askConfirm } from '@/lib/confirm.js';
@@ -101,7 +108,7 @@ import { toast } from '@/lib/toast.js';
 import RefreshButton from '@/components/RefreshButton.vue';
 import PhotoViewer from '@/components/PhotoViewer.vue';
 import CameraPhotos from '@/components/CameraPhotos.vue';
-import { loadSettings, loadItems, loadCounts, submitCount, decideCount, loadPhotos, canManage, isDirectorRole, inStore, stampText } from '@/lib/inventory.js';
+import { loadSettings, loadItems, loadCounts, submitCount, decideCount, loadPhotos, canManage, canViewStock, canApproveCount, picStores, isDirectorRole, inStore, stampText } from '@/lib/inventory.js';
 
 const me = useSession();
 
@@ -111,6 +118,12 @@ export default {
   computed: {
     canEdit() { return canManage(me); },
     isDir() { return isDirectorRole(me); },
+    myUid() { return me.user?.uid; },
+    // Sees every count (and approves): Inventory Base/Full or a Director. A PIC only sees their own counts.
+    seeAll() { return canViewStock(me) || this.isDir; },
+    countStores() { return this.canEdit ? this.stores : picStores(me, { stores: this.stores }); },
+    canCount() { return this.countStores.length > 0; },
+    picText() { const s = this.stores.find(x => x.id === this.storeId); return s?.pics?.length ? `PIC: ${s.pics.map(p => p.name).join(', ')}` : ''; },
     waiting() { return this.counts.filter(c => c.status === 'submitted'); },
     done() { return this.counts.filter(c => c.status !== 'submitted').slice(0, 20); },
     filled() { return this.lines.filter(l => l.counted !== '' && l.counted != null).length; }
@@ -119,14 +132,17 @@ export default {
   async mounted() { await this.go(); },
   methods: {
     stampText,
+    canApprove(c) { return canApproveCount(me, c); },
     diffs(c) { return (c.lines || []).filter(l => l.diff !== 0); },
     diffOf(l) { return l.counted === '' || l.counted == null ? 0 : Number(l.counted) - l.expected; },
     async go() {
       this.loading = true; this.error = '';
       try {
-        const [s, items, counts] = await Promise.all([loadSettings(), this.canEdit ? loadItems() : [], loadCounts()]);
-        this.stores = s.stores; this.items = items.filter(it => it.active !== false); this.counts = counts;
-        if (!this.storeId) this.storeId = s.stores[0]?.id || ''; else this.buildLines();
+        const s = await loadSettings();
+        this.stores = s.stores;
+        const [items, counts] = await Promise.all([this.canCount ? loadItems() : [], loadCounts(me, this.seeAll)]);
+        this.items = items.filter(it => it.active !== false); this.counts = counts;
+        if (!this.storeId || !this.countStores.some(x => x.id === this.storeId)) this.storeId = this.countStores[0]?.id || ''; else this.buildLines();
       } catch (e) { this.error = friendlyError(e, 'load the stock counts'); }
       this.loading = false;
     },
@@ -141,7 +157,7 @@ export default {
         const store = this.stores.find(s => s.id === this.storeId);
         const lines = this.lines.filter(l => l.counted !== '' && l.counted != null);
         await submitCount(me, { store, lines, note: this.note, photos: this.shelfPhotos });
-        toast('Count sent to the Directors');
+        toast('Count sent to Procurement and the Directors for approval');
         this.note = ''; this.shelfPhotos = []; await this.go(); this.buildLines();
       } catch (e) { this.formError = e.code ? friendlyError(e, 'send the count') : e.message; }
       this.busy = false;
@@ -162,6 +178,7 @@ export default {
 <style scoped>
 .invc-crumb { font-size: 13px; margin-bottom: 12px; }
 .invc-sec { margin-bottom: 24px; }
+.invc-pic { margin-bottom: 18px; }
 .invc-sub { border-top: 1px solid var(--line); padding: 14px 0; display: grid; gap: 10px; }
 .invc-sub-head { display: flex; justify-content: space-between; gap: 12px; flex-wrap: wrap; align-items: center; }
 .invc-dec { display: flex; gap: 8px; flex-wrap: wrap; }
