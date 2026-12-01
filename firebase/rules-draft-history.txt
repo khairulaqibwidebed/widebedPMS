@@ -1,3 +1,4 @@
+<<<<<<< HEAD
 // Draft notes moved out of firestore.rules on 1 Dec 2026 (Draft 1.28):
 // Draft 1.27, 30 Nov 2026 (Khairul): Tenant leads: Directors and Branch Directors delete a lead (offlineInquiries/{id}) that has no
 //   booking (bookingId empty) and is not Booked. Its private/main goes in the same batch (the private catch-all, finOrDir). Nothing else changed.
@@ -32,6 +33,8 @@
 //   preset). counters/claims numbers CL-0001. config/claims is readable by every staff member (the form reads it). Salary advances
 //   are not touched. KEEP IN STEP WITH PRESETS.finance in lib/access.js.
 
+=======
+>>>>>>> c55dd1bd9235035ac3a4638b12f3de49165b549b
 Older "Draft x.xx" header comments from firestore.rules (moved out 30 Nov 2026 to keep the file under the 256 KiB limit).
 Newest first. Put the full text back on top of firestore.rules only if there is room.
 

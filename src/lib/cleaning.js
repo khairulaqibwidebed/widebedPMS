@@ -1,0 +1,295 @@
+// lib/cleaning.js (30 Nov 2026, Khairul): Housekeeping. Operations > Housekeeping (roster, requests, links, points, settings)
+// and the housekeepers' own page (My Cleaning Tasks). Tenants ask for a cleaning on a link (/clean/<token>, api/cleaning.js).
+//
+// Who: Directors, Branch Directors and Operations run it (canHousekeeping, a fixed list like Aircon, not a tick).
+// Housekeepers (role 'housekeeping') see the roster and their own tasks, and mark them done.
+//
+// Data (rules Draft 1.25, KEEP IN STEP WITH firebase/firestore.rules "Housekeeping"):
+//   config/housekeeping       { slots [{ id, label, time }], days [ISO weekday 1..7], noticeDays, aheadDays,
+//                               types [{ id, label, points }], placeMap { attendancePlaceName: propertyId }, note, updatedBy, updatedByName, updatedAt }
+//   housekeepingRoster/{YYYY-MM-DD}  { date, entries [{ uid, name, propertyId, propertyName, shift }], updatedBy, updatedByName, updatedAt }
+//                               shift = 'full' or a slot id. Who is planned where; the clock-in (attendance) shows where they really were.
+//   cleaningLinks/{token}     { propertyId, propertyName, unitId, unitCode, tenantName, phone, bookingRef, validFrom, validUntil, active,
+//                               lastRequestId (set by the server only), createdBy, createdByName, createdAt, updatedBy, updatedByName, updatedAt }
+//   cleaningRequests/{id}     { linkId, source 'link' | 'staff', status, propertyId, propertyName, unitId, unitCode, tenantName, phone, bookingRef,
+//                               date, slotId, slotLabel, slotTime, typeId, typeLabel, points, notes,
+//                               assignedUid, assignedName, assignedBy, assignedByName, assignedAt,
+//                               rejectReason, closedBy, closedByName, closedAt, doneBy, doneByName, doneAt, doneNote,
+//                               createdBy, createdByName, createdAt, updatedBy, updatedByName, updatedAt }
+//   status: pending (waiting for Operations) -> assigned (a housekeeper picked) -> done (housekeeper or Operations).
+//           pending/assigned -> rejected (with a reason) or cancelled. A link sends one request at a time (api/cleaning.js).
+// Points: a request carries its type's points (fixed when it is made or assigned); the housekeeper earns them when it is done.
+// Charges to the tenant are NOT built yet (Khairul 30 Nov 2026).
+import { collection, doc, getDoc, getDocs, setDoc, updateDoc, addDoc, query, where, documentId, serverTimestamp, writeBatch } from 'firebase/firestore';
+import { db } from '@/lib/firebase.js';
+import { audit } from '@/lib/finance-data.js';
+import { myDay } from '@/lib/maintenance.js';
+
+export { HK_PATH, CR_PATH, MY_TASKS_PATH, canHousekeeping, isHousekeeper } from '@/lib/cleaning-access.js';
+export { myDay };
+
+export const DEFAULT_HK_CFG = Object.freeze({
+  slots: [{ id: 'am', label: 'AM', time: '9:00 AM to 1:00 PM' }, { id: 'pm', label: 'PM', time: '2:00 PM to 6:00 PM' }],
+  types: [{ id: 'standard', label: 'Standard cleaning', points: 10 }],
+  days: [1, 2, 3, 4, 5, 6], noticeDays: 1, aheadDays: 14, placeMap: {}, note: ''
+});
+export const STATUS = {
+  pending: { label: 'Waiting for review', short: 'Pending', color: 'amber' },
+  assigned: { label: 'Assigned', short: 'Assigned', color: 'blue' },
+  done: { label: 'Done', short: 'Done', color: 'green' },
+  rejected: { label: 'Rejected', short: 'Rejected', color: 'red' },
+  cancelled: { label: 'Cancelled', short: 'Cancelled', color: 'grey' }
+};
+export const OPEN = ['pending', 'assigned'];
+export const DAY_SHORT = ['', 'Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat', 'Sun'];
+const MON = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
+
+// ---------- Dates ('YYYY-MM-DD', Malaysia) ----------
+export const addDays = (ymd, n) => new Date(Date.parse(ymd + 'T00:00:00Z') + n * 86400e3).toISOString().slice(0, 10);
+export const isoDow = ymd => { const d = new Date(ymd + 'T00:00:00Z').getUTCDay(); return d === 0 ? 7 : d; };
+export const mondayOf = ymd => addDays(ymd, 1 - isoDow(ymd));
+export const weekOf = monday => Array.from({ length: 7 }, (_, i) => addDays(monday, i));
+// "Tue 2 Dec"
+export const dayLabel = ymd => (ymd ? `${DAY_SHORT[isoDow(ymd)]} ${+ymd.slice(8, 10)} ${MON[+ymd.slice(5, 7) - 1]}` : '');
+// "1 Dec to 7 Dec 2026"
+export const weekLabel = monday => { const s = addDays(monday, 6); return `${+monday.slice(8, 10)} ${MON[+monday.slice(5, 7) - 1]} to ${+s.slice(8, 10)} ${MON[+s.slice(5, 7) - 1]} ${s.slice(0, 4)}`; };
+// The days a tenant may pick. KEEP IN STEP WITH allowedDays() in api/cleaning.js.
+export function allowedDays(cfg, link, now = myDay()) {
+  const out = [];
+  const from = addDays(now, cfg.noticeDays), last = addDays(now, cfg.aheadDays);
+  for (let d = from; d <= last; d = addDays(d, 1)) {
+    if (link?.validUntil && d > link.validUntil) break;
+    if (link?.validFrom && d < link.validFrom) continue;
+    if (cfg.days.includes(isoDow(d))) out.push(d);
+  }
+  return out;
+}
+
+// ---------- Settings ----------
+const slug = s => String(s || '').trim().toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-|-$/g, '').slice(0, 20);
+export async function loadHkConfig() {
+  const s = await getDoc(doc(db, 'config', 'housekeeping')).catch(() => null);
+  const c = s?.exists() ? s.data() : {};
+  return {
+    slots: Array.isArray(c.slots) && c.slots.length ? c.slots : DEFAULT_HK_CFG.slots.map(x => ({ ...x })),
+    types: Array.isArray(c.types) && c.types.length ? c.types : DEFAULT_HK_CFG.types.map(x => ({ ...x })),
+    days: Array.isArray(c.days) && c.days.length ? c.days : [...DEFAULT_HK_CFG.days],
+    noticeDays: Number.isInteger(c.noticeDays) ? c.noticeDays : DEFAULT_HK_CFG.noticeDays,
+    aheadDays: Number.isInteger(c.aheadDays) ? c.aheadDays : DEFAULT_HK_CFG.aheadDays,
+    placeMap: c.placeMap && typeof c.placeMap === 'object' ? c.placeMap : {},
+    note: typeof c.note === 'string' ? c.note : '',
+    updatedByName: c.updatedByName || ''
+  };
+}
+// Tidy and check before saving (throws a message Operations can read)
+export function cleanHkConfig(c) {
+  const ids = new Set();
+  const slots = (c.slots || []).map(s => {
+    const label = String(s.label || '').trim().slice(0, 40);
+    if (!label) throw new Error('Give every time slot a name, e.g. AM.');
+    let id = s.id || slug(label) || 'slot';
+    while (ids.has(id) || id === 'full') id += 'x';
+    ids.add(id);
+    return { id, label, time: String(s.time || '').trim().slice(0, 60) };
+  });
+  if (!slots.length) throw new Error('Keep at least one time slot.');
+  if (slots.length > 10) throw new Error('10 time slots at most.');
+  const tids = new Set();
+  const types = (c.types || []).map(t => {
+    const label = String(t.label || '').trim().slice(0, 60);
+    if (!label) throw new Error('Give every cleaning type a name.');
+    const points = Number(t.points);
+    if (!Number.isInteger(points) || points < 0 || points > 1000) throw new Error(`Points for "${label}" must be a whole number from 0 to 1000.`);
+    let id = t.id || slug(label) || 'type';
+    while (tids.has(id)) id += 'x';
+    tids.add(id);
+    return { id, label, points };
+  });
+  if (!types.length) throw new Error('Keep at least one cleaning type.');
+  if (types.length > 10) throw new Error('10 cleaning types at most.');
+  const days = [...new Set((c.days || []).map(Number))].filter(d => d >= 1 && d <= 7).sort();
+  if (!days.length) throw new Error('Tick at least one day of the week tenants can pick.');
+  const noticeDays = Number(c.noticeDays), aheadDays = Number(c.aheadDays);
+  if (!Number.isInteger(noticeDays) || noticeDays < 0 || noticeDays > 14) throw new Error('Days of notice must be 0 to 14.');
+  if (!Number.isInteger(aheadDays) || aheadDays < 1 || aheadDays > 60) throw new Error('How far ahead must be 1 to 60 days.');
+  if (aheadDays < noticeDays) throw new Error('How far ahead must be at least the days of notice.');
+  const placeMap = Object.fromEntries(Object.entries(c.placeMap || {}).filter(([k, v]) => k && v).slice(0, 60).map(([k, v]) => [String(k).slice(0, 60), String(v)]));
+  return { slots, types, days, noticeDays, aheadDays, placeMap, note: String(c.note || '').trim().slice(0, 500) };
+}
+export async function saveHkConfig(c, me) {
+  const data = { ...cleanHkConfig(c), updatedBy: me.user.uid, updatedByName: (me.name || '').slice(0, 120), updatedAt: serverTimestamp() };
+  const b = writeBatch(db);
+  b.set(doc(db, 'config', 'housekeeping'), data);
+  audit(b, me, { action: 'housekeeping.settings', entity: 'config/housekeeping',
+    changes: [{ field: 'time slots', to: data.slots.map(s => s.label).join(', ') }, { field: 'cleaning types', to: data.types.map(t => `${t.label} (${t.points} pts)`).join(', ') },
+      { field: 'days', to: data.days.map(d => DAY_SHORT[d]).join(', ') }, { field: 'notice / ahead', to: `${data.noticeDays} / ${data.aheadDays} days` }] });
+  await b.commit();
+  return data;
+}
+
+// ---------- Housekeepers ----------
+// Active staff with the housekeeping role (users are readable by every staff member)
+export async function loadHousekeepers() {
+  const snap = await getDocs(query(collection(db, 'users'), where('role', '==', 'housekeeping')));
+  return snap.docs.map(d => ({ uid: d.id, ...d.data() })).filter(u => u.active !== false)
+    .map(u => ({ uid: u.uid, name: u.displayName || u.name || u.email || 'Housekeeper', role: 'housekeeping', properties: u.properties || [] }))
+    .sort((a, b) => a.name.localeCompare(b.name));
+}
+
+// ---------- Roster ----------
+const chunks = (list, n) => { const out = []; for (let i = 0; i < list.length; i += n) out.push(list.slice(i, i + n)); return out; };
+// { 'YYYY-MM-DD': [entries] } for the days given
+export async function loadRoster(days) {
+  const out = Object.fromEntries(days.map(d => [d, []]));
+  for (const part of chunks(days, 30)) {
+    const snap = await getDocs(query(collection(db, 'housekeepingRoster'), where(documentId(), 'in', part)));
+    snap.docs.forEach(d => { out[d.id] = Array.isArray(d.data().entries) ? d.data().entries : []; });
+  }
+  return out;
+}
+const cleanEntry = e => ({ uid: String(e.uid), name: String(e.name || '').slice(0, 120), propertyId: String(e.propertyId), propertyName: String(e.propertyName || '').slice(0, 120), shift: String(e.shift || 'full').slice(0, 20) });
+// Replace one day's list
+export async function saveRosterDay(date, entries, me) {
+  const list = entries.filter(e => e.uid && e.propertyId).map(cleanEntry);
+  if (list.length > 200) throw new Error('200 entries a day at most.');
+  await setDoc(doc(db, 'housekeepingRoster', date), { date, entries: list, updatedBy: me.user.uid, updatedByName: (me.name || '').slice(0, 120), updatedAt: serverTimestamp() });
+}
+// Copy the week before into this week, only into days that are still empty. Returns how many days were filled.
+export async function copyWeek(fromMonday, toMonday, me) {
+  const src = await loadRoster(weekOf(fromMonday)), dst = await loadRoster(weekOf(toMonday));
+  let n = 0;
+  for (let i = 0; i < 7; i++) {
+    const from = addDays(fromMonday, i), to = addDays(toMonday, i);
+    if ((dst[to] || []).length || !(src[from] || []).length) continue;
+    await saveRosterDay(to, src[from], me);
+    n++;
+  }
+  return n;
+}
+
+// ---------- Where they really were (attendance) ----------
+// Housekeepers' clock-ins on these days: { 'uid_YYYY-MM-DD': [{ place, inArea, clockIn, clockOut }] }.
+// Rules Draft 1.25 let Directors and Operations read attendance records whose role is 'housekeeping' (the query must say so).
+export async function loadActual(days) {
+  const out = {};
+  for (const part of chunks(days, 30)) {
+    const snap = await getDocs(query(collection(db, 'attendance'), where('role', '==', 'housekeeping'), where('date', 'in', part)));
+    for (const d of snap.docs) {
+      const r = d.data(), k = `${r.uid}_${r.date}`;
+      (out[k] = out[k] || []).push({ place: String(r.clockInPlace || '').trim(), inArea: r.clockInInArea, clockIn: r.clockIn || null, clockOut: r.clockOut || null, session: r.session || 1 });
+    }
+  }
+  for (const k in out) out[k].sort((a, b) => a.session - b.session);
+  return out;
+}
+const norm = s => String(s || '').toLowerCase().replace(/[^a-z0-9]/g, '');
+// Attendance place name -> property id: the saved match on Settings first, else a property whose name is the same
+// (ignoring capitals, spaces and dots). '' when unknown (the main office "WIDEBED", off-site, or no match).
+export function propertyOfPlace(place, placeMap, props) {
+  if (!place) return '';
+  if (placeMap?.[place]) return placeMap[place];
+  const n = norm(place);
+  return n ? (props.find(p => norm(p.name) === n || norm(p.code) === n)?.id || '') : '';
+}
+
+// ---------- Links ----------
+const ALPHA = 'ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789';
+export function newToken() {
+  const a = new Uint8Array(24); crypto.getRandomValues(a);
+  return [...a].map(b => ALPHA[b % 62]).join('');
+}
+export const linkUrl = token => `${location.origin}/clean/${token}`;
+export const linkOpen = (l, today = myDay()) => l.active !== false && (!l.validUntil || l.validUntil >= today);
+export function whatsappUrl(l) {
+  const text = `Hi ${String(l.tenantName || '').split(/\s+/)[0] || 'there'}, you can request a cleaning for ${l.unitCode} here: ${linkUrl(l.id)}`;
+  const phone = String(l.phone || '').replace(/[^0-9]/g, '').replace(/^0/, '60');
+  return `https://wa.me/${phone}?text=${encodeURIComponent(text)}`;
+}
+export async function createLink(f, me) {
+  if (!f.propertyId || !f.unitId) throw new Error('Choose the property and unit.');
+  if (!String(f.tenantName || '').trim()) throw new Error("Enter the tenant's name.");
+  if (!/^\d{4}-\d{2}-\d{2}$/.test(f.validUntil || '')) throw new Error('Enter the last day of the stay (the link stops after it).');
+  if (f.validUntil < myDay()) throw new Error('The last day of the stay is already past.');
+  if (f.validFrom && f.validFrom > f.validUntil) throw new Error('The first day must be before the last day.');
+  const token = newToken();
+  const data = {
+    propertyId: f.propertyId, propertyName: String(f.propertyName || '').slice(0, 120), unitId: f.unitId, unitCode: String(f.unitCode || '').slice(0, 60),
+    tenantName: f.tenantName.trim().slice(0, 120), phone: String(f.phone || '').trim().slice(0, 30), bookingRef: String(f.bookingRef || '').trim().slice(0, 60),
+    validFrom: f.validFrom || '', validUntil: f.validUntil, active: true, lastRequestId: '',
+    createdBy: me.user.uid, createdByName: (me.name || '').slice(0, 120), createdAt: serverTimestamp(),
+    updatedBy: me.user.uid, updatedByName: (me.name || '').slice(0, 120), updatedAt: serverTimestamp()
+  };
+  await setDoc(doc(db, 'cleaningLinks', token), data);
+  return { id: token, ...data };
+}
+// Change the tenant's name, phone, dates, or switch the link off / on
+export async function updateLink(id, f, me) {
+  const data = { updatedBy: me.user.uid, updatedByName: (me.name || '').slice(0, 120), updatedAt: serverTimestamp() };
+  if ('tenantName' in f) { if (!String(f.tenantName).trim()) throw new Error("Enter the tenant's name."); data.tenantName = String(f.tenantName).trim().slice(0, 120); }
+  if ('phone' in f) data.phone = String(f.phone || '').trim().slice(0, 30);
+  if ('bookingRef' in f) data.bookingRef = String(f.bookingRef || '').trim().slice(0, 60);
+  if ('validFrom' in f) data.validFrom = f.validFrom || '';
+  if ('validUntil' in f) { if (!/^\d{4}-\d{2}-\d{2}$/.test(f.validUntil || '')) throw new Error('Enter the last day of the stay.'); data.validUntil = f.validUntil; }
+  if ('active' in f) data.active = !!f.active;
+  await updateDoc(doc(db, 'cleaningLinks', id), data);
+}
+
+// ---------- Requests ----------
+const by = me => ({ updatedBy: me.user.uid, updatedByName: (me.name || '').slice(0, 120), updatedAt: serverTimestamp() });
+// Operations add one by hand (a tenant who called or messaged)
+export async function addRequest(f, cfg, me) {
+  if (!f.propertyId || !f.unitId) throw new Error('Choose the property and unit.');
+  if (!String(f.tenantName || '').trim()) throw new Error("Enter the tenant's name.");
+  if (!/^\d{4}-\d{2}-\d{2}$/.test(f.date || '')) throw new Error('Choose the day.');
+  const slot = cfg.slots.find(s => s.id === f.slotId); if (!slot) throw new Error('Choose the time slot.');
+  const type = cfg.types.find(t => t.id === f.typeId); if (!type) throw new Error('Choose the type of cleaning.');
+  return addDoc(collection(db, 'cleaningRequests'), {
+    linkId: '', source: 'staff', status: 'pending',
+    propertyId: f.propertyId, propertyName: String(f.propertyName || '').slice(0, 120), unitId: f.unitId, unitCode: String(f.unitCode || '').slice(0, 60),
+    tenantName: f.tenantName.trim().slice(0, 120), phone: String(f.phone || '').trim().slice(0, 30), bookingRef: '',
+    date: f.date, slotId: slot.id, slotLabel: slot.label, slotTime: slot.time || '', typeId: type.id, typeLabel: type.label, points: type.points,
+    notes: String(f.notes || '').trim().slice(0, 500),
+    createdBy: me.user.uid, createdByName: (me.name || '').slice(0, 120), createdAt: serverTimestamp(), ...by(me)
+  });
+}
+// Assign (or re-assign) a housekeeper. The day, slot and type may be changed at the same time.
+export async function assignRequest(r, { uid, name, date, slotId, typeId }, cfg, me) {
+  if (!uid) throw new Error('Choose the housekeeper.');
+  if (!OPEN.includes(r.status)) throw new Error('This request is already closed.');
+  const slot = cfg.slots.find(s => s.id === slotId) || { id: r.slotId, label: r.slotLabel, time: r.slotTime };
+  const type = cfg.types.find(t => t.id === typeId) || { id: r.typeId, label: r.typeLabel, points: r.points };
+  if (!/^\d{4}-\d{2}-\d{2}$/.test(date || '')) throw new Error('Choose the day.');
+  await updateDoc(doc(db, 'cleaningRequests', r.id), {
+    status: 'assigned', assignedUid: uid, assignedName: String(name || '').slice(0, 120),
+    assignedBy: me.user.uid, assignedByName: (me.name || '').slice(0, 120), assignedAt: serverTimestamp(),
+    date, slotId: slot.id, slotLabel: slot.label, slotTime: slot.time || '', typeId: type.id, typeLabel: type.label, points: Number(type.points) || 0, ...by(me)
+  });
+}
+// Reject (with a reason the tenant sees) or cancel
+export async function closeRequest(r, status, reason, me) {
+  if (!OPEN.includes(r.status)) throw new Error('This request is already closed.');
+  const why = String(reason || '').trim();
+  if (status === 'rejected' && why.length < 3) throw new Error('Write the reason (the tenant sees it).');
+  await updateDoc(doc(db, 'cleaningRequests', r.id), {
+    status, rejectReason: why.slice(0, 300), closedBy: me.user.uid, closedByName: (me.name || '').slice(0, 120), closedAt: serverTimestamp(), ...by(me)
+  });
+}
+// Done: by the housekeeper it was assigned to, or by Operations for them. The points go to the assigned housekeeper.
+export async function markDone(r, note, me) {
+  if (r.status !== 'assigned') throw new Error('Only an assigned cleaning can be marked done.');
+  await updateDoc(doc(db, 'cleaningRequests', r.id), {
+    status: 'done', doneBy: me.user.uid, doneByName: (me.name || '').slice(0, 120), doneAt: serverTimestamp(), doneNote: String(note || '').trim().slice(0, 300), ...by(me)
+  });
+}
+
+// ---------- Points ----------
+// Done cleanings in a month ('YYYY-MM', by the cleaning day): { uid: { name, jobs, points } }
+export function pointsByPerson(requests, month) {
+  const out = {};
+  for (const r of requests) {
+    if (r.status !== 'done' || !r.assignedUid || !(r.date || '').startsWith(month)) continue;
+    const p = out[r.assignedUid] = out[r.assignedUid] || { uid: r.assignedUid, name: r.assignedName || 'Housekeeper', jobs: 0, points: 0 };
+    p.jobs++; p.points += Number(r.points) || 0;
+  }
+  return out;
+}

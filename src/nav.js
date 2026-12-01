@@ -10,14 +10,20 @@
 // Tickable pages a role can't view are dropped by navFor(), so one list can serve several roles.
 import { can, navPerm } from './lib/access.js';
 import { canAircon, AIRCON_PATH } from './lib/aircon.js';
+import { canHousekeeping, isHousekeeper, HK_PATH, CR_PATH, MY_TASKS_PATH } from './lib/cleaning-access.js';
 
 const P = (label, to = null, icon = 'dot') => ({ label, to, icon });
 const G = (label, icon, items) => ({ label, icon, items });
 
-// 30 Nov 2026 (Khairul): Aircon Service under Issues, only for Directors, Branch Directors, Operations and "Maintenance" (only: below)
 // 30 Nov 2026 (Khairul): My Claims under Issues for every role (staff send claims; Finance pays them under Accounting > Claims). Place to be confirmed.
-const TOP = { items: [P('Dashboard', '/Dashboard', 'dashboard'), P('Issues', '/Operations/issues', 'alert'), P('My Claims', '/Claims', 'receipt'),
-  { ...P('Aircon Service', AIRCON_PATH, 'wind'), only: canAircon }] };
+const TOP = { items: [P('Dashboard', '/Dashboard', 'dashboard'), P('Issues', '/Operations/issues', 'alert'), P('My Claims', '/Claims', 'receipt')] };
+// 30 Nov 2026 (Khairul): Facilities group (housekeeping and maintenance; was under Issues). Each item shows only to its people (only:):
+// Aircon Service: Directors, Branch Directors, Operations and "Maintenance" (lib/aircon.js); Housekeeping: Directors, Branch
+// Directors and Operations; My Cleaning Tasks: housekeepers (lib/cleaning-access.js). A role with none of them gets no group.
+// Placed after Marketing (where a role has no Marketing group, at the same spot: after Procurement).
+const HK_MAINT = G('Facilities', 'wrench', [{ ...P('Housekeeping', HK_PATH, 'brush'), only: canHousekeeping },
+  { ...P('Cleaning Requests', CR_PATH, 'clipboard'), only: canHousekeeping },
+  { ...P('My Cleaning Tasks', MY_TASKS_PATH, 'listChecks'), only: isHousekeeper }, { ...P('Aircon Service', AIRCON_PATH, 'wind'), only: canAircon }]);
 // Owners, Properties and Bookings follow the Portfolio tick; Booking Forms, Offline Payments and Bulk Upload their own ticks.
 const PORTFOLIO = G('Portfolio', 'layers', [P('Owners', '/Portfolio/owners', 'user'), P('Properties', '/Portfolio/properties', 'building'),
   P('Bookings', '/Portfolio/bookings', 'calendar'), P('Fees & Rates', '/Portfolio/fees-rates', 'percent'), P('Utility Lodgment Form', '/Operations/booking-forms', 'clipboard'),
@@ -59,26 +65,26 @@ const MY_ACCOUNT = G('My Account', 'userCircle', [P('Profile & Appearance', '/Se
 export const TOP_ONLY = ['/Settings/roles', '/Settings/brand-logos', '/Settings/audit-log'];
 
 export const NAV = {
-  finance: [TOP, PORTFOLIO, LEADS, PROCUREMENT, ACCOUNTING, PERFORMANCE, PLAYBOOK, HR_STAFF, MY_ACCOUNT],
-  director: [TOP, PORTFOLIO, LEADS_DIR, PROCUREMENT, MARKETING, ACCOUNTING_DIR, PERFORMANCE_ADMIN, PLAYBOOK, HR_DIR,
+  finance: [TOP, PORTFOLIO, LEADS, PROCUREMENT, HK_MAINT, ACCOUNTING, PERFORMANCE, PLAYBOOK, HR_STAFF, MY_ACCOUNT],
+  director: [TOP, PORTFOLIO, LEADS_DIR, PROCUREMENT, MARKETING, HK_MAINT, ACCOUNTING_DIR, PERFORMANCE_ADMIN, PLAYBOOK, HR_DIR,
     G('Company Settings', 'settings', [P('Staff Accounts', '/Settings/staff', 'users'), P('Roles', '/Settings/roles', 'userCog'), P('Branch Management', '/Settings/branches', 'network'), P('Brand Logos', '/Settings/brand-logos', 'image'), P('Audit Log', '/Settings/audit-log', 'history')]),
     MY_ACCOUNT],
   // Portfolio is view-only for Operations, Procurement and Marketing (no fees, payouts or owner contact details).
   // 17 Nov 2026: Google Drive Folders (23 Nov: Branch Management) follows its access tick (Operations have it by default); navFor() adds it under Company Settings
-  operations: [TOP, PORTFOLIO, LEADS, PROCUREMENT, PERFORMANCE, PLAYBOOK, HR_STAFF, MY_ACCOUNT],
+  operations: [TOP, PORTFOLIO, LEADS, PROCUREMENT, HK_MAINT, PERFORMANCE, PLAYBOOK, HR_STAFF, MY_ACCOUNT],
   // IT and HR: no Agreements (6 Nov 2026).
-  it: [TOP, PROCUREMENT, PERFORMANCE, PLAYBOOK, HR_STAFF, MY_ACCOUNT],
-  hr: [TOP, PROCUREMENT, PERFORMANCE_ADMIN, PLAYBOOK, HR_HR,
+  it: [TOP, PROCUREMENT, HK_MAINT, PERFORMANCE, PLAYBOOK, HR_STAFF, MY_ACCOUNT],
+  hr: [TOP, PROCUREMENT, HK_MAINT, PERFORMANCE_ADMIN, PLAYBOOK, HR_HR,
     G('Company Settings', 'settings', [P('Staff Accounts', '/Settings/staff', 'users'), P('Audit Log', '/Settings/audit-log', 'history')]),
     MY_ACCOUNT],
-  procurement: [TOP, PORTFOLIO, LEADS, PROCUREMENT, PERFORMANCE, PLAYBOOK, HR_STAFF, MY_ACCOUNT],
-  marketing: [TOP, PORTFOLIO, LEADS, PROCUREMENT, MARKETING, PERFORMANCE, PLAYBOOK, HR_STAFF, MY_ACCOUNT],
+  procurement: [TOP, PORTFOLIO, LEADS, PROCUREMENT, HK_MAINT, PERFORMANCE, PLAYBOOK, HR_STAFF, MY_ACCOUNT],
+  marketing: [TOP, PORTFOLIO, LEADS, PROCUREMENT, MARKETING, HK_MAINT, PERFORMANCE, PLAYBOOK, HR_STAFF, MY_ACCOUNT],
   // Housekeeping (17 Nov 2026): like IT to start; pages ticked for them are added by navFor()
-  housekeeping: [TOP, PROCUREMENT, PERFORMANCE, PLAYBOOK, HR_STAFF, MY_ACCOUNT]
+  housekeeping: [TOP, PROCUREMENT, HK_MAINT, PERFORMANCE, PLAYBOOK, HR_STAFF, MY_ACCOUNT]
 };
 
 // Roles made on the Roles page start from this list (Agreements kept, as before); the pages they were ticked for are added by navFor().
-NAV.custom = [TOP, LEADS, PROCUREMENT, PERFORMANCE, PLAYBOOK, HR_STAFF, MY_ACCOUNT];
+NAV.custom = [TOP, LEADS, PROCUREMENT, HK_MAINT, PERFORMANCE, PLAYBOOK, HR_STAFF, MY_ACCOUNT];
 const navOf = role => NAV[role] || NAV.custom;
 
 // Where a role lands after signing in: the Dashboard if they have one, otherwise the first page in their sidebar.
@@ -95,7 +101,8 @@ export function homeFor(role) {
 // same name, or as a new group just above My Account. NAV itself is never changed.
 export function navFor(me) {
   const role = (me && me.role) || '';
-  if (role === 'director') return NAV.director;
+  // Directors: everything, minus items only for another role (30 Nov 2026: My Cleaning Tasks is for housekeepers)
+  if (role === 'director') return NAV.director.map(g => ({ ...g, items: g.items.filter(it => !it.only || it.only(me)) })).filter(g => g.items.length);
   const allowed = it => { if (it.only && !it.only(me)) return false; const perm = navPerm(it.to); return !perm || can(me, perm); };
   // Branch Directors (24 Nov 2026): the Director's sidebar minus the company-wide pages (and ticks they don't get)
   if (role === 'branchDirector') return NAV.director.map(g => ({ ...g, items: g.items.filter(it => !TOP_ONLY.includes(it.to) && allowed(it)) })).filter(g => g.items.length);
