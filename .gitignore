@@ -5,3 +5,5 @@ serviceAccount.json
 .env
 claude.md
 .claude/
+context.md
+docs/

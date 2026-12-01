@@ -13,7 +13,8 @@ import { audit } from '@/lib/finance-data.js';
 import { db } from '@/lib/firebase.js';
 import { useSession } from '@/stores/session.js';
 
-export const KINDS = [{ key: 'electricity', label: 'Electricity' }, { key: 'water', label: 'Water' }, { key: 'sewerage', label: 'Sewerage' }];
+// 30 Nov 2026 (Khairul): Internet added as a fourth kind (rules Draft 1.24: a bill holds up to 4 lines)
+export const KINDS = [{ key: 'electricity', label: 'Electricity' }, { key: 'water', label: 'Water' }, { key: 'sewerage', label: 'Sewerage' }, { key: 'internet', label: 'Internet' }];
 export const kindLabel = k => KINDS.find(x => x.key === k)?.label || k;
 const r3 = v => Math.round((Number(v) || 0) * 1000) / 1000;   // sums keep 3 decimals; screens show 2
 export const r2 = v => Math.round((Number(v) || 0) * 100) / 100;

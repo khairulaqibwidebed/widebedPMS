@@ -6,6 +6,8 @@ import { SITE_TITLE } from '@/lib/site-title.js';
 import { signOut } from 'firebase/auth';
 import { auth, ALLOWED_ROLES, markSeen } from './lib/firebase.js';
 import { canOpen } from './lib/access.js';
+import { canAircon, AIRCON_PATH } from './lib/aircon.js';
+import { canHousekeeping, isHousekeeper, HK_PATH, CR_PATH, MY_TASKS_PATH } from './lib/cleaning-access.js';
 import { homeFor } from './nav.js';
 import { useSession } from './stores/session.js';
 
@@ -46,8 +48,23 @@ const routes = [
   ticked('/Finance/month-end', () => import('./pages/Finance/MonthEnd.vue'), 'Month-End Payout', 'monthEnd'),
   ticked('/Finance/invoices', () => import('./pages/Finance/Invoices.vue'), 'Invoices & Receipts', 'invoices'),
   ticked('/Finance/offline-payments', () => import('./pages/Finance/OfflinePayments.vue'), 'Offline Payments', 'offlinePayments'),
+  // Claims (30 Nov 2026): the Director approves, Finance checks and pays. Claims tick (Finance and Directors). Staff send theirs on /Claims.
+  ticked('/Finance/claims', () => import('./pages/Finance/Claims.vue'), 'Claims', 'claims'),
 
   page('/Operations/issues', () => import('./pages/Operations/Issues.vue'), 'Issues', ALL),
+  { path: '/Operations/claims', redirect: to => ({ path: '/Claims', query: to.query }) },   // old address (notifications sent before 30 Nov move)
+  page('/Claims', () => import('./pages/Claims/MyClaims.vue'), 'My Claims', ALL),   // 30 Nov 2026: every role sends and follows their own claims
+  // 30 Nov 2026 (Khairul): Directors, Branch Directors, Operations and the "Maintenance" role only (lib/aircon.js)
+  page(AIRCON_PATH, () => import('./pages/Operations/AirconService.vue'), 'Aircon Service', [], { allow: canAircon }),
+  // 30 Nov 2026 (Khairul): Housekeeping (duty calendar, tenant cleaning requests, tenant links, points). Directors, Branch
+  // Directors and Operations (lib/cleaning.js). One address per tab. Housekeepers have their own My Cleaning Tasks page.
+  page(HK_PATH + '/:tab(roster|points|settings)?', () => import('./pages/Operations/Housekeeping.vue'), 'Housekeeping', [], { allow: canHousekeeping }),
+  // 30 Nov 2026 (Khairul): Requests and Tenant links on their own page (same component, same people). Old addresses redirect.
+  { path: HK_PATH + '/:tab(requests|links)', redirect: to => ({ path: `${CR_PATH}/${to.params.tab}`, query: to.query }) },
+  page(CR_PATH + '/:tab(requests|links)?', () => import('./pages/Operations/Housekeeping.vue'), 'Cleaning Requests', [], { allow: canHousekeeping }),
+  page(MY_TASKS_PATH, () => import('./pages/Operations/MyCleaning.vue'), 'My Cleaning Tasks', [], { allow: isHousekeeper }),
+  // The tenant's cleaning request page: no sign-in. api/cleaning.js checks the link.
+  { path: '/clean/:token', component: () => import('./pages/Public/CleaningRequest.vue'), meta: { public: true, title: 'Cleaning request' } },
   ticked('/Operations/offline-inquiries', () => import('./pages/Operations/SalesLeads.vue'), 'Tenant Leads', 'offlineInquiries'),
   { path: '/Operations/sales-leads', redirect: to => ({ path: '/Operations/offline-inquiries', query: to.query }) },
   // One address per form (tabs); the old /Operations/booking-forms opens the Utility tab. The old Reservation address goes to New booking.
@@ -64,6 +81,15 @@ const routes = [
   // Old addresses (notifications and bookmarks): ?id=NL-0001 opens that listing, ?new the new-listing form, else the list.
   ...['/Procurement/new-owner-listings', '/Procurement/new-listings'].map(path => ({ path, redirect: to =>
     to.query.id ? { path: `/Procurement/listing-flow/${to.query.id}`, query: {} } : 'new' in to.query ? { path: '/Procurement/listing-flow/new', query: {} } : { path: '/Procurement/listing-flow', query: {} } })),
+
+  // Procurement > Inventory (30 Nov 2026): stock, handovers with photos, the movement log and stock counts (Inventory tick).
+  // Request Items is open to every staff member. /count is a fixed address, so it wins over :id below.
+  ticked('/Procurement/inventory', () => import('./pages/Procurement/Inventory/Inventory.vue'), 'Inventory', 'inventory'),
+  // Stock count (1 Dec 2026): open to everyone, so a store room's PIC can count it without the Inventory tick (the page decides)
+  page('/Procurement/inventory/count', () => import('./pages/Procurement/Inventory/InventoryCount.vue'), 'Inventory', ALL, { title: 'Stock count' }),
+  ticked('/Procurement/inventory/upload', () => import('./pages/Procurement/Inventory/InventoryUpload.vue'), 'Inventory', 'inventory', { title: 'Bulk upload items' }),
+  ticked('/Procurement/inventory/:id', () => import('./pages/Procurement/Inventory/InventoryItem.vue'), 'Inventory', 'inventory', { title: 'Inventory item' }),
+  page('/Procurement/request-items', () => import('./pages/Procurement/Inventory/RequestItems.vue'), 'Request Items', ALL),
 
   // Marketing > Agent Database (20 Nov 2026): property agents, travel agents, MM2H and others. Agent Database tick.
   ticked('/Marketing/agents', () => import('./pages/Marketing/AgentDatabase.vue'), 'Agent Database', 'agents'),

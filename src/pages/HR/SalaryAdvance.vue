@@ -1,6 +1,6 @@
 <template>
-  <main class="content soft-page">
-    <div class="page-head">
+  <component :is="embedded ? 'div' : 'main'" class="soft-page" :class="{ content: !embedded }">
+    <div class="page-head" v-if="!embedded">
       <div><h1>Salary advance</h1><div class="sub">Ask HR for part of your salary early. How it works: <RouterLink to="/HR/sops/advance">Advance SOP</RouterLink></div></div>
     </div>
 
@@ -14,7 +14,6 @@
       <button type="button" :class="{ on: tab === 'requests' }" @click="go('requests')">Requests</button>
       <button type="button" :class="{ on: tab === 'signature' }" @click="go('signature')">Signature</button>
       <button type="button" v-if="isDirector" :class="{ on: tab === 'log' }" @click="go('log')">Signature log</button>
-      <button type="button" :class="{ on: tab === 'mine' }" @click="go('mine')">My advances</button>
     </div>
     <Advances v-if="staffSide" v-show="tab !== 'mine'" :tab="tab" />
     <div v-show="tab === 'mine'">
@@ -122,7 +121,7 @@
         </div>
       </div>
     </div>
-  </main>
+  </component>
 </template>
 
 <script>
@@ -142,21 +141,28 @@ import { liveMixin } from '@/lib/use-live.js';
 
 const me = useSession();
 // HR and Directors open on Requests; My advances is the last tab (5 Nov 2026). A staff link (?id= without a tab) opens My advances.
-const TABS = ['requests', 'signature', 'log', 'mine'];
+// 30 Nov 2026: no My advances tab here any more: everyone asks for their own advance on My Claims > Salary advance (embedded below).
+const TABS = ['requests', 'signature', 'log'];
 
 export default {
   components: { Advances, SignaturePad, ImageDrop },
   mixins: [liveMixin],
+  // embedded (30 Nov 2026): shown as the "Salary advance" tab of My Claims (pages/Claims/MyClaims.vue): only the person's own
+  // advances, no page heading and no HR tabs. HR and Directors still open the full page from HR > Salary Advance.
+  props: { embedded: { type: Boolean, default: false } },
   data() {
-    const staffSide = ['hr', 'director', 'branchDirector'].includes(me.role), isDirector = ['director', 'branchDirector'].includes(me.role);
+    const staffSide = !this.embedded && ['hr', 'director', 'branchDirector'].includes(me.role), isDirector = ['director', 'branchDirector'].includes(me.role);
     const q = this.$route.query.tab;
-    const tab = staffSide && TABS.includes(q) && (q !== 'log' || isDirector) ? q : (staffSide && !this.$route.query.id ? 'requests' : 'mine');
+    const tab = staffSide && TABS.includes(q) && (q !== 'log' || isDirector) ? q : (staffSide ? 'requests' : 'mine');
     return { intern: !!me.intern, staffSide, isDirector, tab, STATUS, STEP, SIGN_METHOD, PAY_TYPES, limit: null, list: [], loading: true, loadErr: '',
       newOpen: false, amount: '', reason: '', err: '', okMsg: '', busy: false, sel: null, actErr: '',
       signWay: 'drawn', padDrawn: false, agree: false, upload: null, signed: null, copy: null };
   },
   async mounted() {
-    if (this.intern) return;
+    // Staff without the HR tabs now use My Claims > Salary advance (old links and notifications land there)
+    const hrSide = ['hr', 'director', 'branchDirector'].includes(me.role);
+    if (!this.embedded && !hrSide) { this.$router.replace({ path: '/Claims', query: { tab: 'advances', ...(this.$route.query.id ? { id: this.$route.query.id } : {}) } }); return; }
+    if (this.intern || this.staffSide) return;   // HR and Directors: the full page has no My advances list now (saves its reads)
     await this.load();
     const id = this.tab === 'mine' && this.$route.query.id, a = id && this.list.find(x => x.id === id);
     if (a) this.open(a);

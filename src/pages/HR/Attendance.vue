@@ -15,7 +15,7 @@
       <button type="button" role="tab" :aria-selected="String(tab === 'holidays')" :class="{ on: tab === 'holidays' }" @click="tab = 'holidays'">Public holidays</button>
       <button type="button" role="tab" :aria-selected="String(tab === 'settings')" :class="{ on: tab === 'settings' }" @click="tab = 'settings'">Office settings</button>
       <!-- Leave requests and leave days have their own page (26 Nov 2026) -->
-      <router-link class="at-tab-link" to="/HR/leave">Leave →</router-link>
+      <router-link class="at-tab-link" to="/HR/leave">Leave requests</router-link>
     </div>
     <div class="notice error" v-if="error">{{ error }}</div>
     <div class="notice ok" v-if="okMsg">{{ okMsg }}</div>
@@ -24,9 +24,12 @@
     <!-- ================= Records ================= -->
     <template v-if="tab === 'records'">
       <div class="toolbar">
-        <button type="button" class="btn btn-sm" :class="{ 'btn-primary': quick === 'today' }" @click="setQuick('today')">Today</button>
-        <button type="button" class="btn btn-sm" :class="{ 'btn-primary': quick === 'month' }" @click="setQuick('month')">This month</button>
-        <button type="button" class="btn btn-sm" :class="{ 'btn-primary': quick === 'last' }" @click="setQuick('last')">Last month</button>
+        <!-- 30 Nov 2026 redesign: one switch with a sliding highlight (none lit when you pick your own dates) -->
+        <div class="seg slide inline" role="group" aria-label="Period">
+          <button type="button" :class="{ on: quick === 'today' }" :aria-pressed="String(quick === 'today')" @click="setQuick('today')">Today</button>
+          <button type="button" :class="{ on: quick === 'month' }" :aria-pressed="String(quick === 'month')" @click="setQuick('month')">This month</button>
+          <button type="button" :class="{ on: quick === 'last' }" :aria-pressed="String(quick === 'last')" @click="setQuick('last')">Last month</button>
+        </div>
         <label class="at-date"><span>From</span><input class="input" type="date" v-model="from" :max="to" @change="quick = ''; load()"></label>
         <label class="at-date"><span>To</span><input class="input" type="date" v-model="to" :min="from" @change="quick = ''; load()"></label>
         <OptionPicker v-model="deptFilter" :options="deptOptions" label="Department" />

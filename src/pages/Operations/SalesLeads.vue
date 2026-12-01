@@ -240,6 +240,8 @@
             <!-- 20 Nov 2026: the note typed in Log inquiry, read-only -->
             <div class="lead-note"><span>Note</span><p>{{ leadNote(lead) || '—' }}</p></div>
             <button class="btn" style="width:100%;margin-top:12px" @click="histOpen = true">{{ `History (${lead.history.length})` }}</button>
+            <!-- 30 Nov 2026 (Khairul): Directors delete a lead that has no booking (rules Draft 1.27) -->
+            <button class="btn btn-danger" style="width:100%;margin-top:8px" v-if="canDelete(lead)" @click="deleteLead()" :disabled="busy">Delete inquiry</button>
           </section>
         </div>
       </div>
@@ -470,6 +472,26 @@ export default {
       const first = (ld.history || [])[0]?.text || '';
       const m = first.match(/^Logged the inquiry[^.]*\.\s+([\s\S]+)$/);
       return m ? m[1].trim() : '';
+    },
+    // 30 Nov 2026 (Khairul): Directors and Branch Directors; never a lead with a booking (Booked or Awaiting payment)
+    canDelete(ld) { return this.canAssign && !ld.bookingId && ld.status !== 'booked'; },
+    async deleteLead() {
+      const ld = this.lead;
+      if (!this.canDelete(ld)) return;
+      if (!(await askConfirm({ title: `Delete ${ld.id}?`, message: `${ld.lookingFor}. The lead, its contact details and its history are removed for good. This can't be undone.`,
+        confirmText: 'Delete', danger: true }))) return;
+      this.busy = true; this.formError = '';
+      try {
+        const b = writeBatch(db), ref = doc(db, 'offlineInquiries', ld.id);
+        b.delete(doc(ref, 'private', 'main'));
+        b.delete(ref);
+        audit(b, me, { action: 'offlineInquiry.delete', entity: `offlineInquiries/${ld.id}`,
+          changes: [{ field: 'lead', old: `${ld.lookingFor} (${STATUS[ld.status]?.[0] || ld.status}, ${ld.assignedTo || 'unassigned'})`, new: null }] });
+        await b.commit();
+        this.okMsg = `${ld.id} deleted.`;
+        this.go('list');
+      } catch (e) { this.formError = errText(e, 'delete the inquiry'); }
+      this.busy = false;
     },
     canBook(ld) { return ld.status === 'interested' && !ld.bookingId && this.canSeeContact(ld); },
     entry(text) { return { at: nowIso(), by: me.name, text }; },

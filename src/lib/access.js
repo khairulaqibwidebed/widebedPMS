@@ -40,6 +40,9 @@ export const PAGES = [
   { key: 'expenses',         label: 'Expenses & Others',             group: 'Accounting',     to: ['/Finance/expenses'] },
   { key: 'monthEnd',         label: 'Month-End Payout',              group: 'Accounting',     to: ['/Finance/month-end'] },
   { key: 'invoices',         label: 'Invoices & Receipts',           group: 'Accounting',     to: ['/Finance/invoices'] },
+  // 30 Nov 2026 (Khairul): staff claims. Base: read every claim. Full: check, pay and attach the payment slip. The Director approves
+  // (Directors only, not a tick). KEEP IN STEP WITH claims/{id} in firestore.rules (Draft 1.22).
+  { key: 'claims',           label: 'Claims (check and pay)',        group: 'Accounting',     to: ['/Finance/claims'] },
   { key: 'reports',          label: 'Reports',                       group: 'Accounting',     to: ['/Reports'] },
   { key: 'playbook',         label: 'Playbook (Onboarding, Business Model)', group: 'Content', to: [], editOnly: true },
   { key: 'sops',             label: 'HR SOP pages',                  group: 'Content',     to: [], editOnly: true },
@@ -49,6 +52,10 @@ export const PAGES = [
   // 20 Nov 2026 (Khairul): Marketing > Agent Database. Base: the list and agent profiles. Full: add, edit and see bank details.
   // KEEP IN STEP WITH agents/{id} in firestore.rules (Draft 0.94).
   { key: 'agents',           label: 'Agent Database',                group: 'Marketing',   to: ['/Marketing/agents'] },
+  // 30 Nov 2026: Procurement > Inventory. Base: stock, item pages and the movement log. Full: receive stock, hand items
+  // over (photo), stock counts, add and edit items. Everyone requests items without this (Request Items page).
+  // KEEP IN STEP WITH presetFor() in firestore.rules (Draft 1.20).
+  { key: 'inventory',        label: 'Inventory',                     group: 'Procurement', to: ['/Procurement/inventory'] },
   { key: 'performance',      label: 'Performance Management',        group: 'Performance', to: ['/Performance/quarters'] },
   // 17 Nov 2026: Google Drive Folders (Settings). Base: see the page and the link check. Full: set a state's folder, create
   // unit folders, change a property's units folder. KEEP IN STEP WITH driveFolders in firestore.rules and api/drive.js.
@@ -68,7 +75,7 @@ export const ACCESS_ROWS = PAGES.filter(p => !p.aiOnly).map(p => ({ id: p.key, l
 // Left out for the AI: payments and finance (Khairul 17 Nov 2026: not needed), people's work or personal records, and
 // pages that would let it act (forms, uploads). The rules accept only AI_VIEW_PERMS on roles/ai.
 const AI_SKIP = ['agreements', 'renewals', 'ownerCreds', 'ownerPayouts', 'agents', 'bookingForms', 'bulkUpload', 'offlineInquiries', 'agreementSetup', 'performance', 'driveFolders',
-  'offlinePayments', 'ezeeUpload', 'expenses', 'monthEnd', 'invoices', 'reports'];
+  'offlinePayments', 'ezeeUpload', 'expenses', 'monthEnd', 'invoices', 'reports', 'inventory'];   // inventory: 30 Nov 2026 (not in aiViewPerms)
 const aiPage = p => !p.editOnly && !AI_SKIP.includes(p.key);
 export const AI_ROWS = PAGES.filter(aiPage).map(p => ({ id: p.key, label: p.label, group: p.group, keys: [p.key], ai: true }));
 export const AI_GROUP_NOTES = {
@@ -111,6 +118,7 @@ export const GROUP_NOTES = {
   'Leads & Agreements': 'Agreements Base: see the records. Full: fill in, edit, generate and send agreements. Renewals Base: see the renewals list. Full: start renewals, renew, mark not renewing and set who is in charge. Agreement Setup lets them change forms, formulas, templates and where fields print.',
   'Company Settings': 'Branch Management Base: see the branches, their properties, links and staff, and each state\'s Drive folder. Full: add and edit branches, set a state\'s folder, create unit folders and change a property\'s units folder.',
   Marketing: 'Agent Database Base: the list of agents and their contact details. Full: add and edit agents and see their bank account number.',
+  Procurement: 'Inventory Base: stock levels, item pages and the movement log. Full: receive stock, hand items over (with a photo), do stock counts and add or edit items. Everyone can request items without this access.',
   Performance: 'Quarterly performance management (quarters, COH, KPI, TMS administration). Everyone can still see their own results without this access.'
 };
 
@@ -141,7 +149,7 @@ export const AI_ROLE = 'ai';
 // What each role gets before any ticks are changed (today's sidebar for that role).
 // Directors are not listed: they can do everything. KEEP IN STEP WITH presetFor() in firestore.rules.
 export const PRESETS = {
-  finance: [...both('reports'), ...both('ezeeUpload'), ...both('expenses'), ...both('monthEnd'), ...both('invoices'),
+  finance: [...both('reports'), ...both('ezeeUpload'), ...both('expenses'), ...both('monthEnd'), ...both('invoices'), ...both('claims'),
     ...both('offlinePayments'), ...both('owners'), ...both('portfolio'), ...both('bookings'), ...both('bulkUpload'), ...both('offlineInquiries'),
     ...both('agreements'), ...both('renewals'), SPLIT_MARK, 'split.v4'],
   // 13 Nov 2026: Operations work owner listings too (Owner Leads Edit; Operations Setup is theirs)
@@ -150,7 +158,7 @@ export const PRESETS = {
     ...both('agreements'), ...both('renewals'), SPLIT_MARK, 'split.v4'],
   it: [SPLIT_MARK, 'split.v4'],
   hr: ['playbook.edit', 'sops.edit', SPLIT_MARK, 'split.v4'],
-  procurement: ['owners.view', 'portfolio.view', 'bookings.view', ...both('newOwnerListings'), ...both('agreements'), ...both('renewals'), SPLIT_MARK, 'split.v4'],
+  procurement: ['owners.view', 'portfolio.view', 'bookings.view', ...both('newOwnerListings'), ...both('agreements'), ...both('renewals'), ...both('inventory'), SPLIT_MARK, 'split.v4'],   // inventory: 30 Nov 2026
   marketing: ['owners.view', 'portfolio.view', 'bookings.view', ...both('newOwnerListings'), ...both('agents'), ...both('agreements'), ...both('renewals'), SPLIT_MARK, 'split.v4'],   // agents: 20 Nov 2026
   // Housekeeping (17 Nov 2026): the always-open pages only to start; HR or the Director add pages per person or on Roles.
   housekeeping: [SPLIT_MARK, 'split.v4'],
@@ -227,6 +235,7 @@ export function navPerm(path) {
 // Can this person open a route? Tickable pages need their View tick; every other page follows the role list.
 export function canOpen(meta, me, allRoles = []) {
   if (!me || !me.role) return false;
+  if (meta.allow) return !!meta.allow(me);   // 30 Nov 2026: a fixed test, e.g. Aircon Service (lib/aircon.js canAircon)
   if (meta.need) return can(me, meta.need);   // 23 Nov 2026: one exact tick, e.g. 'bookingSettings.edit' (an Edit-only tick)
   if (meta.perm) return can(me, meta.perm + '.view');
   const roles = meta.roles || allRoles;
