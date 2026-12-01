@@ -10,6 +10,12 @@
       <div class="head-tools"><RefreshButton @refresh="go()" /></div>
     </div>
     <div class="notice error" v-if="error">{{ error }}</div>
+    <!-- 1 Dec 2026: the PIC of a store room counts its stock from here -->
+    <div class="card ri-pic" v-if="myPics.length">
+      <div><b>{{ `You are the PIC of ${myPics.map(s => s.name).join(' and ')}` }}</b>
+        <div class="muted small">Count what is on the shelf; Procurement or a Director approves it before the stock changes.</div></div>
+      <router-link class="btn btn-primary" to="/Procurement/inventory/count">Count stock</router-link>
+    </div>
 
     <div class="tabs" role="tablist">
       <button type="button" role="tab" :aria-selected="String(tab === 'new')" :class="{ on: tab === 'new' }" @click="tab = 'new'">New request</button>
@@ -149,7 +155,7 @@ import { toast } from '@/lib/toast.js';
 import { myProperties, NO_PROPERTY } from '@/lib/property-scope.js';
 import RefreshButton from '@/components/RefreshButton.vue';
 import PhotoViewer from '@/components/PhotoViewer.vue';
-import { loadSettings, loadItems, loadPlaces, loadMyRequests, createRequest, cancelRequest, confirmRequest, loadPhotos, inStore, owedOf, REQ_STATUS, stampText } from '@/lib/inventory.js';
+import { loadSettings, loadItems, loadPlaces, loadMyRequests, createRequest, cancelRequest, confirmRequest, loadPhotos, inStore, owedOf, picStores, REQ_STATUS, stampText } from '@/lib/inventory.js';
 
 const me = useSession();
 const blank = storeId => ({ storeId, propertyId: '', unitId: '', other: '', reason: '', items: [] });
@@ -162,6 +168,7 @@ export default {
   },
   computed: {
     // Staff limited to some properties see those; everyone else (or nobody given properties yet) sees them all
+    myPics() { return picStores(me, { stores: this.stores }); },
     places() { const m = myProperties(me); return !m || m.includes(NO_PROPERTY) ? this.allPlaces : this.allPlaces.filter(p => m.includes(p.id)); },
     unitsOf() { return (this.places.find(p => p.id === this.f.propertyId) || {}).units || []; },
     requestable() { return this.items.filter(it => it.active !== false && it.photo); },
@@ -261,6 +268,7 @@ export default {
 </script>
 
 <style scoped>
+.ri-pic { display: flex; justify-content: space-between; align-items: center; gap: 12px; flex-wrap: wrap; margin-bottom: 16px; border-color: var(--accent); background: var(--accent-soft); }
 .ri-new { display: grid; gap: 16px; padding-bottom: 88px; }
 .ri-where { display: grid; gap: 10px; }
 .ri-where-row { display: grid; grid-template-columns: repeat(auto-fit, minmax(200px, 1fr)); gap: 0 16px; }

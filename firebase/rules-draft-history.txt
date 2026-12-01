@@ -1,3 +1,40 @@
+<<<<<<< HEAD
+// Draft notes moved out of firestore.rules on 1 Dec 2026 (Draft 1.28):
+// Draft 1.27, 30 Nov 2026 (Khairul): Tenant leads: Directors and Branch Directors delete a lead (offlineInquiries/{id}) that has no
+//   booking (bookingId empty) and is not Booked. Its private/main goes in the same batch (the private catch-all, finOrDir). Nothing else changed.
+// Draft 1.26, 30 Nov 2026 (Khairul): Neo's newer Inventory rules (his firestoer2, same Draft 1.20 header) merged in; only the "Procurement: Inventory" section changed. Housekeeping 1.25, Claims 1.22, Aircon 1.19 to 1.21 kept.
+// Draft 1.25, 30 Nov 2026 (Khairul): Housekeeping (Operations > Housekeeping, My Cleaning Tasks, tenant link /clean/<token>).
+//   Who: hkAdmin() = Directors, Branch Directors and Operations (a fixed list like Aircon, not a tick); isHK() = role 'housekeeping'.
+//   KEEP IN STEP WITH lib/cleaning-access.js and lib/cleaning.js. New:
+//   - config/housekeeping { slots, types, days, noticeDays, aheadDays, placeMap, note, updatedBy, updatedByName, updatedAt }:
+//     hkAdmin and housekeepers read, hkAdmin writes.
+//   - housekeepingRoster/{YYYY-MM-DD} { date, entries [{ uid, name, propertyId, propertyName, shift }] (200 at most), updatedBy, ... }:
+//     hkAdmin and housekeepers read, hkAdmin writes.
+//   - cleaningLinks/{token} (24 letters and digits): hkAdmin of the link's property reads, adds, edits the tenant's name, phone,
+//     booking no., stay dates and on / off. lastRequestId is written only by the server (api/cleaning.js, Admin key). Directors delete.
+//   - cleaningRequests/{id}: the tenant's requests are made only by the server (api/cleaning.js). hkAdmin of the property reads, adds one
+//     by hand (source 'staff', status pending), and moves an open one (pending / assigned) to assigned, done, rejected or cancelled;
+//     where it is and who asked never change. The housekeeper it is assigned to reads it and changes only assigned -> done. Nobody deletes.
+//   - attendance: Directors and Operations also read records whose role is 'housekeeping' (the duty calendar shows where they clocked in).
+//     The query must filter role == 'housekeeping'.
+// Draft 1.24, 30 Nov 2026 (Khairul): utilityBills linesOk allows up to 4 lines (Internet added as a utility kind). Nothing else changed.
+// Draft 1.23, 30 Nov 2026 (Khairul): MERGE of Neo's Inventory rules (his "Draft 1.20", firebase/firestore2, pushed as 2ce93fb) with
+//   Aircon Service (1.19 to 1.21) and Claims (1.22). Nothing else changed. Neo's own header text, kept here:
+//   Inventory access row ('inventory', Procurement group). Procurement have Base + Full by default (presetFor). KEEP IN STEP WITH
+//   PRESETS in lib/access.js. New collections (Procurement > Inventory, lib/inventory.js): config/inventory (store rooms, categories),
+//   inventoryItems, inventoryRequests, inventoryMovements (add-only log), inventoryPhotos (add-only) and inventoryCounts. Rules are
+//   in the "Procurement: Inventory" section. (Neo's file lacked the Aircon draft; it is in here now.)
+// Draft 1.22, 30 Nov 2026 (Khairul): Staff claims (My Claims, Finance > Claims). claims/{id} { ref, uid, name, type, amount, date,
+//   description, receiptsLink, status, history, + each step's fields }. Flow: submitted (staff) -> checking (Director approves) -> paid
+//   (Finance: payDate, payMethod, payRef, paySlipLink). The Director may switch the approval step off in config/claims
+//   { directorApproval }: new claims then start at checking (create checks the status against it). Staff withdraw at submitted or
+//   checking; the Director rejects at submitted, Finance (claims.edit) at checking, both with a reason. Read: the claim's own staff
+//   member, Directors, and anyone with the Claims tick (claims.view). Nobody deletes. New ticks claims.view / claims.edit (Finance
+//   preset). counters/claims numbers CL-0001. config/claims is readable by every staff member (the form reads it). Salary advances
+//   are not touched. KEEP IN STEP WITH PRESETS.finance in lib/access.js.
+
+=======
+>>>>>>> c55dd1bd9235035ac3a4638b12f3de49165b549b
 Older "Draft x.xx" header comments from firestore.rules (moved out 30 Nov 2026 to keep the file under the 256 KiB limit).
 Newest first. Put the full text back on top of firestore.rules only if there is room.
 

@@ -85,7 +85,8 @@ const routes = [
   // Procurement > Inventory (30 Nov 2026): stock, handovers with photos, the movement log and stock counts (Inventory tick).
   // Request Items is open to every staff member. /count is a fixed address, so it wins over :id below.
   ticked('/Procurement/inventory', () => import('./pages/Procurement/Inventory/Inventory.vue'), 'Inventory', 'inventory'),
-  ticked('/Procurement/inventory/count', () => import('./pages/Procurement/Inventory/InventoryCount.vue'), 'Inventory', 'inventory', { title: 'Stock count' }),
+  // Stock count (1 Dec 2026): open to everyone, so a store room's PIC can count it without the Inventory tick (the page decides)
+  page('/Procurement/inventory/count', () => import('./pages/Procurement/Inventory/InventoryCount.vue'), 'Inventory', ALL, { title: 'Stock count' }),
   ticked('/Procurement/inventory/upload', () => import('./pages/Procurement/Inventory/InventoryUpload.vue'), 'Inventory', 'inventory', { title: 'Bulk upload items' }),
   ticked('/Procurement/inventory/:id', () => import('./pages/Procurement/Inventory/InventoryItem.vue'), 'Inventory', 'inventory', { title: 'Inventory item' }),
   page('/Procurement/request-items', () => import('./pages/Procurement/Inventory/RequestItems.vue'), 'Request Items', ALL),
