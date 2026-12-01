@@ -114,7 +114,7 @@
             <div class="v-item" v-if="(view.docsLinks || []).length > 1"><span>Receipts (old sheet)</span><b><template v-for="(l, i) in view.docsLinks" :key="l"><a :href="l" target="_blank" rel="noopener">{{ `Receipt ${i + 1}` }}</a>{{ i < view.docsLinks.length - 1 ? ' · ' : '' }}</template></b></div>
             <div class="v-item"><span>Verified by</span><b>{{ view.verifiedByName || '—' }}</b></div>
             <div class="v-item"><span>Verified date</span><b>{{ view.verifiedDate || '—' }}</b></div>
-            <div class="v-item v-purpose" v-if="view.bookingNo"><span>Booking</span><b>{{ view.bookingNo }}{{ view.forMonth ? ` · for ${monthName(view.forMonth)}` : '' }}</b></div>
+            <div class="v-item v-purpose" v-if="view.bookingNo"><span>Booking</span><b>{{ view.bookingNo }}{{ view.forMonth ? ` · for ${monthLabel(view.forMonth)}` : '' }}</b></div>
             <div class="v-item" v-if="view.roomType"><span>Room type (old sheet)</span><b>{{ view.roomType }}</b></div>
             <div class="v-item v-purpose"><span>Purpose</span><b>{{ view.purpose || '—' }}</b></div>
             <div class="v-item v-purpose"><span>Payment code</span><b>{{ view.remarks || '—' }}</b></div>
@@ -527,7 +527,7 @@ import { monthOffset, monthName } from '@/lib/format.js';
 import ComboInput from '@/components/ComboInput.vue';
 import { payCounts, rentalParts } from '@/lib/booking-pay.js';
 import PaymentLines from '@/components/PaymentLines.vue';
-import { leaseMonths, leaseSlot, leaseSpan } from '@/lib/booking-invoice.js';   // 24 Nov 2026: lease months
+import { leaseMonths, leaseSlot, leaseSpan, leaseKey } from '@/lib/booking-invoice.js';   // 24 Nov 2026: lease months
 import { loadGuestName } from '@/lib/portfolio-data.js';
 import { scoped } from '@/lib/property-scope.js';
 import { liveMixin } from '@/lib/use-live.js';
@@ -609,6 +609,14 @@ export default {
     },
     // Edit: For month list (12 months either side of the payment date, plus every month already on its lines)
     editMonthOpts() {
+      // 1 Dec 2026 (Khairul): a lease booking's payment offers the lease months (Month 1 · dates ...), the same as New, plus any
+      // month already saved on its lines that is not one of them; other payments keep the calendar months around the date
+      const keys = this.ed.leaseKeys || [];
+      if (keys.length) {
+        const list = [...keys];
+        (this.ed.lines || []).forEach(x => { if (x.forMonth && !list.includes(x.forMonth)) list.push(x.forMonth); });
+        return [{ value: '', label: 'Choose month' }, ...list.map(m => ({ value: m, label: this.ed.leaseLabels[m] || this.monthLabel(m) }))];
+      }
       const list = this.monthsAround(this.ed.date, '');
       (this.ed.lines || []).forEach(x => { if (x.forMonth && !list.includes(x.forMonth)) list.push(x.forMonth); });
       return this.monthOptions(list.sort());
@@ -811,7 +819,7 @@ export default {
       return r.parts.map((x, i) => (x.type === 'utilities'
         ? { k: i, label: 'Utilities', amount: r2(x.amount), bills: (x.bills || []).map(b => ({ id: b.billId, amount: r2(b.amount), name: this.viewBills[b.billId] ? datesText(this.viewBills[b.billId]) : 'Bill ' + String(b.billId).slice(0, 6) })) }
         : x.type === 'charges' ? { k: i, label: `Charges${x.note ? ' · ' + x.note : ''} (kept apart from the rent)`, amount: r2(x.amount) }
-        : { k: i, label: `Rental${x.forMonth ? ' · ' + monthName(x.forMonth) : ''}`, amount: r2(x.amount) }));
+        : { k: i, label: `Rental${x.forMonth ? ' · ' + this.monthLabel(x.forMonth) : ''}`, amount: r2(x.amount) }));
     },
     // 23 Nov 2026: the Rental · Utilities split only when a payment has both
     // 24 Nov 2026: the split by type under the amount (a payment with several lines, or a Charges payment)
@@ -839,8 +847,8 @@ export default {
         : !booked && utils.length ? 'Pick a booking in Guest / tenant name to pay its utility bills.'
         : !booked && charges.length ? 'Pick a booking in Guest / tenant name. A charge goes on its booking.'
         : rentals.some(x => !(x.amt > 0)) ? 'Enter the amount on each Rental line.'
-        : booked && rentals.some(x => !/^\d{4}-\d{2}$/.test(x.forMonth || '')) ? 'Choose the month on each Rental line.'
-        : dup ? `Rental for ${monthName(dup)} is on two lines. Put it on one line.`
+        : booked && rentals.some(x => !/^\d{4}-\d{2}(-\d{2})?$/.test(x.forMonth || '')) ? 'Choose the month on each Rental line.'
+        : dup ? `Rental for ${this.monthLabel(dup)} is on two lines. Put it on one line.`
         : charges.some(x => !(x.amt > 0)) ? 'Enter the amount on each Charges line.'
         : charges.some(x => !String(x.note || '').trim()) ? 'Write what each charge is for.'
         : utils.length && u && u.bills === null ? 'The utility bills are still loading.'
@@ -863,8 +871,11 @@ export default {
       // 24 Nov 2026 (Khairul): a lease offers its lease months (from the check-in, the same as the invoice and the booking's
       // Payments tab: a Monthly Lease in whole months), saved as the month each starts in; a short stay its calendar months
       const lease = b.longTerm ? leaseMonths(b, Number(b.monthlyRent) || 0) : [];
-      f.bookingMonths = lease.length ? lease.map(x => x.m) : monthsBetween(b.arrival, b.departure); f.monthNotes = {};
-      f.monthLabels = Object.fromEntries(lease.map(x => [x.m, `${x.label} · ${leaseSpan(x)}`]));
+      // 1 Dec 2026: two lease months can start in one calendar month (1 Dec - 31 Dec, then 31 Dec - 30 Jan). Each now has its
+      // own key (leaseKey: 'YYYY-MM' for the first, its start date 'YYYY-MM-DD' for a later one), so both show and can be picked.
+      const keys = lease.map((_, i) => leaseKey(lease, i));
+      f.bookingMonths = lease.length ? keys : monthsBetween(b.arrival, b.departure); f.monthNotes = {};
+      f.monthLabels = Object.fromEntries(lease.map((x, i) => [keys[i], `${x.label} · ${leaseSpan(x)}`]));
       f.lines.forEach(x => { if (x.forMonth && !f.bookingMonths.includes(x.forMonth)) x.forMonth = ''; });
       f.u = this.keepUtil(f.u); this.loadBookingBills(b, f.u, billId);
       this.dropPaidMonths(b);
@@ -1042,7 +1053,7 @@ export default {
       // 24 Nov 2026: a lease's payments count in the lease month their For month falls in (leaseSlot)
       const lease = b.longTerm ? leaseMonths(b, Number(b.monthlyRent) || 0) : [];
       // 23 Nov 2026: Rental part only; 24 Nov 2026: each Rental line in its own month (lease month by leaseSlot)
-      const inMonthL = (m2, m) => (lease.length ? lease[leaseSlot(lease, m2)].m === m : m2 === m);
+      const inMonthL = (m2, m) => (lease.length ? leaseSlot(lease, m2) === leaseSlot(lease, m) : m2 === m);   // 1 Dec 2026: by lease month, not calendar month
       const sum = (m, ok) => rows.filter(ok).reduce((a, x) => a + rentalParts(x).filter(p => (b.longTerm ? inMonthL(p.m, m) : m === first)).reduce((s, p) => s + p.amount, 0), 0);
       const notes = {};
       f.bookingMonths = months.filter(m => {
@@ -1057,9 +1068,11 @@ export default {
     },
     monthOptions(list, notes = {}) {
       if (!(list || []).length) return [{ value: '', label: 'Every month is paid' }];
-      const name = m => this.f?.monthLabels?.[m] && list === this.f.bookingMonths ? this.f.monthLabels[m] : monthName(m);   // 24 Nov 2026: lease months
+      const name = m => this.f?.monthLabels?.[m] && list === this.f.bookingMonths ? this.f.monthLabels[m] : this.monthLabel(m);   // 24 Nov 2026: lease months
       return [{ value: '', label: 'Choose month' }, ...list.map(m => ({ value: m, label: notes[m] ? `${name(m)} (${notes[m]})` : name(m) }))];
     },
+    // 1 Dec 2026: 'YYYY-MM' -> 'December 2026'; a later lease month's key 'YYYY-MM-DD' -> 'Lease month from 31 Dec 2026'
+    monthLabel(m) { return String(m || '').length > 7 ? `Lease month from ${+m.slice(8, 10)} ${monthName(m).split(' ')[0].slice(0, 3)} ${m.slice(0, 4)}` : monthName(m); },
     // Edit: 12 months either side of the payment date, plus the saved month
     monthsAround(date, cur) {
       const d = /^\d{4}-\d{2}/.test(date || '') ? date : today(), y = +d.slice(0, 4), m = +d.slice(5, 7);
@@ -1172,7 +1185,8 @@ export default {
       const r = this.view;
       const pp = partsOf(r);
       this.ed = { date: r.date, amount: r.amount, propertyId: r.propertyId || (r.kind === 'personal' && r.propertyName === 'HQ' ? HQ : ''), unitCode: r.unitCode || '', guest: r.guest, purpose: r.purpose, mode: r.mode || '', bankRef: r.bankRef || '', remarks: r.remarks || '', forMonth: r.forMonth || pp.forMonth || '', bookingId: r.bookingId || '', bookingNo: r.bookingNo || '',
-        u: null, lines: [] };
+        u: null, lines: [], leaseKeys: [], leaseLabels: {} };
+      if (r.bookingId) this.loadEditLease(r.bookingId);
       // 24 Nov 2026 (Khairul): a booking's payment is edited as its lines; an older one-amount payment is one Rental line
       if (r.bookingId) this.ed.lines = Array.isArray(r.parts) && r.parts.length ? r.parts.map(x => newPayLine(x.type, x)) : [newPayLine('rental', { amount: r.amount, forMonth: r.forMonth })];
       // 23 Nov 2026: a booking's payment can pay its utility bills too; the bills it pays now start ticked
@@ -1199,6 +1213,17 @@ export default {
       e.bookingId = b.id; e.bookingNo = b.bookingNo || b.id;
       e.lines = [newPayLine('rental', { amount: e.amount, forMonth: e.forMonth })];
       const u = blankUtil({}); u.touched = true; e.u = u; this.loadBookingBills({ id: b.id, propertyId: b.propertyId || e.propertyId }, e.u);
+      this.loadEditLease(b.id);
+    },
+    // 1 Dec 2026: Edit's lease months for its booking (empty for a short stay or a booking that can't be found: calendar months then)
+    async loadEditLease(id) {
+      let b = this.activeBookings.find(x => x.id === id);
+      if (!b) { try { b = (await loadAllBookings()).find(x => x.id === id); } catch { b = null; } }
+      const e = this.ed; if (e.bookingId !== id || !b?.longTerm) return;
+      const lease = leaseMonths(b, Number(b.monthlyRent) || 0); if (!lease.length) return;
+      const keys = lease.map((_, i) => leaseKey(lease, i));
+      e.leaseLabels = Object.fromEntries(lease.map((x, i) => [keys[i], `${x.label} · ${leaseSpan(x)}`]));
+      e.leaseKeys = keys;
     },
     async editProperty() {
       this.ed.unitCode = ''; this.units = [];

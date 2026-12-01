@@ -14,7 +14,6 @@
 
     <div v-show="tab === 'claims'">
     <div class="notice error" v-show="loadErr">{{ loadErr }}</div>
-    <div class="notice ok" v-show="okMsg">{{ okMsg }}</div>
     <div class="loading-bar" v-show="loading"></div>
 
     <section class="card">
@@ -76,7 +75,7 @@
         <div class="kv" v-if="sel.payDate"><span>Paid</span><span>{{ dmy(sel.payDate) + ' · ' + (PAY_METHODS[sel.payMethod] || '') + (sel.payRef ? ' · ' + sel.payRef : '') }}</span></div>
         <div class="field" style="margin-top:12px"><label>Description</label><div class="detail">{{ sel.description }}</div></div>
         <div class="field" v-if="sel.rejectReason"><label>Reason it was not approved</label><div class="detail">{{ sel.rejectReason }}</div></div>
-        <div class="field"><label>Receipt(s)</label><DriveFiles kind="claims" :record-id="sel.id" :label="TYPES[sel.type]" readonly :key="'r' + sel.id" /></div>
+        <div class="field"><label>Receipt(s)</label><DriveFiles kind="claims" :record-id="sel.id" :label="sel.ref" readonly :key="'r' + sel.id" /></div>
         <div class="field" v-if="sel.status === 'paid'"><label>Proof of payment</label><DriveFiles kind="claim-slips" :record-id="sel.id" :label="sel.ref" readonly :key="'p' + sel.id" /></div>
         <div class="field"><label>History</label>
           <ol class="hist"><li v-for="(h, i) in sel.history || []" :key="i"><b>{{ STEP[h.action] || h.action }}</b> · {{ h.byName }} · {{ when(h.at) }}</li></ol></div>
@@ -94,6 +93,7 @@
 // Data shape and flow: lib/claims.js.
 import { createClaim, newClaimId, watchMyClaims, withdrawClaim, TYPES, STATUS, STEP, PAY_METHODS, todayIso } from '@/lib/claims.js';
 import DriveFiles from '@/components/DriveFiles.vue';
+import { listFiles } from '@/lib/drive.js';
 import SalaryAdvance from '@/pages/HR/SalaryAdvance.vue';
 import { friendlyError } from '@/lib/finance-data.js';
 import { rm, dmy } from '@/lib/format.js';
@@ -127,6 +127,8 @@ export default {
       this.err = ''; this.busy = true;
       try {
         const no = await createClaim(me, this.newId, this.f);
+        // 1 Dec 2026: rename the claim's Drive folder from the claim type to its ref (Claims / CL-0003 (xxxxx)). Best effort: it is also renamed whenever the claim is opened.
+        listFiles('claims', this.newId, no).catch(e => console.warn('Claim folder not renamed:', e));
         this.okMsg = `Sent as ${no}. You get a notification at each step.`;
         this.newOpen = false;
       } catch (e) { this.err = e.code ? friendlyError(e, 'send the claim') : e.message; }

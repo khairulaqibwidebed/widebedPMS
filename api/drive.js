@@ -24,7 +24,7 @@ const KINDS = { 'offline-payments': 'Offline Payments', 'utility-bills': 'Utilit
   expenses: 'Expenses', issues: 'Issues', listings: 'New Owner Listings', sops: 'HR SOPs', 'owner-payments': 'Owner Payments',
   announcements: 'HR Announcements', complaints: 'Staff Complaints', dcomplaints: 'Director Complaints',
   agents: 'Agent Business Cards', terminations: 'Tenancy Notices', 'agent-commissions': 'Agent Commission Payments',
-  claims: 'Claims', 'claim-slips': 'Claim Payment Slips' };   // 30 Nov 2026: staff claim receipts, and Finance's proof of payment slips   // agent-commissions: 24 Nov 2026 (pay slips of agent commissions)   // agents: 20 Nov 2026 (Marketing > Agent Database); terminations: 20 Nov 2026 (the tenant's notice on an early termination)
+  claims: 'Claims', 'claim-slips': 'Claims' };   // 30 Nov 2026: staff claim receipts, and Finance's proof of payment slips   // agent-commissions: 24 Nov 2026 (pay slips of agent commissions)   // agents: 20 Nov 2026 (Marketing > Agent Database); terminations: 20 Nov 2026 (the tenant's notice on an early termination)
 // Which Google account an area uses: 'hr' = HR's own Drive (DRIVE_HR_SCRIPT_*), everything else the company Drive.
 const ACCOUNT = { complaints: 'hr', dcomplaints: 'hr' };
 // 11 Nov 2026: which complaint kind each area holds, and its ref format
@@ -32,6 +32,9 @@ const COMPLAINT = { complaints: { kind: 'staff', ref: /^SC-\d{1,6}$/ }, dcomplai
 const acctOf = kind => ACCOUNT[kind] || 'main';
 // Areas where only some roles may upload or remove (5 Nov 2026). Everyone signed in may still view and download.
 const WRITERS = { announcements: ['hr', 'director'], 'claim-slips': ['finance', 'director', 'branchDirector'] };   // claim-slips: 30 Nov 2026 (only Finance and Directors attach payment slips)
+// 1 Dec 2026: areas that share one folder per record, with a subfolder per kind and no month folder:
+// Claims / CL-0002 (<last 5 of id>) / Receipt | Payslip. The record folder takes the claim ref once it is known.
+const SUB = { claims: 'Receipt', 'claim-slips': 'Payslip' };
 const SAFE = /^[A-Za-z0-9_-]{1,64}$/;
 const API = 'https://www.googleapis.com/drive/v3', UPLOAD = 'https://www.googleapis.com/upload/drive/v3';
 
@@ -137,6 +140,7 @@ async function recordFolder(tok, kind, recordId, label = '') {
   if (!KINDS[kind]) throw new HttpError(400, 'Unknown folder type.');
   if (recordId && !SAFE.test(recordId)) throw new HttpError(400, 'Bad record id.');
   const kindId = await folder(tok, root, KINDS[kind]);
+  if (SUB[kind]) return subFolder(tok, kind, kindId, recordId, label);
   const monthId = await folder(tok, kindId, monthName());
   if (!recordId) return monthId;
   // Named "<label> (<last 5 of id>)"; found again by the id part so a changed label never makes a second folder
@@ -145,6 +149,27 @@ async function recordFolder(tok, kind, recordId, label = '') {
   const found = (await (await g(url, tok)).json()).files?.[0];
   if (found) return found.id;
   return folder(tok, monthId, `${clean || kind} (${tag})`);
+}
+
+// <kind folder> / "<label> (<last 5 of id>)" / SUB[kind]. A claim's receipts are uploaded before it has a ref, so the record
+// folder is first named after the claim type; it is renamed to the ref (e.g. "CL-0002 (ab3f9)") the next time a ref is passed.
+async function subFolder(tok, kind, kindId, recordId, label) {
+  if (!recordId) throw new HttpError(400, 'Bad record id.');
+  const tag = recordId.slice(-5), clean = String(label || '').replace(/[\\/'"]/g, ' ').replace(/\s+/g, ' ').trim().slice(0, 80);
+  const url = `${API}/files?q=${encodeURIComponent(`'${kindId}' in parents and name contains '(${tag})' and mimeType='application/vnd.google-apps.folder' and trashed=false`)}&fields=files(id,name)&supportsAllDrives=true&includeItemsFromAllDrives=true`;
+  const found = (await (await g(url, tok)).json()).files?.[0];
+  let recId = found?.id;
+  if (!recId) recId = await folder(tok, kindId, `${clean || 'Claim'} (${tag})`);
+  else if (/^CL-\d+$/.test(clean) && !String(found.name || '').startsWith(clean + ' ')) {
+    await g(`${API}/files/${recId}?supportsAllDrives=true`, tok, { method: 'PATCH', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ name: `${clean} (${tag})` }) });
+  }
+  return folder(tok, recId, SUB[kind]);
+}
+// Areas with a subfolder per kind share a top folder, so a file must also sit in its own kind's subfolder
+async function inSub(tok, kind, parents) {
+  if (!SUB[kind]) return true;
+  const p = parents?.[0] && await (await g(`${API}/files/${parents[0]}?fields=name&supportsAllDrives=true`, tok)).json();
+  return !!p && p.name === SUB[kind];
 }
 
 // ---------- Owner Files (17 Nov 2026) ----------
@@ -521,7 +546,7 @@ export default async function handler(req, res) {
       const root = rootId(acct);
       const kindId = await folder(tok, root, KINDS[b.kind]);
       const meta = await (await g(`${API}/files/${b.fileId}?fields=parents,appProperties&supportsAllDrives=true`, tok)).json();
-      const ok = meta.appProperties?.pms === b.kind || await insideKind(tok, meta.parents, kindId);
+      const ok = meta.appProperties?.pms === b.kind || (await insideKind(tok, meta.parents, kindId) && await inSub(tok, b.kind, meta.parents));
       if (!ok) throw new HttpError(403, 'That file is not in this area.');
       await g(`${API}/files/${b.fileId}?supportsAllDrives=true`, tok, { method: 'PATCH', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ trashed: true }) });
       return res.status(200).json({ ok: true });
@@ -538,7 +563,7 @@ export default async function handler(req, res) {
         if (!p || !String(p.name || '').endsWith(`(${b.recordId.slice(-5)})`)) throw new HttpError(403, 'That file is not on this complaint.');
       }
       // A file the PMS uploaded to this area (tagged, e.g. issue photos in Owner Files), or one inside <root>/<kind>/
-      const ok = (acct !== 'hr' && meta.appProperties?.pms === b.kind) || await insideKind(tok, meta.parents, kindId);
+      const ok = (acct !== 'hr' && meta.appProperties?.pms === b.kind) || (await insideKind(tok, meta.parents, kindId) && await inSub(tok, b.kind, meta.parents));
       if (!ok) throw new HttpError(403, 'That file is not in this area.');
       if (+meta.size > 4 * 1024 * 1024) throw new HttpError(413, 'Too large to preview here. Open it in Drive.');
       const data = Buffer.from(await (await g(`${API}/files/${b.fileId}?alt=media&supportsAllDrives=true`, tok)).arrayBuffer());
@@ -547,7 +572,7 @@ export default async function handler(req, res) {
     }
     if (b.action === 'setup') { // makes every page folder and this month's folder inside it
       const root = rootId(acct);
-      for (const [k, name] of Object.entries(KINDS)) if (acctOf(k) === 'main') await folder(tok, await folder(tok, root, name), monthName());
+      for (const [k, name] of Object.entries(KINDS)) if (acctOf(k) === 'main') { const id = await folder(tok, root, name); if (!SUB[k]) await folder(tok, id, monthName()); }
       return res.status(200).json({ ok: true });
     }
     // Issue uploads on a customer ticket: the unit's Maintenance folder in Owner Files when it can be reached (17 Nov 2026)
