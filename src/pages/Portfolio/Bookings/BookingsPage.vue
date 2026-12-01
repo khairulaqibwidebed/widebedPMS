@@ -389,7 +389,7 @@ export default {
       if (due > 0) return paid >= due - 0.005 ? 'paid' : paid > 0 ? 'part' : 'unpaid';
       return paid > 0 ? 'paid' : 'unpaid';
     },
-    paidIn(b, m) { const list = this.pays?.[b.id] || []; return (b.longTerm ? list.filter(x => x.month === m) : list).reduce((s, x) => s + x.amount, 0); },   // Checked only, by For month
+    paidIn(b, m) { const list = this.pays?.[b.id] || []; return (b.longTerm ? list.filter(x => String(x.month || '').slice(0, 7) === m) : list).reduce((s, x) => s + x.amount, 0); },   // Checked only, by For month
     // What is due in a month; the last part month of an early termination with notice is by days (20 Nov 2026)
     // 23 Nov 2026: plus that month's charges (deposit, fees), the same as the booking's Payments tab
     dueIn(b, m) {

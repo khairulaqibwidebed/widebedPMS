@@ -13,14 +13,20 @@
 
     <div class="notice error" v-show="error">{{ error }}</div>
 
+    <!-- 1 Dec 2026: the tabs and the open tab's own buttons (#hk-tab-tools) share one line. The buttons sit outside .tabs
+         so the tab styles (underline, padding, colour) don't reach them. -->
+    <div class="hk-tabrow">
     <div class="tabs" role="tablist" :aria-label="view.title">
       <button v-for="t in view.tabs" :key="t.key" type="button" role="tab" :class="{ on: tab === t.key }" :aria-selected="String(tab === t.key)" @click="go(t.key)">
         {{ t.label }}<span class="pill amber hk-count" v-if="t.key === 'requests' && pendingCount">{{ pendingCount }}</span>
       </button>
     </div>
+    <!-- The open tab can put its own buttons here (HkRoster: Week/Month and + Add duty) -->
+    <div id="hk-tab-tools" class="hk-tab-tools"></div>
+    </div>
 
     <template v-if="ready">
-      <HkRoster v-if="tab === 'roster'" :cfg="cfg" :properties="props" :housekeepers="housekeepers" :requests="requests" />
+      <HkRoster v-if="tab === 'today' || tab === 'plan'" :mode="tab" :cfg="cfg" :properties="props" :units="units" :housekeepers="housekeepers" :requests="requests" />
       <HkRequests v-else-if="tab === 'requests'" :cfg="cfg" :properties="props" :units="units" :housekeepers="housekeepers" :requests="requests" />
       <HkLinks v-else-if="tab === 'links'" :properties="props" :units="units" :links="links" :requests="requests" />
       <HkPoints v-else-if="tab === 'points'" :requests="requests" :housekeepers="housekeepers" />
@@ -51,7 +57,7 @@ import HkSettings from './housekeeping/HkSettings.vue';
 const me = useSession();
 const VIEWS = {
   hk: { base: HK_PATH, title: 'Housekeeping', sub: 'Who is on duty where, housekeeping points and settings.',
-    tabs: [{ key: 'roster', label: 'Duty calendar' }, { key: 'points', label: 'Points' }, { key: 'settings', label: 'Settings' }] },
+    tabs: [{ key: 'today', label: 'Today' }, { key: 'plan', label: 'Plan' }, { key: 'points', label: 'Points' }, { key: 'settings', label: 'Settings' }] },
   cr: { base: CR_PATH, title: 'Cleaning Requests', sub: 'Tenant cleaning requests to review and assign, and the links tenants use to ask.',
     tabs: [{ key: 'requests', label: 'Requests' }, { key: 'links', label: 'Tenant links' }] }
 };
@@ -115,4 +121,9 @@ export default {
 
 <style scoped>
 .hk-count { margin-left: 6px; }
+/* One line: tabs on the left (they keep their sideways scroll), the tab's buttons on the right, one grey line under both */
+.hk-tabrow { display: flex; align-items: center; gap: 12px; margin: -0.25rem 0 1.25rem; box-shadow: inset 0 -1px 0 var(--border); }
+.hk-tabrow > .tabs { flex: 1; min-width: 0; margin: 0; }
+.hk-tab-tools { flex: none; display: flex; align-items: center; gap: 8px; }
+.hk-tab-tools:empty { display: none; }
 </style>

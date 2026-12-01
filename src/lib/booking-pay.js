@@ -1,7 +1,10 @@
 // What counts as paid on a booking (19 Nov 2026, Khairul): only offline payments Finance has Checked.
 // Long-term months take the payment's "For month" (forMonth, YYYY-MM); older payments without one count in their Payment Date's month.
 export const payCounts = p => p?.status === 'Checked';
-export const payMonth = p => (/^\d{4}-\d{2}$/.test(p?.forMonth || '') ? p.forMonth : String(p?.date || '').slice(0, 7));
+// 1 Dec 2026: For month may also be a lease month's start date 'YYYY-MM-DD' (lib/booking-invoice.js leaseKey), for the second
+// lease month starting in one calendar month; leaseSlot places it, a calendar-month check uses its first 7 characters.
+const MONTH_KEY = /^\d{4}-\d{2}(-\d{2})?$/;
+export const payMonth = p => (MONTH_KEY.test(p?.forMonth || '') ? p.forMonth : String(p?.date || '').slice(0, 7));
 
 // Carry forward (23 Nov 2026, Khairul): a lease's months in order; once a month's total is reached, what is paid over it goes to
 // the next month (and on). Nothing is saved: it is worked out from the Checked payments each time.
@@ -24,7 +27,7 @@ export function withCarry(months) {
 // The Rental part(s) as [{ m, amount }]; a Rental line with no month, or a payment with no parts, counts in payMonth.
 export function rentalParts(p) {
   if (!Array.isArray(p?.parts) || !p.parts.length) return [{ m: payMonth(p), amount: Number(p?.amount) || 0 }];
-  return p.parts.filter(x => x.type === 'rental').map(x => ({ m: /^\d{4}-\d{2}$/.test(x.forMonth || '') ? x.forMonth : payMonth(p), amount: Number(x.amount) || 0 }));
+  return p.parts.filter(x => x.type === 'rental').map(x => ({ m: MONTH_KEY.test(x.forMonth || '') ? x.forMonth : payMonth(p), amount: Number(x.amount) || 0 }));
 }
 export const rentalOf = p => (Array.isArray(p?.parts) && p.parts.length
   ? Math.round(p.parts.filter(x => x.type === 'rental').reduce((a, x) => a + (Number(x.amount) || 0), 0) * 1000) / 1000

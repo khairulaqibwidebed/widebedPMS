@@ -7,7 +7,8 @@
 // Data (rules Draft 1.25, KEEP IN STEP WITH firebase/firestore.rules "Housekeeping"):
 //   config/housekeeping       { slots [{ id, label, time }], days [ISO weekday 1..7], noticeDays, aheadDays,
 //                               types [{ id, label, points }], placeMap { attendancePlaceName: propertyId }, note, updatedBy, updatedByName, updatedAt }
-//   housekeepingRoster/{YYYY-MM-DD}  { date, entries [{ uid, name, propertyId, propertyName, shift }], updatedBy, updatedByName, updatedAt }
+//   housekeepingRoster/{YYYY-MM-DD}  { date, entries [{ uid, name, propertyId, propertyName, shift, units }], updatedBy, updatedByName, updatedAt }
+//     units (1 Dec 2026): unit ids of that property the person is assigned to; empty = the whole property
 //                               shift = 'full' or a slot id. Who is planned where; the clock-in (attendance) shows where they really were.
 //   cleaningLinks/{token}     { propertyId, propertyName, unitId, unitCode, tenantName, phone, bookingRef, validFrom, validUntil, active,
 //                               lastRequestId (set by the server only), createdBy, createdByName, createdAt, updatedBy, updatedByName, updatedAt }
@@ -135,6 +136,14 @@ export async function loadHousekeepers() {
     .map(u => ({ uid: u.uid, name: u.displayName || u.name || u.email || 'Housekeeper', role: 'housekeeping', properties: u.properties || [] }))
     .sort((a, b) => a.name.localeCompare(b.name));
 }
+// 1 Dec 2026: active staff of any role (used for Maintenance on the duty calendar). [{ uid, name, role }]
+export async function loadRoleStaff(roleId, fallback = 'Staff') {
+  if (!roleId) return [];
+  const snap = await getDocs(query(collection(db, 'users'), where('role', '==', roleId)));
+  return snap.docs.map(d => ({ uid: d.id, ...d.data() })).filter(u => u.active !== false)
+    .map(u => ({ uid: u.uid, name: u.displayName || u.name || u.email || fallback, role: roleId }))
+    .sort((a, b) => a.name.localeCompare(b.name));
+}
 
 // ---------- Roster ----------
 const chunks = (list, n) => { const out = []; for (let i = 0; i < list.length; i += n) out.push(list.slice(i, i + n)); return out; };
@@ -147,7 +156,8 @@ export async function loadRoster(days) {
   }
   return out;
 }
-const cleanEntry = e => ({ uid: String(e.uid), name: String(e.name || '').slice(0, 120), propertyId: String(e.propertyId), propertyName: String(e.propertyName || '').slice(0, 120), shift: String(e.shift || 'full').slice(0, 20) });
+const cleanEntry = e => ({ uid: String(e.uid), name: String(e.name || '').slice(0, 120), propertyId: String(e.propertyId), propertyName: String(e.propertyName || '').slice(0, 120), shift: String(e.shift || 'full').slice(0, 20),
+  units: Array.isArray(e.units) ? [...new Set(e.units.map(String))].slice(0, 100) : [] });
 // Replace one day's list
 export async function saveRosterDay(date, entries, me) {
   const list = entries.filter(e => e.uid && e.propertyId).map(cleanEntry);

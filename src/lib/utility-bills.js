@@ -135,7 +135,7 @@ export function purposeText({ rental, forMonth, bills, utilities, rentals, charg
   const out = [], rs = (rentals || [{ amount: rental, forMonth }]).filter(x => r2(x.amount) > 0), cs = (charges || []).filter(x => r2(x.amount) > 0);
   const mon = m => { const [y, n] = m.split('-'); return `${['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'][+n - 1] || ''} ${y}`; };
   const dmy = d => (d ? `${d.slice(8, 10)}/${d.slice(5, 7)}/${d.slice(0, 4)}` : '?');
-  rs.forEach(x => out.push(`Rental${/^\d{4}-\d{2}$/.test(x.forMonth || '') ? ' ' + mon(x.forMonth) : ''} · ${money(x.amount)}`));
+  rs.forEach(x => out.push(`Rental${/^\d{4}-\d{2}(-\d{2})?$/.test(x.forMonth || '') ? ' ' + mon(x.forMonth) + (x.forMonth.length > 7 ? ` (from ${+x.forMonth.slice(8, 10)})` : '') : ''} · ${money(x.amount)}`));   // 1 Dec 2026: a later lease month's key is its start date
   if (r2(utilities) > 0) {
     out.push(`Utilities ${money(utilities)}:`);
     const lines = (bills || []).flatMap(b => (b.lines || []).filter(l => r2(l.amount) > 0));

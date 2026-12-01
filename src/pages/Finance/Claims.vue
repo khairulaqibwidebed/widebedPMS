@@ -5,24 +5,24 @@
     </div>
 
     <div class="notice error" v-show="loadErr">{{ loadErr }}</div>
-    <div class="notice ok" v-show="okMsg">{{ okMsg }}</div>
     <div class="loading-bar" v-show="loading"></div>
 
-    <div class="tabs">
-      <button type="button" :class="{ on: tab === 'director' }" @click="tab = 'director'">Waiting for Director ({{ count('submitted') }})</button>
-      <button type="button" :class="{ on: tab === 'pay' }" @click="tab = 'pay'">To check and pay ({{ count('checking') }})</button>
-      <button type="button" :class="{ on: tab === 'paid' }" @click="tab = 'paid'">Paid</button>
-      <button type="button" :class="{ on: tab === 'all' }" @click="tab = 'all'">All</button>
+    <div class="toolbar">
+      <input class="input" type="search" placeholder="Search ref, staff or description" v-model="search" aria-label="Search claims">
+      <OptionPicker v-model="fStatus" :options="statusOpts" label="Status" />
+      <OptionPicker v-model="fType" :options="typeOpts" label="Claim type" />
+      <OptionPicker v-model="fMonth" :options="monthOpts" label="Month spent" />
+      <button class="btn" type="button" v-show="filtered" @click="clearFilters()">Clear</button>
+      <!-- 1 Dec 2026: the Director's approval setting, as a switch at the right end of the search bar -->
+      <div class="appr" v-if="isTop">
+        <button type="button" class="toggle" :class="{ on: needDirector }" role="switch" :aria-checked="String(needDirector)" aria-labelledby="apprLbl" :disabled="busy" @click="setNeed(!needDirector)"></button>
+        <div><b id="apprLbl">Director approval</b><span class="muted st"><span :class="{ off: !needDirector }">New claims wait for the Director</span><span :class="{ off: needDirector }">New claims go straight to Finance</span></span></div>
+      </div>
     </div>
 
-    <section class="card" v-if="isTop">
-      <label class="check"><input type="checkbox" :checked="needDirector" :disabled="busy" @change="setNeed($event.target.checked)">
-        <span>Claims need the Director's approval before Finance checks them. Untick to send new claims straight to Finance.</span></label>
-    </section>
-
     <section class="card">
-      <div class="card-head"><h2>{{ { director: 'Waiting for Director', pay: 'To check and pay', paid: 'Paid', all: 'All claims' }[tab] }}</h2>
-        <span class="help">{{ shown.length ? `${shown.length} claim${shown.length === 1 ? '' : 's'}` : '' }}</span></div>
+      <div class="card-head"><h2>All claims</h2>
+        <span class="help">{{ `Waiting for Director: ${count('submitted')} · To check and pay: ${count('checking')} · Paid: ${count('paid')}` }}</span></div>
       <Paged :items="shown" v-slot="{ pageRows }">
         <div class="table-wrap">
           <table class="table">
@@ -35,7 +35,7 @@
                 <td class="num"><button class="editlink" @click.stop="open(c)">Open</button></td>
               </tr>
               <SkeletonRows v-if="loading && !list.length" table :cols="7" />
-              <tr v-show="!loading && !shown.length"><td colspan="7" class="muted">Nothing here.</td></tr>
+              <tr v-show="!loading && !shown.length"><td colspan="7" class="muted">{{ filtered ? 'No claims match the search or filters.' : 'Nothing here.' }}</td></tr>
             </tbody>
           </table>
         </div>
@@ -43,46 +43,64 @@
     </section>
 
     <div class="modal-back" v-if="sel" @click.self="sel = null" v-esc="() => { sel = null }">
-      <div class="modal" role="dialog" aria-label="Claim" style="max-width:640px;width:calc(100% - 32px)">
+      <div class="modal" role="dialog" aria-label="Claim" style="max-width:1040px;width:calc(100% - 32px)">
         <h2>{{ `${sel.ref} · ${rm(sel.amount)}` }}</h2>
-        <div class="notice error" v-show="actErr">{{ actErr }}</div>
+        <div class="notice warn" v-if="canAct && own">This is your own claim. You can still act on it, but it will be on record that you approved or paid it yourself.</div>
+        <div class="cols">
+        <div class="col">
         <div class="kv"><span>Status</span><span><span class="pill" :class="st(sel)[2]">{{ st(sel)[0] }}</span></span></div>
+        <div class="kv"><span>Amount</span><span>{{ rm(sel.amount) }}</span></div>
         <div class="kv"><span>Staff</span><span>{{ sel.name }}</span></div>
         <div class="kv"><span>For</span><span>{{ TYPES[sel.type] || sel.type }}</span></div>
         <div class="kv"><span>Date spent</span><span>{{ dmy(sel.date) }}</span></div>
         <div class="kv" v-if="sel.approvedByName"><span>Approved by</span><span>{{ sel.approvedByName }}</span></div>
-        <div class="kv" v-if="sel.payDate"><span>Paid</span><span>{{ dmy(sel.payDate) + ' · ' + (PAY_METHODS[sel.payMethod] || '') + (sel.payRef ? ' · ' + sel.payRef : '') + (sel.paidByName ? ' · by ' + sel.paidByName : '') }}</span></div>
+        <template v-if="sel.payDate">
+          <div class="kv"><span>Paid on</span><span>{{ dmy(sel.payDate) }}</span></div>
+          <div class="kv"><span>Method</span><span>{{ PAY_METHODS[sel.payMethod] || sel.payMethod || '-' }}</span></div>
+          <div class="kv" v-if="sel.payRef"><span>Reference</span><span>{{ sel.payRef }}</span></div>
+          <div class="kv" v-if="sel.paidByName"><span>Paid by</span><span>{{ sel.paidByName }}</span></div>
+        </template>
         <div class="field" style="margin-top:12px"><label>Description</label><div class="detail">{{ sel.description }}</div></div>
         <div class="field" v-if="sel.rejectReason"><label>Reason it was not approved</label><div class="detail">{{ sel.rejectReason }}</div></div>
-        <div class="field"><label>Receipt(s)</label><DriveFiles kind="claims" :record-id="sel.id" :label="TYPES[sel.type]" readonly :key="'r' + sel.id" /></div>
+        <div class="field"><label>History</label>
+          <ol class="hist"><li v-for="(h, i) in sel.history || []" :key="i"><b>{{ STEP[h.action] || h.action }}</b> · {{ h.byName }} · {{ when(h.at) }}{{ h.note ? ' · ' + h.note : '' }}</li></ol></div>
+        </div>
 
-        <!-- Finance: pay, with the proof of payment slip -->
+        <!-- Right column: receipts, then the pay form with its slip (Finance) or the proof of payment (paid) -->
+        <div class="col">
+        <div class="field"><label>Receipts</label><DriveFiles kind="claims" :record-id="sel.id" :label="sel.ref" readonly :key="'r' + sel.id" /></div>
         <div class="box" v-if="canPay && sel.status === 'checking'">
-          <h3>Pay this claim</h3>
+          <h3>{{ `Pay ${rm(sel.amount)} to ${sel.name}` }}</h3>
           <div class="grid2">
             <div class="field"><label for="pDate" class="req">Payment date</label><input class="input" id="pDate" type="date" v-model="pay.payDate"></div>
-            <div class="field"><label for="pMeth" class="req">How</label>
+            <div class="field"><label for="pMeth" class="req">Method</label>
               <select class="input" id="pMeth" v-model="pay.payMethod"><option value="" disabled>Pick one</option><option v-for="(l, k) in PAY_METHODS" :key="k" :value="k">{{ l }}</option></select></div>
           </div>
           <div class="field"><label for="pRef">Reference <span class="muted">(optional)</span></label><input class="input" id="pRef" maxlength="120" v-model="pay.payRef" placeholder="Bank reference or transaction no."></div>
           <div class="field"><label class="req">Proof of payment slip</label>
-            <DriveFiles kind="claim-slips" :record-id="sel.id" :label="sel.ref" :list-on-load="false" :key="'s' + sel.id" @folder="l => pay.paySlipLink = l" /></div>
+            <DriveFiles kind="claim-slips" :record-id="sel.id" :label="sel.ref" :key="'s' + sel.id" @loaded="(n, l) => pay.paySlipLink = n ? l : ''" /></div>
         </div>
         <div class="field" v-if="sel.status === 'paid'"><label>Proof of payment</label><DriveFiles kind="claim-slips" :record-id="sel.id" :label="sel.ref" readonly :key="'p' + sel.id" /></div>
+        </div>
+        </div>
 
         <div class="box" v-if="rejecting">
           <div class="field"><label for="rWhy" class="req">Reason</label><textarea class="input" id="rWhy" rows="3" maxlength="1000" v-model="reason" placeholder="The staff member sees this"></textarea></div>
         </div>
 
-        <div class="field"><label>History</label>
-          <ol class="hist"><li v-for="(h, i) in sel.history || []" :key="i"><b>{{ STEP[h.action] || h.action }}</b> · {{ h.byName }} · {{ when(h.at) }}{{ h.note ? ' · ' + h.note : '' }}</li></ol></div>
-
+        <div class="notice error" v-show="actErr" style="margin:12px 0 0">{{ actErr }}</div>
         <div class="modal-foot">
           <button class="btn" type="button" @click="sel = null">Close</button>
           <template v-if="canAct">
-            <button class="btn" type="button" :disabled="busy" @click="reject()">{{ rejecting ? 'Confirm reject' : 'Reject' }}</button>
-            <button class="btn btn-primary" type="button" v-if="sel.status === 'submitted'" :disabled="busy || rejecting" @click="approve()">Approve</button>
-            <button class="btn btn-primary" type="button" v-if="sel.status === 'checking'" :disabled="busy || rejecting" @click="doPay()">{{ busy ? 'Saving…' : 'Mark as paid' }}</button>
+            <template v-if="rejecting">
+              <button class="btn" type="button" :disabled="busy" @click="rejecting = false; reason = ''; actErr = ''">Cancel</button>
+              <button class="btn btn-danger" type="button" :disabled="busy" @click="reject()">Confirm reject</button>
+            </template>
+            <template v-else>
+              <button class="btn" type="button" :disabled="busy" @click="reject()">Reject</button>
+              <button class="btn btn-primary" type="button" v-if="sel.status === 'submitted'" :disabled="busy" @click="approve()">Approve</button>
+              <button class="btn btn-primary" type="button" v-if="sel.status === 'checking'" :disabled="busy" @click="doPay()">{{ busy ? 'Saving…' : 'Mark as paid' }}</button>
+            </template>
           </template>
         </div>
       </div>
@@ -95,27 +113,50 @@
 // proof of payment slip at "To check and pay". Everyone with the Claims tick can read all claims. Data shape and flow: lib/claims.js.
 import { watchAllClaims, approveClaim, rejectClaim, payClaim, getClaimSettings, saveClaimSettings, TYPES, STATUS, STEP, PAY_METHODS, todayIso } from '@/lib/claims.js';
 import DriveFiles from '@/components/DriveFiles.vue';
+import OptionPicker from '@/components/OptionPicker.vue';
 import { can } from '@/lib/access.js';
 import { friendlyError } from '@/lib/finance-data.js';
 import { rm, dmy } from '@/lib/format.js';
 import { useSession } from '@/stores/session.js';
+import { askConfirm } from '@/lib/confirm.js';
 import { liveMixin } from '@/lib/use-live.js';
 
 const me = useSession();
 const blankPay = () => ({ payDate: todayIso(), payMethod: '', payRef: '', paySlipLink: '' });
 
 export default {
-  components: { DriveFiles },
+  components: { DriveFiles, OptionPicker },
   mixins: [liveMixin],
   data() {
     const isDir = ['director', 'branchDirector'].includes(me.role);
-    return { TYPES, STEP, PAY_METHODS, list: [], loading: true, loadErr: '', okMsg: '', tab: isDir ? 'director' : 'pay', sel: null, actErr: '', busy: false,
-      isDir, isTop: me.role === 'director', canPay: can(me, 'claims.edit'), needDirector: true, pay: blankPay(), rejecting: false, reason: '' };
+    return { TYPES, STEP, PAY_METHODS, list: [], loading: true, loadErr: '', okMsg: '', sel: null, actErr: '', busy: false,
+      isDir, isTop: me.role === 'director', canPay: can(me, 'claims.edit'), needDirector: true, pay: blankPay(), rejecting: false, reason: '',
+      search: '', fStatus: 'all', fType: 'all', fMonth: 'all' };
   },
   computed: {
-    shown() { return this.tab === 'all' ? this.list : this.list.filter(c => c.status === { director: 'submitted', pay: 'checking', paid: 'paid' }[this.tab]); },
+    // One list (1 Dec 2026, was four tabs). Claims that need action come first: Director's, then Finance's, then the rest in their saved order.
+    // 1 Dec 2026: search (ref, staff, description) and filters by status, type and month spent.
+    shown() {
+      const q = this.search.trim().toLowerCase(), rank = s => ({ submitted: 0, checking: 1 }[s] ?? 2);
+      return this.list.filter(c => (this.fStatus === 'all' || c.status === this.fStatus) && (this.fType === 'all' || c.type === this.fType)
+          && (this.fMonth === 'all' || String(c.date || '').slice(0, 7) === this.fMonth)
+          // A number only ("2", "0002") searches the ref; descriptions often hold numbers too and gave false matches
+          && (!q || (/^\d+$/.test(q) ? String(c.ref || '').toLowerCase().includes(q)
+            : [c.ref, c.name, c.description, TYPES[c.type]].some(v => String(v || '').toLowerCase().includes(q)))))
+        .sort((a, b) => rank(a.status) - rank(b.status));
+    },
+    filtered() { return !!this.search.trim() || this.fStatus !== 'all' || this.fType !== 'all' || this.fMonth !== 'all'; },
+    statusOpts() { return [{ value: 'all', label: 'All statuses' }, ...Object.entries(STATUS).map(([k, v]) => ({ value: k, label: v[0] }))]; },
+    typeOpts() { return [{ value: 'all', label: 'All types' }, ...Object.entries(TYPES).map(([k, l]) => ({ value: k, label: l }))]; },
+    // Months that have claims, newest first, e.g. "Dec 2026"
+    monthOpts() {
+      const ms = [...new Set(this.list.map(c => String(c.date || '').slice(0, 7)).filter(m => /^\d{4}-\d{2}$/.test(m)))].sort().reverse();
+      return [{ value: 'all', label: 'All months' }, ...ms.map(m => ({ value: m, label: new Date(m + '-01T00:00:00').toLocaleDateString('en-GB', { month: 'short', year: 'numeric' }) }))];
+    },
     // Directors act at "Waiting for Director"; Finance at "To check and pay". Reject: the Director at the first step, Finance at the second.
-    canAct() { const s = this.sel?.status; return (s === 'submitted' && this.isDir) || (s === 'checking' && this.canPay); }
+    canAct() { const s = this.sel?.status; return (s === 'submitted' && this.isDir) || (s === 'checking' && this.canPay); },
+    // 1 Dec 2026: acting on your own claim is allowed (a sole Director must be able to), but warned and confirmed.
+    own() { return !!this.sel && this.sel.uid === me.user?.uid; }
   },
   mounted() {
     getClaimSettings().then(s => { this.needDirector = s.directorApproval; }).catch(() => {});
@@ -129,6 +170,7 @@ export default {
   methods: {
     rm, dmy,
     count(s) { return this.list.filter(c => c.status === s).length; },
+    clearFilters() { this.search = ''; this.fStatus = 'all'; this.fType = 'all'; this.fMonth = 'all'; },
     st(c) { return STATUS[c.status] || STATUS.submitted; },
     when(t) { return t?.toDate ? t.toDate().toLocaleDateString('en-GB', { day: 'numeric', month: 'short', year: 'numeric' }) : 'Just now'; },
     open(c) { this.sel = c; this.actErr = ''; this.pay = blankPay(); this.rejecting = false; this.reason = ''; },
@@ -138,13 +180,25 @@ export default {
       catch (e) { this.actErr = e.code ? friendlyError(e, 'save it') : e.message; }
       this.busy = false;
     },
-    approve() { const c = this.sel; return this.run(() => approveClaim(me, c), `${c.ref} approved and sent to Finance.`); },
+    async approve() {
+      const c = this.sel;
+      if (this.own && !await askConfirm({ title: 'Approve your own claim?', message: `${c.ref} (${rm(c.amount)}) is your own claim. It will be on record that you approved it yourself.`, confirmText: 'Approve' })) return;
+      return this.run(() => approveClaim(me, c), `${c.ref} approved and sent to Finance.`);
+    },
     async reject() {
       if (!this.rejecting) { this.rejecting = true; return; }
       const c = this.sel;
       await this.run(() => rejectClaim(me, c, this.reason), `${c.ref} rejected.`);
     },
-    doPay() { const c = this.sel; return this.run(() => payClaim(me, c, this.pay), `${c.ref} marked as paid.`); },
+    async doPay() {
+      const c = this.sel, p = this.pay;
+      // Ask only once the form is complete; otherwise payClaim's own message says what is missing.
+      if (p.payDate && p.payMethod && p.paySlipLink) {
+        const msg = `Pay ${rm(c.amount)} to ${c.name} by ${PAY_METHODS[p.payMethod]} on ${dmy(p.payDate)}. This can't be undone.` + (this.own ? ' This is your own claim.' : '');
+        if (!await askConfirm({ title: `Mark ${c.ref} as paid?`, message: msg, confirmText: 'Mark as paid' })) return;
+      }
+      return this.run(() => payClaim(me, c, p), `${c.ref} marked as paid.`);
+    },
     async setNeed(on) {
       this.busy = true;
       try { await saveClaimSettings(me, { directorApproval: on }); this.needDirector = on; this.okMsg = on ? 'New claims now wait for the Director.' : 'New claims now go straight to Finance.'; }
@@ -158,10 +212,21 @@ export default {
 <style scoped>
 .grid2 { display: grid; grid-template-columns: 1fr 1fr; gap: 0 16px; }
 @media (max-width: 640px) { .grid2 { grid-template-columns: 1fr; } }
+.cols { display: grid; grid-template-columns: 1fr 1fr; gap: 0 28px; align-items: start; }
+.col { min-width: 0; }
+.col > .field:first-child { margin-top: 0; }
+@media (max-width: 820px) { .cols { grid-template-columns: 1fr; } }
 .detail { white-space: pre-wrap; font-size: 13px; background: var(--hover); border: 1px solid var(--line); border-radius: 8px; padding: 12px; }
 .hist { margin: 0; padding-left: 18px; font-size: 13px; display: grid; gap: 4px; }
 .box { margin-top: 14px; padding: 14px; border: 1px solid var(--border); border-radius: 10px; background: var(--hover); }
 .box h3 { font-size: 14px; margin: 0 0 8px; }
-.check { display: flex; gap: 10px; align-items: flex-start; font-size: 13px; }
-.check input { width: 16px; height: 16px; accent-color: var(--accent); margin-top: 2px; flex: none; }
+.appr { margin-left: auto; display: flex; align-items: center; gap: 0.75rem; padding: 0.375rem 0.875rem; border: 1px solid var(--line); border-radius: 0.75rem; background: var(--surface); }
+.appr .toggle { border: 0; padding: 0; cursor: pointer; flex: none; }   /* a <button>: drop the browser's own border and padding */
+.appr .toggle:disabled { opacity: .5; cursor: default; }
+.appr div { display: grid; gap: 0; font-size: 0.8125rem; line-height: 1.25; }
+.appr .muted { font-size: 0.75rem; }
+/* Both lines sit in the same cell, so the box keeps the width of the longer one whichever way the switch is */
+.appr .st { display: grid; }
+.appr .st > span { grid-area: 1 / 1; }
+.appr .st > .off { visibility: hidden; }
 </style>
