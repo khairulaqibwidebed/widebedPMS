@@ -295,7 +295,7 @@ const FILTERS = [{ key: 'all', label: 'All' }, { key: 'new', label: 'New' }, { k
 const ASSIGNERS = ['director', 'branchDirector'];
 const LOGGERS = ['director', 'branchDirector'];
 const SEE_ALL = ['director', 'branchDirector', 'finance', 'it'];   // Branch Directors: then only their branches' leads (loadList)
-const SOURCES = ['Walk-in', 'Phone call', 'WhatsApp', 'Referral', 'Agent', 'Other'];
+const SOURCES = ['Walk-in', 'Phone call', 'WhatsApp', 'Referral', 'Agent', 'Website chat', 'Other'];   // Website chat: Shortzy (1 Dec 2026)
 const LIST_LIMIT = 500;
 const emailOk = e => !e || /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(e);
 const stop = msg => Object.assign(new Error(msg), { plain: true });

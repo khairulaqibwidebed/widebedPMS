@@ -103,9 +103,13 @@ export function webLeadRemarks(w) {
 // A website lead as the Owner Leads list and the Start listing popup use it (state as one of STATES, or '')
 export const webLeadOf = row => ({ ...row, web: true, state: normState(row.state), stateTyped: row.state || '', unitType: typeOf(row.unitType) || row.unitType || '' });
 export async function loadWebLeadContact(id) {
-  const p = await getDoc(doc(db, WEB_LEADS, id, 'private', 'main')).catch(() => null);
-  const c = p?.exists() ? p.data() : {};
-  return { ownerPhone: String(c.phone || ''), ownerEmail: String(c.email || '') };
+  // 1 Dec 2026: the chat also saves ownerPhone / ownerEmail on the lead itself; used when private/main is missing or not readable.
+  const [p, m] = await Promise.all([
+    getDoc(doc(db, WEB_LEADS, id, 'private', 'main')).catch(() => null),
+    getDoc(doc(db, WEB_LEADS, id)).catch(() => null),
+  ]);
+  const c = p?.exists() ? p.data() : {}, w = m?.exists() ? m.data() : {};
+  return { ownerPhone: String(c.phone || w.ownerPhone || ''), ownerEmail: String(c.email || w.ownerEmail || '') };
 }
 
 export const STAGES = {
