@@ -91,8 +91,28 @@ export function formData({ row, questions, date, venue, edits = {} }) {
     joinDate: longDate(row.joinDate), position: typed(edits.position, row.position), ic: typed(edits.ic, row.ic || ''),
     leaveYear: /^\d{4}/.test(date || '') ? String(date).slice(0, 4) : '', leaveUntil: longDate(date), leave: leaveSummary(edits.leave),
     notes: cleanNotes(edits.notes, typed(edits.staffName, row.name)),
-    questions: coh.lines.map(l => ({ title: l.title, mark: l.average == null ? '' : l.average.toFixed(1) })), average: coh.average == null ? '' : coh.average.toFixed(2),
+    // 2 Dec 2026: in the order picked with Sort on the page (notes.cohSort, saved with the form), so the PDF table matches it
+    questions: sortQuestions(coh.lines.map(l => ({ title: l.title, mark: l.average == null ? '' : l.average.toFixed(1) })), edits.notes?.cohSort), average: coh.average == null ? '' : coh.average.toFixed(2),
     raters: coh.raters, expected: row.expected };
+}
+
+// ---------- Code of Honor order (2 Dec 2026) ----------
+// 'form' (the questions' own order), 'high' (high to low) or 'low' (low to high). Saved in notes.cohSort with the form.
+export const COH_SORTS = [{ key: 'form', label: 'Form order' }, { key: 'high', label: 'High to low' }, { key: 'low', label: 'Low to high' }];
+const sortKey = v => (COH_SORTS.some(o => o.key === v) ? v : 'form');
+// Questions with no mark yet always go last; equal marks keep the form order.
+export function sortQuestions(list, sort) {
+  const s = sortKey(sort);
+  const qs = (list || []).map((q, i) => ({ q, i }));
+  if (s !== 'form') {
+    const dir = s === 'high' ? -1 : 1;
+    qs.sort((a, b) => {
+      const am = a.q.mark === '' ? null : Number(a.q.mark), bm = b.q.mark === '' ? null : Number(b.q.mark);
+      if (am === null || bm === null) return (am === null) - (bm === null) || a.i - b.i;
+      return (am - bm) * dir || a.i - b.i;
+    });
+  }
+  return qs.map(x => x.q);
 }
 
 // ---------- The write-in boxes (25 Nov 2026) ----------
@@ -107,7 +127,8 @@ export const emptyNotes = (staffName = '') => ({
   selfRating: '', superiorRating: '', workingInd: '', notWorkingInd: '', workingCo: '', notWorkingCo: '',
   behaviour: Object.fromEntries(BEHAVIOURS.map(b => [b.key, { self: '', superior: '', remark: '' }])),
   actions: Object.fromEntries(ACTIONS.map(a => [a.key, false])), otherAction: '',
-  recommendation: 'N/A', ifYes: '', quarterlyReview: '', attendedBy: ATTENDED_BY, acknowledgedBy: staffName
+  recommendation: 'N/A', ifYes: '', quarterlyReview: '', attendedBy: ATTENDED_BY, acknowledgedBy: staffName,
+  cohSort: 'form'   // 2 Dec 2026: the Code of Honor order on the page and the PDF
 });
 const str = (v, max) => String(v ?? '').replace(/\r\n?/g, '\n').slice(0, max);
 // Tidied to the shape above (unknown keys dropped, text cut to its length). `staffName` fills Attended by when it was never set.
@@ -119,6 +140,7 @@ export function cleanNotes(n = {}, staffName = '') {
     out.behaviour[b.key] = { self: str(v.self ?? '', 2), superior: str(v.superior ?? '', 2), remark: str(v.remark ?? '', 200) };
   }
   for (const a of ACTIONS) out.actions[a.key] = n?.actions?.[a.key] === true;
+  out.cohSort = sortKey(n?.cohSort);
   return out;
 }
 // How many of the write-in boxes have something in them (shown next to "Write-in boxes" while it is closed).

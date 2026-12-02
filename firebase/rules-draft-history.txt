@@ -1,524 +1,1326 @@
-<<<<<<< HEAD
-// Draft notes moved out of firestore.rules on 1 Dec 2026 (Draft 1.28):
-// Draft 1.27, 30 Nov 2026 (Khairul): Tenant leads: Directors and Branch Directors delete a lead (offlineInquiries/{id}) that has no
-//   booking (bookingId empty) and is not Booked. Its private/main goes in the same batch (the private catch-all, finOrDir). Nothing else changed.
-// Draft 1.26, 30 Nov 2026 (Khairul): Neo's newer Inventory rules (his firestoer2, same Draft 1.20 header) merged in; only the "Procurement: Inventory" section changed. Housekeeping 1.25, Claims 1.22, Aircon 1.19 to 1.21 kept.
-// Draft 1.25, 30 Nov 2026 (Khairul): Housekeeping (Operations > Housekeeping, My Cleaning Tasks, tenant link /clean/<token>).
-//   Who: hkAdmin() = Directors, Branch Directors and Operations (a fixed list like Aircon, not a tick); isHK() = role 'housekeeping'.
-//   KEEP IN STEP WITH lib/cleaning-access.js and lib/cleaning.js. New:
-//   - config/housekeeping { slots, types, days, noticeDays, aheadDays, placeMap, note, updatedBy, updatedByName, updatedAt }:
-//     hkAdmin and housekeepers read, hkAdmin writes.
-//   - housekeepingRoster/{YYYY-MM-DD} { date, entries [{ uid, name, propertyId, propertyName, shift }] (200 at most), updatedBy, ... }:
-//     hkAdmin and housekeepers read, hkAdmin writes.
-//   - cleaningLinks/{token} (24 letters and digits): hkAdmin of the link's property reads, adds, edits the tenant's name, phone,
-//     booking no., stay dates and on / off. lastRequestId is written only by the server (api/cleaning.js, Admin key). Directors delete.
-//   - cleaningRequests/{id}: the tenant's requests are made only by the server (api/cleaning.js). hkAdmin of the property reads, adds one
-//     by hand (source 'staff', status pending), and moves an open one (pending / assigned) to assigned, done, rejected or cancelled;
-//     where it is and who asked never change. The housekeeper it is assigned to reads it and changes only assigned -> done. Nobody deletes.
-//   - attendance: Directors and Operations also read records whose role is 'housekeeping' (the duty calendar shows where they clocked in).
-//     The query must filter role == 'housekeeping'.
-// Draft 1.24, 30 Nov 2026 (Khairul): utilityBills linesOk allows up to 4 lines (Internet added as a utility kind). Nothing else changed.
-// Draft 1.23, 30 Nov 2026 (Khairul): MERGE of Neo's Inventory rules (his "Draft 1.20", firebase/firestore2, pushed as 2ce93fb) with
-//   Aircon Service (1.19 to 1.21) and Claims (1.22). Nothing else changed. Neo's own header text, kept here:
-//   Inventory access row ('inventory', Procurement group). Procurement have Base + Full by default (presetFor). KEEP IN STEP WITH
-//   PRESETS in lib/access.js. New collections (Procurement > Inventory, lib/inventory.js): config/inventory (store rooms, categories),
-//   inventoryItems, inventoryRequests, inventoryMovements (add-only log), inventoryPhotos (add-only) and inventoryCounts. Rules are
-//   in the "Procurement: Inventory" section. (Neo's file lacked the Aircon draft; it is in here now.)
-// Draft 1.22, 30 Nov 2026 (Khairul): Staff claims (My Claims, Finance > Claims). claims/{id} { ref, uid, name, type, amount, date,
-//   description, receiptsLink, status, history, + each step's fields }. Flow: submitted (staff) -> checking (Director approves) -> paid
-//   (Finance: payDate, payMethod, payRef, paySlipLink). The Director may switch the approval step off in config/claims
-//   { directorApproval }: new claims then start at checking (create checks the status against it). Staff withdraw at submitted or
-//   checking; the Director rejects at submitted, Finance (claims.edit) at checking, both with a reason. Read: the claim's own staff
-//   member, Directors, and anyone with the Claims tick (claims.view). Nobody deletes. New ticks claims.view / claims.edit (Finance
-//   preset). counters/claims numbers CL-0001. config/claims is readable by every staff member (the form reads it). Salary advances
-//   are not touched. KEEP IN STEP WITH PRESETS.finance in lib/access.js.
+Widebed PMS Firestore rules Draft 1.32: every comment from the full file, under the line of code it sat above (or on).
 
-=======
->>>>>>> c55dd1bd9235035ac3a4638b12f3de49165b549b
-Older "Draft x.xx" header comments from firestore.rules (moved out 30 Nov 2026 to keep the file under the 256 KiB limit).
-Newest first. Put the full text back on top of firestore.rules only if there is room.
+--- service cloud.firestore {
+// Draft 1.32, 2 Dec 2026 (Crane): Working days per department or per person. New attendanceSchedules/{id}
+//   ('default' | 'role_<role>' | 'user_<uid>', versions [{from, days}] oldest first; HR / Directors write, staff read).
+//   Clock-in Off day / Late now use the person's own days and late time for today (person > department > default > config).
+//   Also adds the two photo rules the app already uses but this file was missing: late photo attendance/{id}/files/1
+//   (Draft 1.18) and leave photos attendanceLeave/{id}/files/{1|2|3} (Draft 1.17). And removes two things the rules
+//   console flags: the unused function legacyHas() and hrDetailsEditor()'s unused uid.
+//   Everything else = 1.31.
+// Draft 1.31, 2 Dec 2026 (Khairul): Tenant leads: Operations staff (role 'operations') read and work every lead (status, notes,
+//   contact details, Create booking), not only the ones assigned to them (assignedToMe(), offlineInquiries). Everything else = 1.30.
+// Draft 1.30, 2 Dec 2026 (Khairul): Offline Payments delete is no longer Directors only: staff with the new
+//   "Offline Payments · Delete payments" tick ('offlinePayDelete.view') plus Offline Payments Full may delete. Everything else = 1.29.
+// Draft 1.29, 1 Dec 2026 (Khairul): Directors and Operations may also read Maintenance staff's clock-ins (Housekeeping Today page).
+//   Maintenance = the custom role whose roles/{id}.name is "Maintenance". The query must filter role == that id. Everything else = 1.28.
+// Widebed PMS Firestore rules. Draft 1.28, 1 Dec 2026: Draft 1.27 (Khairul, GitHub testing) + the newer "Procurement: Inventory" section
+//   (store-room PICs count stock; Procurement or a Director approves, never the person who counted; prices and price history;
+//   items owed on a request; categories with item codes). Comments shortened to keep the file well under the 256 KiB limit.
+// Every draft's notes (1.27 and before): firebase/rules-draft-history.txt. Rules must stay KEEP IN STEP with lib/access.js PRESETS.
 
-// Draft 1.21, 30 Nov 2026 (Khairul): Aircon Service, named aircons. units/{id}.airconList [{ id, name, added? }] (1 to 20, names
-//   typed by staff) with aircons == its size; airconServices gains airconIds and airconNames (the aircons ticked as serviced,
-//   up to 20 each). Same people as 1.20 (airconStaff(), own properties; Directors all), only the aircon fields on a unit.
-// Draft 1.20, 30 Nov 2026 (Khairul): Aircon Service, aircons per unit. units/{id} gains aircons (whole number 1 to 50), airconsAt,
-//   airconsBy, airconsByName. Set from a unit's history popup on Aircon Service by the same people as airconServices
-//   (airconStaff(), their own properties; Directors all). Only those four fields may change in that update. No unit = 1 aircon.
-// Draft 1.19, 30 Nov 2026 (Khairul): Aircon Service (Operations > Aircon Service). airconServices/{id} { propertyId, propertyName,
-//   unitId, unitCode, serviceDate 'YYYY-MM-DD' (Malaysia time, never in the future), staffUids, staff [{ uid, name }], notes,
-//   createdBy, createdByName, createdAt, updatedBy, updatedByName, updatedAt }. Read, add and edit: Directors, Branch Directors,
-//   Operations and the role named "Maintenance" (airconStaff()), for the properties on their staff record (Directors all).
-//   Delete: Directors only. The Maintenance role may also read its own properties and their units (to pick them on the form).
-//   KEEP IN STEP WITH lib/aircon.js canAircon().
-// Draft 1.18, 27 Nov 2026 (Khairul): Owner booking requests from the Owner Portal. ownerBookingRequests/{id} is written ONLY by the
-//   portal's server (Admin key, bypasses rules); staff read it (same readers as Bookings) and Confirm or Decline a waiting request.
-//   An update may only change status (pending -> confirmed | declined) with decidedAt / decidedByUid / decidedByName / declineReason /
-//   updatedAt, by someone who works bookings. Nobody creates or deletes from the app.
-// Draft 1.17, 26 Nov 2026 (Khairul): Owner Portal. Issues: staff who work a Customer ticket (or Directors) may hide / show it to the
-//   owner (the portal only lists Customer tickets): issues/{id}.hideFromOwner (bool), with audit + updatedAt only. Any status, Completed too.
-// Draft 1.16, 26 Nov 2026 (Crane): HR's own leave types. config/leaveTypes { types: [{ key, label, active, builtIn }],
-//   typeKeys (every custom key ever saved, never shrinks), updatedBy, updatedByName, updatedAt }: every staff member reads (the
-//   PMS and the attendance app show the list); HR and Directors write (at most 30 types). attendanceLeave.type and the keys of
-//   leaveEntitlements.days may now be one of the built-in five OR a key in typeKeys (leaveTypeKeys()). Rules can't loop over
-//   a map, so a custom type's number in leaveEntitlements.days (0 to 365) is checked by the PMS; the built-in five are still
-//   checked here. No other change.
-// Draft 1.15, 26 Nov 2026 (Crane): leave days per person. leaveEntitlements/{uid}_{year} { uid, year, days: { annual, mc,
-//   emergency, unpaid, other } (each 0 to 365, halves allowed; a type left out has no limit), note (<= 300), updatedBy,
-//   updatedByName, updatedAt }. HR and Directors read all and set them (HR > Leave in the PMS), never their own (a Director
-//   sets HR's). Each person reads their own (the attendance app shows days left). Nobody deletes (set 0 instead).
-//   No other change.
-// Draft 1.14, 26 Nov 2026 (Crane): Staff Attendance app 1.5.0, leave and correction requests.
-//   - attendanceLeave/{id} (new): leave and MC. Staff ask for their own (status pending, byHR false) and withdraw it while
-//     it is waiting. HR and Directors read all; they approve or decline a waiting request (a reason is needed to decline),
-//     cancel an approved one (with a reason), or add leave for someone else (saved approved, byHR true). Nobody answers or
-//     adds their own. Fields { uid, name, department, type (annual | mc | emergency | unpaid | other), from, to
-//     (YYYY-MM-DD), halfDay (one day only), days (0.5 to 60 working days), note (<= 300), status, byHR, resolvedBy,
-//     resolvedByName, resolvedAt, resolveNote (<= 300), createdAt, updatedAt }. Nobody deletes.
-//   - attendanceCorrections/{id} (new): the app's "Request a correction" (1.4.0) had no rule yet, so requests were refused.
-//     Staff create their own (pending) and withdraw it while it is waiting; HR and Directors read all and mark someone
-//     else's Fixed (done) or Declined (a reason is needed). The attendance record itself is still fixed on the PMS
-//     Attendance page as before. Nobody deletes.
-//   - config/attendance may also hold leaveEnabled (bool; false hides leave in the app).
-//   No other change.
-// Draft 1.13, 25 Nov 2026 (Crane): One To One Session forms are saved (Performance > One To One Session > Save).
-//   oneToOneForms/{quarterId}_{uid} { quarterId, uid, date, venue, topic, staffName, position, ic, leave, notes, updatedBy,
-//   updatedByName, updatedAt }: HR and Directors read and write (they are the only ones who see the COH marks); Directors
-//   delete. No other change.
-// Draft 1.12, 25 Nov 2026 (Crane): Bulk Upload > New bookings (eZee) and Cancel bookings (eZee) for everyone with the Bulk
-//   Upload Full tick (bulkEzee()), like the other Bulk Upload functions (was Accounting and Directors only). They may:
-//   - bookings/{id} (eZee bookings, Accounting's Month-End copy) and its private/main: read, add and change; importBatches:
-//     read and add; statements and approvals: read (a completed month is never written); unitMonths: only the "needs
-//     working out again" mark (dirtyRev, stale, state) that every eZee save leaves.
-//   - The booking made from each eZee row (the Reservation Lodgment Form): offline bookings (read, add a direct booking, fill
-//     in its details, cancel it), its private parts, tenants and their private parts, the tenants / offlineBookings /
-//     lodgment counters, its payment (Pending, or Checked only with Offline Payments Edit as before) and the agent's
-//     commission line (unpaid / cancelled, never a payment).
-//   Draft 1.09's eZee bookings tab was removed from the app; its read rules stay (harmless). No other change.
-// Draft 1.11, 24 Nov 2026 (Khairul): several payment types in one offline payment. parts may hold up to 8 lines (several
-//   Rental lines, one per month; one Utilities; several Charges), each checked by partOk; the payment's amount = the lines
-//   added up. No other change.
-// Draft 1.10, 24 Nov 2026 (Khairul): agent commission per booking. agents/{id} may hold commYearly (% of a Yearly rental) and
-//   its history line holds yearly / prevYearly. New collection agentCommissions/{bookingId}: one line per agent booking, with
-//   the % and amount saved when the booking is made (status unpaid / paid / cancelled). Read: Agent Database, Accounting,
-//   Directors, Operations, Booking Forms and Bookings. The booking form and booking editors (Accounting, Directors,
-//   Operations, Bookings Full) write unpaid or cancelled lines, never payments; on a paid line only the "booking changed" flag.
-//   Accounting and Directors mark a line paid (date, amount, bank ref and pay slip required). Directors undo a payment with a
-//   reason. Nobody deletes. The commission history (agents/{id}/commission) is also read by the booking form and booking
-//   editors, so a new line takes the % that applies on the booking day.
-// Draft 1.09, 24 Nov 2026 (Crane): eZee bookings on Portfolio > Bookings (eZee bookings tab) and Bulk Upload > Monthly check.
-//   - bookings/{id} (eZee bookings): also read by Bookings Base or Full (not the AI Agent), so the booking team sees
-//     what was uploaded from eZee, not only Accounting. Writing is unchanged (Accounting / Directors).
-//   - bookings/{id}/private/main (guest name): also read by Bookings Full / Tenant Leads Full (guestFull), as offline bookings.
-//   - The Monthly check writes only what Accounting already could (new, changed and cancelled eZee bookings) and may save
-//     uploadedVia ('daily' | 'month' | 'report') on a booking; importBatches kind 'ezeeMonth'. No other change.
-// Draft 1.08, 24 Nov 2026 (Khairul): offline payment Charges part { type: 'charges', amount, note } (note = the Purpose, <= 1000
-//   characters). Money for a booking kept apart from the rent. Only Offline Payments Edit creates one (the Operations bill path still
-//   needs a bill). No other change.
-// Draft 1.07, 24 Nov 2026 (Khairul): Branch Directors (role 'branchDirector'). A Director's view and edit, limited to their own
-//   branches by the app (lib/property-scope.js), as for every other role. isDirector() is now true for them too; the new
-//   isTopDirector() (the real Director only) keeps Roles, config/* writes, brand logos, the old Maintenance Sheet settings
-//   and making or changing Directors. Their ticks: everything except bdDenied() (company-wide settings; KEEP IN STEP WITH
-//   BD_DENIED in lib/access.js). Staff accounts: Branch Directors add and edit staff only inside their own branches, Branch
-//   Directors included, never Directors (HR can't make Branch Directors). They update their own `properties` only with ids
-//   from their own branches (3 branches at most). branches/{id}: they edit only their own, add properties but not remove
-//   them, never create. maintenanceSheet/b_{branchId}: their own branches.
-// Draft 1.06, 23 Nov 2026 (Khairul): one Maintenance Sheet per branch: maintenanceSheet/b_{branchId} (Directors write, Accounting
-//   and Directors read, as maintenanceSheet/settings, which stays for the Apps Script's access check).
-// Draft 1.05, 23 Nov 2026 (Khairul): branches/{id} (Settings > Branch Management). All staff read; driveFolders.edit writes.
-//   users/{uid}.branches is saved with the rest of Staff accounts (no rule change there).
-// Draft 1.04, 23 Nov 2026 (Khairul): owner form tabs get their own ticks. owners/{id}/private/main (IC, date of birth,
-//   address, bank) is read only with the 'ownerCreds.view' tick (Owners · Credentials) plus Owners Base or Full, and written
-//   only with Owners Full plus that tick. private/contact stays Owners Full (read and write) as before. A tick list without
-//   the 'split.v3' mark is older: Owners Full or Bulk Upload Full there also gives the tick (ownerCredsOk). Adding an owner
-//   (Owners Full without the tick, like Operations) still writes private/main once in the creating batch.
-//   KEEP IN STEP WITH lib/access.js (PAGES ownerCreds / ownerPayouts, SPLIT3_MARK, upgradePerms). 'ownerPayouts.view' is
-//   screen only (the payout data keeps its own rules).
-// Draft 1.03, 23 Nov 2026 (Khairul): utility payments. A booking holds MANY utility bills; one offline payment can pay Rental
-// and Utilities (one transfer, one receipt).
-//   - utilityBills/{billId} (auto id; a leftover utilityBills/{bookingId} is read as one bill): read by the people who lodge
-//     bills (Accounting / Directors, Tenant leads, Booking forms tick) ONLY for the properties on their staff record (Directors all).
-//     Create: same people, their property, fields from the list, lines (<= 3) and total; unpaid, or paid by the offline payment
-//     created in the same batch (the payment's billIds names the bill). Edit lines / total: Accounting, Directors, Booking forms
-//     tick (as before), total not below what is paid, status follows. Emailed / Drive folder: the lodging people.
-//     paid / status / paymentIds change only with the payment named in lastPaymentId changed in the same batch (its billsAt = now,
-//     and its billIds says whether it pays this bill; a deleted payment must have been on the bill), or by Accounting / Directors.
-//     Delete: only with no payments linked. Status always matches paid against total.
-//   - offlinePayments may carry parts (list of <= 2: { type: 'rental', amount, forMonth } / { type: 'utilities', amount, bills }),
-//     billIds (<= 30) and billsAt; amount = the parts added up. The people who lodge bills (Operations) may create a Pending
-//     payment that pays utility bills (it must name at least one bill, and that bill points back to it in the same batch).
-// Draft 1.02, 23 Nov 2026 (Khairul): Booking settings > Booking sources and Other fees.
-//   - config/bookingSources { list: [{ id, label, active, order, builtIn, was }], updatedAt, updatedByUid, updatedByName } and
-//     config/bookingFees { fees: [{ id, label, kind, deposit, builtIn, order, defaultAmount, mode: { daily, monthly, yearly } }], ... }:
-//     read by any staff (the booking forms), written by Directors or the Booking settings tick (bookingSettings.edit).
-//     Only the document is checked: its fields, at most 30 rows, updatedByUid = them, updatedAt = now. Checking each row went
-//     over Firestore's 1000-step limit, so names (up to 40), kinds, modes and amounts >= 0 are checked by the app.
-//   - offlineBookings may hold customFees (amounts in custom fees, { <feeId>: amount }): a map of at most 30, for whoever already
-//     saves bookings. Rules can't loop over a map, so "each amount is a number >= 0" is checked by the booking form, not here.
-// Draft 1.01, 23 Nov 2026 (Khairul): Booking settings tick (bookingSettings.edit; Operations by default, any role or person can be ticked).
-//   - config/invoiceDefaults write: Directors or the Booking settings tick (was Directors only). Same field checks; read stays anyStaff().
-//   - offlineBookings.invoiceTerms (the T&Cs a booking was invoiced with): written alone by whoever can read and invoice the booking
-//     (Accounting / Directors, Tenant Leads (Operations), Bookings Base or Full); text up to 20000, savedByUid = them, savedAt = now.
-// Draft 1.00, 20 Nov 2026 (Khairul): Early termination tick (earlyTermination.edit): offlineBookings may change departure, nights and
-//   earlyTermination only (check-out only earlier, not on a cancelled booking). Bookings Full may no longer change earlyTermination.
-// Draft 0.99, 20 Nov 2026 (Khairul): agents/{id} may hold remarks (free text about the agent, up to 1000).
-// Draft 0.98, 20 Nov 2026 (Khairul): agents/{id} may hold licenseNo (the agent's license number, e.g. REN 37139; text, up to 60).
-// Draft 0.97, 20 Nov 2026 (Khairul): the booking form (Portfolio > Bookings > New booking) picks the agent when the booking
-//   source is Agent, so agents/{id} (the list only: not private/bank, not commission history) is also read by Accounting,
-//   Directors, Operations and anyone with the Booking Forms tick. Bookings save agentId, agentName, agentCompany.
-//   (Was the booking-agent "0.95" copy, which a merge dropped.)
-// Draft 0.96, 20 Nov 2026 (Khairul): KPI assignments can be deleted (KPI > All employees > employee > Delete, for one
-//   entered by mistake). Directors delete any; HR the same ones they may assign (not their own, not a Director's).
-//   (This was Draft 0.91's KPI part, which never reached the merged file.) Merged with the agent-commission 0.95 copy;
-//   both copies were labelled 0.95, this one is renumbered 0.96.
-// Draft 0.95, 20 Nov 2026 (Khairul): agent commission. agents/{id} may hold commDaily and commMonthly (% of a daily or a
-//   monthly rental, 0 to 100, or null) and commRev. A change to either rate adds 1 to commRev and must write
-//   agents/{id}/commission/{commRev} in the same save (rev, daily, monthly, prev*, effectiveFrom, note, at, by, byName), so
-//   the history can't be skipped or rewritten: add-only, read like the agent, Directors delete it with the agent.
-// Draft 0.94, 20 Nov 2026 (Khairul): Marketing > Agent Database (agents/{id}). New access row 'agents' (Agent Database,
-//   Marketing group): Marketing have Base + Full by default (presetFor). Base reads the list and profiles; Full adds, edits
-//   and reads bank details. Bank holder and account number sit in agents/{id}/private/bank (Full, plus Accounting read for
-//   commission payments); the parent keeps only bankName and acctLast4 for the list. Business card files are in Google Drive
-//   (cardFront / cardBack: name, fileId, mimeType). Directors delete. KEEP IN STEP WITH PRESETS in lib/access.js.
-// Draft 0.93, 20 Nov 2026 (Khairul): cohGroups/{id} { name, members, updatedBy, updatedByName, updatedAt }: COH rater groups
-//   (COH Evaluations > Settings), quick picks on Assigned raters. HR and Directors read and write; nobody else.
-// Draft 0.92, 19 Nov 2026 (Khairul): COH assigned raters in three groups (COH Evaluations > Assigned raters): Interns
-//   (users/{uid}.intern), Housekeeping (role) and General (cohAssignments/{quarterId}.general, a list HR keeps). Anyone in
-//   a group rates, and is rated by, only the pairs HR listed (hkPairOk). cohAssignments may now carry general.
-// Draft 0.91, 19 Nov 2026 (Khairul): withdrawn 20 Nov 2026 with COH > All evaluations (never published). Nobody deletes
-//   a COH evaluation or its marks, as before.
-// Draft 0.90, 19 Nov 2026 (Neo, "KPI HR", commits f6d860d / d80e472): HR reads every KPI assignment and creates or edits
-//   one for another staff member (not a Director, not themselves). Neo's commit replaced the whole file with an old copy
-//   and left merge markers; this file is 1000b91 (up to Draft 0.89) with only that change brought across (was labelled 0.89).
-// Draft 0.89, 19 Nov 2026 (Khairul): issues carry a Deadline (deadline, YYYY-MM-DD), required on Raise a ticket and Edit;
-//   sent to the task system card as its due date (the ticket's Date is the card's start date).
-// Draft 0.88, 19 Nov 2026 (Khairul): issues carry a Date (reportDate, YYYY-MM-DD): set on Raise a ticket (today by
-//   default) and changed in Edit. Used as the Master Record "Report Date".
-// Draft 0.87, 18 Nov 2026 (Khairul): What's New (updates/{id}) post, edit and delete need the "What's New" Full tick
-//   (whatsNew.edit, Content group) instead of Director only. Directors always can; no role preset has it.
-// Draft 0.86, 18 Nov 2026 (Khairul): Directors remove a Cancelled (deleted) ticket and its comments for good, from
-//   Expenses > Maintenance (Cancelled). Only tickets already marked deleted; an audit log line is kept.
-// Draft 0.85, 18 Nov 2026 (Khairul): Accounting (Expenses Edit tick) and Directors read every Customer ticket, not only
-//   completed ones: Expenses > Maintenance shows In progress and Cancelled tickets too, and they go to the Google Sheet.
-// Draft 0.84, 18 Nov 2026 (Khairul): Maintenance Master Record Google Sheet.
-//   - maintenanceSheet/settings: the Sheet's Apps Script web app URL and Sheet link. Read by Accounting (Expenses Edit tick)
-//     and Directors (billingWriter); the Apps Script checks a caller can read it before syncing. Written by Directors.
-//   - issues: Accounting / Directors save Sheet edits on a completed Customer ticket: area and completion.actionDate /
-//     solution / costRemarks only (+ audit). Nothing else changes.
-// Draft 0.83, 18 Nov 2026 (Khairul): HR may edit their own HR details (staffHR/{uid} and advanceLimits/{uid}), like any
-//   other staff member's. hrDetailsEditor = HR or Director. Nothing else changes (salary advances: HR still never reviews their own).
-// Draft 0.82, 18 Nov 2026 (Khairul): Issues "Change to Customer". One update turns an In-house ticket (open / in progress) into a
-//   Customer ticket with its property, unit, tags (Operations + Maintenance added) and the people doing the work (1 to 20).
-//   Same people as before (Directors, tagged roles, tagged people). Nothing else changes.
-// Draft 0.81, 18 Nov 2026 (Khairul): Join date moved into Staff accounts > HR details. staffHR/{uid} may also hold
-//   joinDate ('YYYY-MM-DD' or '', text up to 10 characters). Same people as before (HR and Directors; HR not their own).
-//   The One To One Session form reads it from there. users/{uid}.joinDate (the old field) is left as it is. Nothing else changes.
-// Draft 0.80, 18 Nov 2026 (Khairul): customer maintenance tickets (Issues People, completion, owner charge).
-//   - issues: People tagged on a ticket (assigneeUids) see it and update it like a tagged role (canSeeIssue, worksIssue).
-//     New fields assigneeUids, assignees, area, driveFolderUrl, driveFolderId (raise, Edit, first file).
-//   - Mark completed on a Customer ticket: completion { ... completedByUid == me } + billing { status: 'pending' }, same people as
-//     before (Directors, tagged roles, now also tagged people) and doneByUid == me.
-//   - Comments (replies and the counter update) are allowed on completed tickets too, same people as before.
-//   - billing: written only by Accounting (Expenses Edit tick) and Directors (billingWriter), on a completed Customer ticket,
-//     only billing (+ completion.cost, + audit). They also read completed Customer tickets (Expenses > Maintenance).
-//   - Reopen: Directors only, done -> progress, completion moved to completionHistory, refused while billing is charged.
-//   - expenses: a line with source.issueId (maintenance charge) is created or edited only by billingWriter and needs invoiceNo.
-// Draft 0.79, 17 Nov 2026 (Khairul): config/driveUnits, a property's own Google Drive units folder (Property > Overview).
-//   - For a property whose unit folders are not in <property>/Owner (e.g. D Majestic: "Profit Sharing"). Issue uploads,
-//     the unit folder link and the Settings > States check use it. { props: { propertyId: { folderId, folderName, link,
-//     by, byName, at } }, updatedBy, updatedAt }. Every staff member reads; Directors and Operations write (as driveStates).
-//   - HR may read the properties list again (Draft 0.65, lost in a later merge): Staff accounts > Properties was empty for HR.
-//   - New access row 'driveFolders' (Google Drive Folders, Company Settings): Operations have Base + Full by default
-//     (presetFor). config/driveStates, driveSeen and driveUnits are now written by anyone with driveFolders.edit
-//     (Directors always), instead of Directors and Operations by role. KEEP IN STEP WITH PRESETS in lib/access.js.
-// Draft 0.78, 17 Nov 2026: Housekeeping.
-//   - New built-in role 'housekeeping' (users/{uid}.role). It signs in like any role (a username HR sets; the sign-in
-//     address is <username>@housekeeping.widebed.com). Its usual pages: presetFor('housekeeping') = none beyond the
-//     always-open ones; the Director changes them on Roles, HR/Director per person. KEEP IN STEP WITH PRESETS in lib/access.js.
-//     Issues tag 'Housekeeping' (myIssueTag); notifications may go to the role 'housekeeping'.
-//   - cohAssignments/{quarterId} { pairs: { evaluatorUid: [evaluateeUid] }, updatedBy, updatedByName, updatedAt }:
-//     HR and Directors write, every staff member reads (to see whom they rate).
-//   - cohEvaluations create: when the evaluator or the person rated is a housekeeper, the pair must be listed in
-//     cohAssignments for that quarter (hkPairOk). Every other pair works as before.
-//   - Setting a housekeeper's password is done by api/hk-password.js (service account), not by these rules.
-// Draft 0.77, 17 Nov 2026 (Khairul): Directors delete or switch off properties (Portfolio > Properties).
-//   - properties: delete is Directors only (before, `allow write` let every portfolioEditor delete one). Changing
-//     `active` (switch off / on) is Directors only; editors still create and edit everything else as before.
-//   - properties/{id}/rateVersions: Directors may delete (only when the property itself is deleted).
-//   - months: Directors may delete a month summary whose property no longer exists (cleared after a property delete).
-// Draft 0.76, 17 Nov 2026 (Khairul): Operations "Firestore refused this" on Portfolio > Owners. No new access, two fixes:
-//   - Since 0.73 every rule asked the staff record and the role's preset list many times over, so Operations requests went
-//     past Firestore's limit of 1000 checks per request and were refused (even reading an owner). The page-access helpers
-//     (role, myPerms, can, finEdit, finView, staff, ownersFull, portfolioEditor, guestFull) now read the record once per check
-//     and build only that role's own preset list. Same answers as before.
-//   - The Draft 0.63 rules had been lost in a later merge and are back: your own `properties` (+1 property you created),
-//     owners `states`/`propertyIds` (Operations, Marketing), tenants and tenants private/main `propertyIds` (Operations).
-//   - Properties Full counts as Properties Base (portfolioViewer), so a Full-only list can still add owners.
-// Draft 0.75, 17 Nov 2026 (Khairul): config/driveStates (Settings > States: each state's Google Drive folder).
-//   - Read by every signed-in staff member (Add property, Bulk Upload and api/drive.js read it). Written by Directors
-//     and Operations; holds only states, updatedBy, updatedByName and updatedAt, with updatedBy = the writer.
-//   - config/driveSeen: properties once linked to a Drive folder (orange dot when no longer found). Same readers and writers.
-// Draft 0.74, 17 Nov 2026 (Khairul): the AI Agent's pages are set on Settings > Roles (roles/ai), Base (view) only.
-//   - roles/ai: a Director saves it; its perms may only hold aiViewPerms() (Owners, Properties, Bookings, Owner Leads and
-//     the AI-only Issues, Announcements, Playbook/SOP rows). The AI's own staff record ticks are ignored.
-//   - It reads with those levels like anyone else, plus: tenants' and offline bookings' private/contact (name, phone,
-//     email) with Bookings Base; issues and replies, announcements, Playbook and SOPs with their AI rows.
-//   - Never: owner records (they hold the bank's last 4 digits; names come from private/contact), private/main of
-//     anything, payments, finance, staff list, HR records, other people's notifications. It never writes anything.
-//   - Guests' name, phone and email are also saved in tenants/{id}/private/contact and offlineBookings/{id}/private/contact.
-// Draft 0.73, 16 Nov 2026 (Khairul): access levels and the AI Agent role.
-//   - "Owners, Properties & Bookings" split into Owners, Properties (portfolio.*) and Bookings ticks, each Base (view) or
-//     Full (edit). Lists saved before this have no 'split.v2' mark: their portfolio ticks count as Owners and Bookings too,
-//     and Tenant Leads View as Bookings Full (can() / legacyHas(), same as upgradePerms in lib/access.js).
-//   - Owner personal data in two parts: owners/{id}/private/contact (name, email, phone, WhatsApp, WeChat; Owners Base and
-//     up) and private/main (everything, IC, date of birth, address and bank included; Owners Full only). The private
-//     catch-all no longer covers owners. Marketing read and change private/contact only.
-//   - Guest/tenant personal data (tenants and offline bookings private parts): Bookings Full or Tenant Leads Full.
-//   - Bookings Base read offline payments (the booking's payments); Bookings Full edit offline bookings.
-//   - AI Agent role ('ai'): no ticks, not "any staff"; reads properties only. Nothing else, never writes.
-// Draft 0.72, 16 Nov 2026 (Khairul): Directors may delete an offline payment (Accounting > Offline Payments; audited).
-// Draft 0.71, 16 Nov 2026 (Khairul): bookings Awaiting payment + invoice.
-//   - config/invoiceDefaults: the invoice header, T&Cs and bank details (New booking > invoice). Staff read; Directors write.
-//   - offlineBookings status 'pending' (shown as Awaiting payment): Operations may save one from their inquiry while the
-//     inquiry stays Interested; finishing it later (pending -> active) may add the booking's payment and mark the inquiry booked.
-// Draft 0.70, 16 Nov 2026 (Khairul): config/ownerLeadDefaults (Owner Leads > Defaults: the Operations Setup and
-// Marketing rows new listings start with). Every staff member reads it; only Directors write (as every config doc).
-// Draft 0.69, 16 Nov 2026 (Khairul): users/{uid}/drafts/{draftId}, form drafts saved on your own account
-// (New booking > Save draft). Only you read and write your own. Nothing else changed.
-// Widebed PMS Firestore rules. Draft 0.68, 13 Nov 2026 (Khairul): merge only. Holds Khairul's 0.65 to 0.67 and
-// the changes pulled from origin/testing (Neo's side). Nothing new.
-// Draft 0.67, 13 Nov 2026 (Khairul): Directors may delete an owner listing
-// (newOwnerListings/{id} and its private/main). Nothing else changed.
-// Draft 0.66, 13 Nov 2026 (Khairul): Owner Leads redesign. (1) Operations work owner listings:
-// their usual pages get Owner Leads Edit (presetFor, same as lib/access.js PRESETS), they may change lead statuses and read
-// and write the listing's private part (listingMover: owner phone, email, IC, joint owners, Wifi password). (2) Procurement
-// may add properties, units and owners like Operations and Marketing (portfolioAdder: no terms, no bank details), because
-// marking a listing's agreement Signed makes them in Portfolio. (3) Owner listing editors and viewers may read sharedRates
-// (Fees & Rates arrangements for the rental type). Nothing else changed.
-// Draft 0.65, 13 Nov 2026 (Khairul): HR may read the properties list, so they can give staff
-// property access on Settings > Staff Accounts (HR already updates users/{uid}.properties; the list showed "not found").
-// Nothing else changed.
-// Draft 0.64, 12 Nov 2026 (Khairul): merge only. Holds Khairul's 0.62 + 0.63 and Neo's
-// One To One draft (his "0.62", noted below as 0.62-Neo). Nothing new.
-// Draft 0.63, 12 Nov 2026 (Khairul): data access by property, two small gaps. (1) users/{uid}: you may
-// add ONE property to your own `properties` list, only a property you created (so a property you add doesn't vanish for you).
-// (2) owners / tenants / tenants private: the people who already add them may save `propertyIds` (the properties the owner's
-// units or the tenant's bookings are in), nothing else. No read rule changed. This is NOT the Phase 4 lock (not planned now).
-// Draft 0.62, 12 Nov 2026 (Khairul): issueQuotes, Directors may read the whole list (the Director's
-// "Stamp and link records" reads every ticket quote; the ticket check below can't be proved for a list, so it was refused). Nothing else changed.
-// Draft 0.62-Neo, 12 Nov 2026: One To One Session (Performance). config/oneToOne keeps the
-// venues HR has used (venues: up to 50 short texts) and the one picked last (lastVenue); HR and Directors read and write it.
-// Nothing else changes: the join date is users/{uid}.joinDate (the users rules already let HR and Directors save it), and
-// deleting a COH question marks it deleted (an update HR and Directors could already make; questions are still never removed).
-// Draft 0.61, 12 Nov 2026: Staff Attendance, several locations. config/attendance may hold
-// `places` (up to 30: name, address, lat, lng, radiusM, cosLat), the company's properties next to the main office. A clock-in /
-// clock-out inside one is Normal and saves which one (clockInPlaceIdx / clockOutPlaceIdx: -1 = the main office, else the
-// place's position in the list) and its name (clockInPlace / clockOutPlace, 'WIDEBED' for the main office); the server checks
-// the phone really is inside the place it names. Outside all of them it is Off-site (if allowed) and the place text is the
-// address the phone looked up (up to 200 characters). Apps from before this draft still work (main office only). Nothing else changes.
-// Draft 0.60, 12 Nov 2026 (Khairul): sharedRates = one set of fees and rates for every
-// property (Portfolio > Fees & Rates). Read and add-only create, the same people as a property's rateVersions. Nothing else changed.
-// Draft 0.59, 12 Nov 2026: Staff Attendance, holidays per person. A public holiday
-// (attendanceHolidays/{date}) may leave some staff out (exceptUids: a list of uids, HR unticks them in the PMS). For them that
-// date is a normal working day: clocking in is not an Off day and late counts. Holidays now accept only name, exceptUids
-// (up to 300), addedBy/addedAt and updatedBy/updatedAt. Nothing else changes.
-// Draft 0.58, 12 Nov 2026 (Khairul): Operations read owners/{id}/private/main, so Portfolio
-// shows them owner names (Marketing already could). The page shows only the name; nothing else changed.
-// Draft 0.57, 12 Nov 2026 (Khairul, state security Phase 2): records carry their property's
-// `state` (owners, tenants and eZee uploads a `states` list). The lists of allowed keys take state/states, a Director
-// may change only state/states on any property-linked record (Stamp states tool, stampOnly()), and Operations may refresh
-// an owner's `states`. Nothing is locked by state yet (that is Phase 4); no other check changed.
-// Draft 0.56, 12 Nov 2026 (Khairul, state security Phase 1): a new property may carry a
-// top-level `state` (Operations' add-property check listed every allowed key and refused it). Nothing else changed;
-// the state lock itself comes in a later draft.
-// Draft 0.55, 11 Nov 2026 (Khairul): republish only. Neo's Draft 0.54 (attendance off-site) with
-// Khairul's Draft 0.53 (Owner Leads statuses) kept, so neither drops the other. No rule changes.
-// Draft 0.54, 11 Nov 2026: Staff Attendance off-site. Staff may clock in and out away from the office;
-// each clock-in / clock-out is saved with InArea true (Normal) or false (Off-site), and the server checks that flag against its own
-// distance sum, so it can't be faked as Normal. HR / Directors can turn off-site off in config/attendance (allowOffsite: false):
-// then, as before, only inside the office area. Fake-GPS is still refused. Nothing else changes.
-// Draft 0.53, 11 Nov 2026 (Khairul): Owner Leads statuses. newOwnerListings status may be
-// inProgress (older), progress, signed, live or cancelled (Not proceeding). Status and its fields (prevStatus, signedAt,
-// liveAt, cancelledAt/By/ByUid, cancelReason) change only by Directors and Procurement (also from the TMS, which writes as
-// the signed-in person); Marketing may only take a listing to Live (with liveAt). Only Directors reopen a cancelled one.
-// The owner's phone and email (newOwnerListings/{id}/private/main) now only Directors and Procurement read and write.
-// Draft 0.52, 11 Nov 2026: Staff Attendance, several clock-ins a day. After clocking out, staff can clock in
-// again (out to a client and back): session 2, 3… up to 10 (attendance/{uid}_{day}_s2 …), only once the one before is clocked out,
-// still inside the office area with the server's time; late is decided only by the day's first clock-in. HR / Director
-// corrections may also fix a later session. Nothing else changes.
-// Draft 0.51, 11 Nov 2026: Staff Attendance corrections. On the PMS Attendance page (HR > Attendance) HR and
-// Directors can add a missing day or fix a clock-in / clock-out for anyone except themselves, with a note (editNote) and their
-// uid and the server time (editedBy, editedAt). The record's person and date never change. Still nobody deletes. Nothing else changes.
-// Draft 0.50, 11 Nov 2026 (Khairul): anonymous senders can reply in their staff complaint's
-// conversation (and add photos or documents) while it isn't Closed; nothing naming them is saved (no byUid, no byName).
-// Documents on Director complaints too (HR's Drive; the Directors and the HR sender). docs may carry threadId (a chat photo).
-// Draft 0.49 (Neo), 11 Nov 2026: Staff Attendance (Flutter app on this same Firebase project, PMS sign-in).
-// attendance/{uid}_{YYYY-MM-DD}: one record per person per Malaysia day. Any active staff member creates only their own,
-// for today, with the server's time, inside the office area (config/attendance: lat, lng, radiusM, cosLat, lateAfterMin,
-// workDays). After lateAfterMin (9:10 AM) on a working day the record must say late with a typed reason; on a weekend or a
-// holiday (attendanceHolidays/{date}) it is offDay. Clock out once, the same day, inside the area, then workedMinutes once
-// (checked against the two server times); nothing else can change.
-// Staff read only their own; HR and Directors read all. Nobody deletes. attendanceHolidays: everyone reads, HR and Directors
-// write. config/attendance: everyone reads (config/{docId} allows only some roles), HR and Directors write. Nothing else changes.
-// Draft 0.48, 11 Nov 2026 (Khairul): documents on staff complaints (complaints/{id}/docs: name and
-// Drive file id; the files sit in HR's own Google Drive). Read by the same people as the conversation. Added by HR, by the
-// named sender while it isn't Closed, or by an anonymous sender only in the first 15 minutes (no uid). Never changed or removed.
-// Draft 0.47, 10 Nov 2026: Issues <-> TMS Maintenance link. Directors and the tagged roles can
-// change a ticket's title, description and property (its card is on that property's board in the TMS), and its tmsStatus (the task system column the ticket's card is in, a map
-// { name, for }), with or without a status change, while it is Open or In progress. The task system (TMS) writes these as
-// the signed-in person, with their own PMS sign-in, so the same people can change the same tickets. Mark completed through
-// this rule also needs doneByUid == the person. Nothing else changes; Completed tickets stay locked.
-// Draft 0.46, 6 Nov 2026 (Khairul): Pool Sharing check on Month-end: Accounting / Directors save
-// "Confirmed 0 bookings" on a month document (poolZero only). Month summaries (unitMonths) may hold
-// 'arrangementType'. Fee arrangements need no change: they are saved on the property's rateVersions, which Accounting /
-// Directors already create.
-// Draft 0.45, 5 Nov 2026 (Khairul): HR can make a salary advance form for a staff member
-// (advances byHR: created straight at Reviewed, within 50% of their salary, not interns, never for themselves), with the form
-// and the signature-use line in the same save. The staff member reads it but can't sign it in the PMS (paper only; HR marks it
-// signed outside). Also (6 Nov 2026): the Procurement Forms page is removed, so procurementForms.view leaves the procurement preset.
-// Also (6 Nov 2026): SOPs get an icon (a short icon name HR picks).
-// Also (6 Nov 2026): HR and Directors can delete an SOP: a soft delete (deleted: true with a reason), the record stays.
-// Also (6 Nov 2026): HR can make new SOPs (sops/{key}: any lower-case key with dashes, with a title and short line), not only the first four.
-// Also (6 Nov 2026): issues get a type (customer or inhouse); Directors and the tagged roles can change it while the ticket is open or in progress.
-// Draft 0.44, 5 Nov 2026 (Khairul): salary advance requests no longer need a "needed by" date
-// (the field is optional; older requests keep theirs). Nothing else changes.
-// Draft 0.43, 5 Nov 2026 (Khairul): salary advance review no longer asks how the Director was
-// told (the tick alone, saved with HR's name and time). Only the chloeTold.how check is removed. Nothing else changes.
-// Draft 0.42, 5 Nov 2026 (Khairul): Salary advances (0.41 was never published; this replaces it).
-// staffHR/{uid} (IC, position, salary) and advanceLimits/{uid} (50% of salary, same save): HR and Directors write; HR can't
-// change their own. The person reads only their own limit. Interns (users/{uid}.intern) can't ask for an advance.
-// advances/{id}: staff create their own (Submitted, amount <= 50% of the salary in staffHR), read their own, withdraw while
-// Submitted, and sign once Reviewed (signed/main, drawn or uploaded). HR (never on their own request): Review (amount, Director
-// told; frozen form advances/{id}/form/main + signatureUses/{id} in the same batch), mark signed outside the PMS (fully signed
-// document signed/copy required), add or replace signed/copy later, Approve (pending payment), Paid (payment type, date,
-// screenshot payment/main), Reject at Submitted or Signed. form and signed: the staff member, HR and Directors read; payment:
-// HR and Directors only. advances/{id}/notes: HR writes, HR and Directors read. signatures/director: HR and Directors.
-// counters/advances for SA- refs. Nothing is deleted. Nothing else changes.
-// Draft 0.40, 5 Nov 2026 (Khairul): second fix for 0.38. HR still couldn't read the private
-// part (subject, details) of their own Director complaint. dirSide() now reads the complaint and the role once each, the
-// private-part rule is split into separate lines, and a backup line lets HR read a private part whose fromUid is theirs.
-// Nothing else changes.
-// Draft 0.39, 5 Nov 2026 (Khairul): fix for 0.38. HR's "my Director complaints" list
-// (kind == director, fromId == me) was refused because the read rule used get('fromId', null), which a list query can't
-// be checked against. It now compares resource.data.fromId directly. Nothing else changes.
-// Draft 0.38, 5 Nov 2026 (Khairul): Director complaints are private to the HR person who sent
-// them. A new Director complaint keeps the sender's uid (fromId) on the main record; HR reads only their own Director
-// complaints (record, private part, conversation, photos) and replies only on those. Directors still read all. Staff
-// complaints unchanged (HR reads all). Nothing else changes.
-// Draft 0.37, 5 Nov 2026 (Khairul): HR Announcements. announcements/{id}: anyone signed in reads
-// the ones meant for their role or Everyone; HR and Directors read all, post, edit and delete. announcements/{id}/views/{uid}:
-// written once by that person (first time they open it), read by that person, HR and Directors. announcementReads/{uid}: the
-// person's own list of opened announcements, only they read and write it. Files go to Google Drive, not Firestore. Nothing else changes.
-// Draft 0.36, 5 Nov 2026 (Khairul): delete a cancelled offline booking for good. Accounting,
-// Directors and Operations may delete an offlineBookings document whose status is 'cancelled', with its private part and
-// its utility bill (utilityBills/{same id}). Cancelling itself needed no change. Nothing else changes.
-// Draft 0.35, 5 Nov 2026 (Khairul, on top of Neo's Draft 0.34 below): joint owners. An owner's
-// private part may hold coOwners (extra owners' names and contact details), so Operations (adding an owner) and Marketing
-// (editing names and contact details) may write it too. Nothing else changes.
-// Draft 0.34, 4 Nov 2026 (Neo, on top of Khairul's Draft 0.33 below): COH questions added
-// mid-quarter. An evaluator who already submitted (even if HR/Director approved it) can add answers to the new
-// questions; the evaluation goes back to 'submitted' for review. Once approved, the scores document can only grow
-// (earlier answers can't be removed). Nothing else changes.
-// Draft 0.33, 4 Nov 2026 (Khairul, on top of Neo's Draft 0.32 below): puts back Khairul's
-// Draft 0.30 and 0.31, which were missing from 0.32: the Directors set a Director complaint's status (Read by the Directors /
-// In review / Closed, closing note in the conversation, HR can't reply once Closed), the Directors' own notes
-// (complaints/{id}/notes on a 'director' complaint, Directors only), and the sender's uid (fromUid) on a complaint's
-// private part for the profile picture. Also fixes the What's New rule (updates/{id}), whose first line had been cut
-// to the top of the file. Nothing else changes.
-// Draft 0.32, 4 Nov 2026: every staff member can do COH and KPI self-rating.
-// (1) cohEvaluations/{id}/private/scores: read/create/update no longer call get() on a parent that may not exist
-// yet (first "Evaluate" probe, and the batch that creates the evaluation + its scores together). get() on a missing
-// document errors, and an error means deny, so only roles with another way in (Director, HR, Finance via the
-// private catch-all) could evaluate. Create now uses existsAfter/getAfter; read allows the not-found probe.
-// (2) The private catch-all no longer covers cohEvaluations, so Finance can't read other people's COH marks.
-// (3) kpiConversations / kpiDiscussions reads get the same (resource == null && anyStaff()) probe guard.
-// Draft 0.31, 4 Nov 2026 (Neo): KPI Director Review workflow—
-// kpiSubmissions enhanced with director review fields (directorRating, directorComments, discussionStatus,
-// discussionHistory, discussionThreadId). Employee can resubmit/discuss while director can send back,
-// re-rate, or approve. Discussion threads in kpiDiscussions/{id} allow back-and-forth before final approval.
-// Draft 0.30, 4 Nov 2026 (merge): Khairul's Draft 0.29 (Director complaint
-// threads/photos) rebased onto a snapshot that predated six read-rule fixes from earlier the same day — those
-// are reapplied here. The bug: cohEvaluations/kpiAssignments/kpiSubmissions/performanceDiscussions/
-// performanceTmsSnapshots/performanceResults all checked resource.data.<field> without first handling
-// resource == null. Firestore errors out evaluating .data on a null resource (i.e. the document doesn't exist
-// yet), and a rule error means deny — so any getDoc() probing "does this exist yet" (a brand-new KPI task, an
-// evaluation that hasn't happened yet, etc.) got permission-denied instead of a normal "not found." Each of
-// the six now starts with (resource == null && anyStaff()) || so that probe is allowed through safely; no
-// other access was widened. PULL BEFORE EDITING, same as always — this file is edited by both Khairul and Neo.
-// Draft 0.29, 4 Nov 2026 (Khairul): Director complaints (HR to the Directors) get the same
-// conversation and photos: HR and Directors read and write complaints/{id}/thread and /images of a 'director' complaint.
-// Draft 0.28, 4 Nov 2026 (Khairul, on top of Neo's Draft 0.26 below): staff complaint follow-up
-// and photos put back (they were Khairul's 0.26 / 0.27 and missing from Neo's copy): HR sets Read by HR / In review / Closed;
-// complaints/{id}/thread (HR and the NAMED sender write, the sender reads); complaints/{id}/notes (HR only);
-// complaints/{id}/images (one shrunk photo each, read like the conversation). Nothing in them is ever edited or deleted.
-// PULL BEFORE EDITING: this file is edited by both Khairul and Neo, and the last publish wins.
-// Draft 0.26, 4 Nov 2026 (Neo): COH evaluation marks are no longer on the evaluatee-readable
-// cohEvaluations document — they live in a private/scores sub-document only the evaluator and HR/Director can read,
-// so the person being rated never sees the exact score a specific colleague gave them (evaluator identity stays
-// visible, by the existing confirmed business rule).
-// Draft 0.25, 4 Nov 2026 (Khairul): HR opening a New staff complaint marks it Read by HR (status 'read').
-// Draft 0.24, 4 Nov 2026 (Khairul, on top of Neo's Draft 0.23 below): push notifications
-// (pushTokens/{token}, one per device, written and read only by the person signed in there; api/push.js reads them with the
-// service account) and Finance/Director may permanently delete a booking that was removed by hand on Month-end.
-// Draft 0.23, 3 Nov 2026 (Neo): Performance Management Stage 1 + Stage 2 (audit
-// remediation): performanceQuarters update is split into a draft-only full-edit branch, a status-only
-// lifecycle-advance branch, and a Director-only finalized->pendingApproval reopen branch, so a quarter's
-// config can't be changed once it leaves draft. performanceResults no longer has an unconditional Director
-// bypass alongside the finalized check (the two branches were OR'd, so the bypass made the check meaningless);
-// there is now exactly one non-finalized write condition, plus one deliberate, revision-tracked correction
-// path (Director only, straight from 'finalized', revisionNumber+1, reason + corrector required) paired with
-// an immutable performanceResults/{id}/revisions/{rev} snapshot of the pre-correction values. kpiSubmissions'
-// employee branch no longer accepts a write once the submission is already approved or rejected, so an
-// employee can't reset a reviewed submission back to 'submitted' to erase the reviewer's decision. (This
-// reapplies Draft "Stage 1" fixes that were dropped when this file was rebased from an older snapshot while
-// Draft 0.21/0.22 notification work landed — see PERFORMANCE_MANAGEMENT_HANDOFF.md.)
-// Draft 0.22, 3 Nov 2026: Notifications page clean-up: the recipient may delete a notification
-// sent to them personally, and hide a team (role) notification for themselves only (hiddenBy).
-// Draft 0.21, 3 Nov 2026 (Khairul + Neo combined): Neo's merge (below) plus Khairul's
-// Draft 0.21: notifications may go to roles made on the Roles page (roles/{id} exists), not only the 7 built-in roles.
-// Neo's merge, 3 Nov 2026: base Draft 0.20, with two fixes restored from the stale root firestore.rules (agreement
-// renewals staff-read on users/{uid}, agreementLinks delete support), PLUS the new Performance Management collections.
-// firebase.json deploys THIS file (firebase/firestore.rules). The root firestore.rules is stale and not deployed.
-//
-// Draft 0.20, 3 Nov 2026: ticket quotes and invoices (issueQuotes/{ticketId}: anyone on the ticket adds and reads
-// the quote, Director and Expenses Edit approve and add it to the owner's unit expenses). Draft 0.19, 3 Nov 2026:
-// What's New page (updates/{id}: every staff member reads; Director posts, edits, deletes; Draft 0.87: or the What's New tick). Draft 0.18, 3 Nov 2026:
-// owner payment status on statements (Pending Payment / Paid, Invoices & Receipts), no reopen once Paid, Director
-// can delete an unused custom role. Draft 0.18, 2 Nov 2026 (restored from root firestore.rules): agreement renewals
-// — every staff member may read the staff list (names for the "In charge" picker on agreements).
-// Draft 0.17, 2 Nov 2026: roles/{id} (Roles page: new roles and changed usual pages, Director only), myPerms reads
-// them. Draft 0.17, 30 Oct 2026 (restored from root firestore.rules): fill-in links can be deleted (agreementLinks).
-// Draft 0.16, 30 Oct 2026: Neo's Draft 0.15 (agreement master files, fill-in links, 'submitted' record status) plus
-// booking numbers (lodgmentCounters), the Willow booking import into offlineBookings,
-// and Operations editing booking details (reservationLodgments rules removed).
-// Offline payments: Operations may view the page (preset) and fill in a payment with status Unknown, which becomes Edited; an Offline Payments View tick no longer opens the other finance data.
-// Draft 0.14, 30 Oct 2026: Draft 0.13 plus Agreements (forms, templates, records, views,
-// generated PDFs). Every staff member fills in agreement forms and reads every record. Forms and templates change only with
-// the "Agreement Setup" tick (Directors always). Files (PDFs, IC copies) are in Google Drive, not Firestore.
-// Draft 0.13, 29 Oct 2026: Draft 0.12 (page access, Neo) plus utilityBills and booking door passcodes.
-// users/{uid}.perms (ticked on Staff accounts) lists the pages a person may view or edit: '<page>.view' / '<page>.edit'.
-// No perms saved = the role's preset (presetFor below), so accounts that were never changed behave as in Draft 0.10.
-// Data is protected per area: any Finance page opens the finance data, Portfolio Edit opens owners/units/terms, and so on.
-// Directors keep everything. Statement approvals, Director Override, brand logos, staff accounts, the audit log and
-// complaints still follow the role only and can't be ticked.
-// Draft 0.10, 27 Oct 2026: (1) notifications: an anonymous complaint alert to HR may be created with no sender (createdByUid null);
-// (2) complaints: staff complaints are readable by HR only (Directors keep Director complaints).
-// 27 Oct (Khairul): Marketing may add and edit properties, units and owners (no money/bank) and edit New Owner Listings.
-// History: 0.34 COH new questions after submitting. 0.33 Director complaint status/notes, fromUid, What's New fix.
-// 0.32 COH/KPI for every staff member (null-safe scores rules, Finance no longer reads COH marks).
-// 0.30 six resource==null read-rule fixes reapplied. 0.29 Director complaint threads/photos. 0.28 staff
-// complaint thread/photos/notes. 0.26 COH marks moved to a private sub-document (evaluatee can't read scores).
-// 0.25 HR complaint read-marking.
-// 0.24 push notifications; Finance/Director delete a hand-removed booking. 0.23 Performance Management Stage 1+2
-// (security fixes, revision workflow). 0.22 clear notifications (delete own, hide team ones). 0.21 notifications to
-// custom roles; Performance Management collections (Neo's merge). 0.20 ticket quotes & invoices. 0.19 What's New.
-// 0.18 agreement renewals (staff list readable); owner payment status, custom role delete. 0.17 delete fill-in
-// links; Roles page. 0.16 booking numbers, Willow booking import, Operations edit bookings, offline payments for
-// Operations. 0.15 master files, fill-in links (Neo). 0.14 Agreements. 0.13 utility bills, door passcodes, offline
-// payments, unit types. 0.12 page access. 0.10 anonymous complaint notifications. 0.9 New Owner Listings.
-// 0.8 profile pictures (avatars). 0.7 month summaries (unitMonths, months.summary).
-// 0.6 every role signs in; Portfolio for Operations/Procurement/Marketing; direct bookings. 0.5 offline inquiries,
-// tenants, offline bookings, Issues, SOPs, complaints, Playbook, brand logos. 0.4 month-end completion is per unit.
-// 0.3 HR manages staff accounts and reads the audit log.
-// Merged in: rules_ops.txt, rules_dash.txt, rules_directbooking.txt, rules_hr.txt, rules_portfolio.txt, rules_scale.txt.
-// Roles come from users/{uid}.role, set on the Staff accounts page (or tools/set-role.js for the first Director).
-// Rules OR together: a request is allowed if any matching allow line allows it.
+--- function signedIn()   { return request.auth != null; }
+// ================= Helpers =================
+// ---- Roles ----
+
+--- function myRecord()   { return /databases/$(database)/documents/users/$(request.auth.uid); }
+// The role is read from the person's staff record. A switched-off record (active == false) has no role.
+
+--- function myRec()      { return signedIn() && exists(myRecord()) ? get(myRecord()).data : {}; }
+// Draft 0.76: the staff record is read once per check (let), so a rule stays well under Firestore's 1000-step limit.
+
+--- function isDirector() { return role() in ['director', 'branchDirector']; }
+// Draft 1.07: Branch Directors get Director powers (limited to their branches in the app); isTopDirector() is the Director only
+
+--- function anyStaff()   { return role() != null && role() != 'ai'; }
+// Any active staff record with a role (every role, including IT).
+
+--- function staffAdmin() { return isDirector() || isHR(); }
+// Staff accounts: Director and HR. HR can't create, edit or promote anyone to Director.
+
+--- function presetFor(r) {
+// ---- Page access (Draft 0.12) ----
+// Draft 0.76: only the role's own list is built (was one map of every role's list, built on every check).
+// KEEP IN STEP WITH PRESETS in lib/access.js.
+
+--- 'bulkUpload.view', 'bulkUpload.edit', 'offlineInquiries.view', 'offlineInquiries.edit', 'claims.view', 'claims.edit', 's
+// Draft 1.22: claims
+
+--- 'bookingSettings.edit', 'split.v2']
+// Draft 1.01: bookingSettings.edit
+
+--- 'inventory.view', 'inventory.edit', 'split.v2']
+// Draft 1.20: inventory
+
+--- : r == 'marketing' ? ['owners.view', 'portfolio.view', 'bookings.view', 'newOwnerListings.view', 'newOwnerListings.edit'
+// Draft 0.94: agents
+
+--- : r == 'housekeeping' ? ['split.v2']
+// Draft 0.78
+
+--- function roleDoc(r)     { return /databases/$(database)/documents/roles/$(r); }
+// Draft 0.17: the Director can change a role's usual pages and make new roles on the Roles page, saved in roles/{id}.
+
+--- function roleDefault(r) {
+// Draft 0.76: the preset is built only when there is no saved list (get()'s default was always built).
+
+--- function permsFor(rec, r) { return r == null ? [] : (r == 'ai' ? roleDefault('ai') : ('perms' in rec ? rec.perms : roleD
+// The person's ticks: saved on their record, or their role's usual pages.
+
+--- function canIn(p, r, ps) { return r == 'director' || (r == 'branchDirector' && !(p in bdDenied())) || p in ps || (r != '
+// Draft 0.76: can() reads the record once; canIn() checks a list already read; canAny() checks several names at once.
+
+--- function aiViewPerms() { return ['owners.view', 'portfolio.view', 'bookings.view', 'newOwnerListings.view', 'aiIssues.vi
+// Every name roles/ai may hold. KEEP IN STEP WITH AI_VIEW_PERMS in lib/access.js.
+
+--- function legacyIn(p, ps) {
+// A list saved before Draft 0.73 (no 'split.v2'): Portfolio View/Edit also give Owners and Bookings View/Edit, and Tenant Leads View gives Bookings…
+
+--- function finEdit()    { let rec = myRec(); let r = roleOf(rec); return r in ['director', 'branchDirector'] || permsFor(r
+// Finance data: any Finance page lets them read it; any Finance page ticked for Edit lets them change it.
+
+--- function staff()      { let rec = myRec(); let r = roleOf(rec); return r in ['director', 'branchDirector', 'it'] || perm
+// Finance-data readers, plus IT (view-only on everything, as before).
+
+--- function isOps()      { return can('offlineInquiries.view') && role() != 'ai'; }
+// Offline Inquiries page: works the inquiries assigned to them (Create booking, tenants, direct bookings).
+
+--- function portfolioViewer() { return canAny(['portfolio.view', 'portfolio.edit']); }
+// Portfolio: View reads owners, properties, units and bookings.
+// Draft 0.76: Full includes Base
+
+--- function ownersViewer()    { return can('owners.view'); }
+// Draft 0.73: Owners Base read names and contact (private/contact); Owners Full (or Bulk Upload Edit) everything.
+
+--- function ownerCredsOk() {
+// Draft 1.04: Owners · Credentials. Older lists (no 'split.v3'): Owners Full or Bulk Upload Full give it.
+
+--- function guestFull()       { return canAny(['bookings.edit', 'offlineInquiries.edit']); }
+// Guest and tenant personal data: Bookings Full or Tenant Leads Full (Accounting edit through the catch-all).
+
+--- function bulkEzee() { return !isAI() && can('bulkUpload.edit'); }
+// Draft 1.12: Bulk Upload Full: New bookings (eZee) and Cancel bookings (eZee)
+
+--- function portfolioAdder()  { return role() in ['operations', 'marketing', 'procurement'] && portfolioViewer(); }
+// Operations, Marketing and (Draft 0.66) Procurement with Portfolio View may also add properties, units and owners (no terms or bank details).
+
+--- function isMkt()      { return role() == 'marketing' && portfolioViewer(); }
+// Marketing with Portfolio View also edit names and details (Khairul 27 Oct).
+
+--- function listingViewer()   { return can('newOwnerListings.view'); }
+// New Owner Listings.
+
+--- function listingMover()    { return isDirector() || role() in ['procurement', 'operations']; }
+// Draft 0.51: lead statuses Draft 0.66: Operations too
+
+--- function docPath(col, id)    { return /databases/$(database)/documents/$(col)/$(id); }
+// ---- Paths and writes ----
+
+--- function stampOnly() {
+// Draft 0.57: a Director stamping states. Only `state` (a string) or `states` (a list) changes.
+
+--- function statementPath(unitId, month) {
+// ---- Month-end: completion is per unit, statements/{unitId}_{month} ----
+
+--- || (exists(approvalPath(unitId, month))
+// Finance sent it to the Director: its numbers are frozen until approved, sent back or pulled back.
+
+--- function assignedToMe(inqId) { return opsRole() || get(docPath('offlineInquiries', inqId)).data.get('assignedToUid', nul
+// ---- Operations: inquiries, Create booking, direct bookings ----
+// Draft 1.31: Operations staff work every tenant lead, not only the ones assigned to them (always used behind isOps())
+
+--- function bookingPaidNow(bId) {
+// True only inside the Create booking transaction: offline_{id} doesn't exist before and does after.
+
+--- function opsBooking(inqId, tenantId) {
+// Operations write a tenant only through Create booking on an inquiry assigned to them, and only the tenant it points at.
+
+--- function directBookingMadeNow(bookingId, tenantId) {
+// True only inside the transaction that creates this direct booking (offline_BK-0001) for this tenant.
+
+--- function myIssueTag() {
+// ---- Issues: the tag each role answers to ('Admin' has no sign-in role yet) ----
+
+--- .get(role(), exists(roleDoc(role())) ? get(roleDoc(role())).data.get('name', '-') : '-');
+// a role made on the Roles page is tagged by its name
+
+--- function maintRole()   { return myIssueTag().trim().lower() == 'maintenance'; }
+// Draft 1.19: the custom role named "Maintenance" (Settings > Roles, any capitals); Aircon Service staff (lib/aircon.js)
+
+--- function canSeeIssue(d) { return anyStaff() && (d.raisedByUid == request.auth.uid || request.auth.uid in d.get('assignee
+// Draft 0.80: people tagged on the ticket (assigneeUids) too. Cheap checks first (1000-step limit per request).
+
+--- function worksIssue(d) { return request.auth.uid in d.get('assigneeUids', []) || isDirector() || myIssueTag() in d.tags;
+// Draft 0.80: who works a ticket (In progress, tags, edit, complete): Directors, the tagged roles, the tagged people
+
+--- function billingWriter() { return isDirector() || can('expenses.edit'); }
+// Draft 0.80: Accounting (Expenses Edit tick) and Directors: charge the owner for a completed Customer ticket
+
+--- function complaintAfter(id) { return getAfter(docPath('complaints', id)).data; }
+// ---- Complaints ----
+
+--- function dirSide(id) {
+// Draft 0.38: a Director complaint is between the Directors and the HR person who sent it (fromId), not all of HR Draft 0.40: reads the complaint…
+
+--- match /{parent=**}/private/{docId} {
+// ================= Shared: private data, accounts, counters, logs =================
+// Personal data lives only in {doc}/private/main.
+
+--- && parent[0] != 'cohEvaluations' && parent[0] != 'owners'
+// Draft 0.73: owners follow Owners Full
+
+--- && parent[0] != 'agents';
+// Draft 0.94: agents' bank details have their own rule (Accounting read only)
+
+--- allow read: if (guestFull() || finOrDir() || bulkEzee()) && resource.data.get('kind', '') == 'tenant';
+// Returning tenant search: collectionGroup('private') where kind == 'tenant'.
+// Draft 0.73: Full only. 1.12: Bulk Upload (returning tenant)
+
+--- function bdStaffOk(d) {
+// Draft 1.07: a staff record a Branch Director may write: never a Director, at least one branch, and only branches of their own.
+
+--- function permsOk() { return !('perms' in request.resource.data) || request.resource.data.perms is list; }
+// Page ticks, when saved, are a list.
+
+--- allow read: if anyStaff();
+// Agreement renewals: everyone picks who is in charge of an agreement from the staff list.
+
+--- allow create: if permsOk() && isBD() && bdStaffOk(request.resource.data);
+// Draft 1.07: Branch Directors add and edit staff only inside their own branches (Branch Directors too); never Directors.
+
+--- allow update: if signedIn() && request.auth.uid == uid && changed().hasOnly(['properties']) && isBD()
+// Draft 1.07: a Branch Director's own property list follows their branches (lib/firebase.js profileOf).
+
+--- allow update: if isTopDirector() && permsOk() && (uid != request.auth.uid
+// A Director cannot remove their own Director role or switch themselves off (no lock-out).
+
+--- allow update: if isHR() && permsOk() && uid != request.auth.uid
+// HR: anyone except Directors and themselves, and never to Director.
+
+--- allow update: if signedIn() && !isAI() && request.auth.uid == uid && changed().hasOnly(['lastLoginAt']);
+// Sign-in stamps lastLoginAt on your own record (Team activity).
+
+--- allow update: if signedIn() && request.auth.uid == uid && changed().hasOnly(['properties'])
+// Draft 0.63 (lost in a later merge, put back in 0.76): whoever adds a property gets it on their own list.
+
+--- match /drafts/{draftId} {
+// Form drafts on your own account (New booking > Save draft, 16 Nov 2026). Only you; small docs only.
+
+--- match /roles/{rid} {
+// Roles page (Director only). Everyone signed in reads, so the app can show names and usual pages after sign-in.
+
+--- allow create, update: if isTopDirector() && rid == 'ai' && request.resource.data.perms is list
+// Draft 0.74: the AI Agent's pages, view levels only
+
+--- match /maintenanceSheet/{docId} {
+// Draft 0.84: Maintenance Master Record Google Sheet settings (lib/maintenance-sheet.js).
+
+--- allow write: if docId.matches('b_[A-Za-z0-9]+') && (isTopDirector() || (isBD() && request.resource.data.get('branchId', 
+// Draft 1.06: one Sheet per branch, maintenanceSheet/b_{branchId} (Branch Management > Links). An empty URL turns it off.
+
+--- match /config/claims {
+// Draft 1.22: claims settings. Every staff member reads it (a new claim starts at Submitted or Checking by it); the Director writes.
+
+--- match /config/ownerLeadDefaults {
+// Owner Leads defaults (Draft 0.70): read by whoever starts a listing; written by Directors (config/{docId} above).
+
+--- match /config/driveStates {
+// State Drive folders (Draft 0.75): Settings > States. Directors and Operations write; all staff read.
+
+--- match /branches/{id} {
+// Draft 1.05 (23 Nov 2026): Settings > Branch Management.
+
+--- && (!isBD() || (resource != null && id in myBranches() && request.resource.data.propertyIds.hasAll(resource.data.get('pr
+// Draft 1.07: Branch Directors edit only their own branches, never create one or take a property out
+
+--- match /config/driveUnits {
+// Draft 0.79: a property's own units folder (Property > Overview)
+
+--- match /config/invoiceDefaults {
+// Booking invoice defaults (Draft 0.71): read by whoever makes a booking; written by Directors only.
+
+--- function settingsWriter() { return isTopDirector() || can('bookingSettings.edit'); }
+// Draft 1.02: Booking settings > Booking sources and Other fees (lib/booking-settings.js).
+
+--- match /config/oneToOne {
+// One To One Session (Draft 0.62): the venues HR picks from on Performance > One To One Session.
+
+--- match /oneToOneForms/{id} {
+// One To One Session forms (Draft 1.13): one per person per quarter, typed and saved by HR / Directors.
+
+--- match /config/unitTypes {
+// Unit types added with "+ Add type" on Add unit: anyone who can add or edit units may add to the list.
+
+--- match /counters/{name} {
+// Numbered IDs (LD-, TEN-, IS-, BK-, CP-, DC-, NL-): taken one at a time inside a transaction.
+
+--- || (name == 'claims' && anyStaff());
+// Draft 1.22
+
+--- allow read: if name == 'offlineBookings' && (finOrDir() || isOps() || bulkEzee());
+// Direct bookings.
+
+--- allow read: if name == 'staffComplaints' && anyStaff();
+// Complaints.
+
+--- allow read: if name == 'advances' && anyStaff();
+// Salary advances (Draft 0.42).
+
+--- allow read: if name == 'newOwnerListings' && listingEditor();
+// New owner listings.
+
+--- match /updates/{id} {
+// What's New: every staff member reads the updates; only a Director posts, edits or deletes them.
+
+--- allow create, update, delete: if can('whatsNew.edit');
+// Draft 0.87: the What's New tick (Directors always). KEEP IN STEP WITH whatsNew in lib/access.js.
+
+--- match /announcements/{id} {
+// HR Announcements (Draft 0.37, 5 Nov 2026). Posted by HR and Directors to Everyone or chosen roles (role ids).
+
+--- match /views/{uid} {
+// Opened: once per person (no update), only for an announcement meant for them
+
+--- match /announcementReads/{uid} {
+// Each person's own list of announcements they have opened (dashboard banner, Unread filter)
+
+--- match /auditLog/{id} {
+// Every role writes its own audit entries; an anonymous complaint is logged with NO uid.
+
+--- match /userPrefs/{uid} {
+// Appearance: userPrefs/{uid} = { brand, mode, custom, updatedAt }. Each person reads and writes only their own.
+
+--- match /avatars/{uid} {
+// Profile pictures: avatars/{uid} = { src, updatedAt }, a 128 px square data URL. Each person writes only their own.
+
+--- match /brandLogos/{key} {
+// Brand logos: brandLogos/light and brandLogos/dark, a data URL each (<= 512 px). Director edits.
+
+--- match /properties/{propertyId} {
+// ================= Setup data (Portfolio) =================
+// Finance/Directors write. Operations, Procurement and Marketing read the parents only (no terms, rates or owners' private data).
+
+--- allow read: if staff() || portfolioViewer() || isHR();
+// Draft 0.74: the AI Agent with Properties Base (portfolioViewer). Draft 0.79: HR again (0.65, lost in a merge)
+
+--- allow get: if maintRole() && propertyId in myRec().get('properties', []);
+// Draft 1.19: Aircon Service form, one property at a time
+
+--- allow create: if portfolioEditor();
+// Draft 0.77: was `allow write: if portfolioEditor()`, which also let every Portfolio/Accounting editor delete a property.
+
+--- allow delete: if isDirector();
+// the page only offers it for properties with no units and no history
+
+--- allow update: if portfolioAdder() && changed().hasOnly(['summaryMarks']);
+// The batch that adds a unit notes it on its property (summaryMarks); the only change Operations may make.
+
+--- allow update: if isMkt() && changed().hasOnly(['name', 'info', 'updatedAt', 'updatedBy', 'summaryMarks'])
+// Marketing also edit the name and details (Khairul 27 Oct); never the short code or anything money.
+
+--- allow create: if portfolioAdder() && v == '2000-01_default' && createdNow('properties', propertyId)
+// Operations: only the default OTA rates, only in the batch that creates the property.
+
+--- allow delete: if isDirector();
+// Draft 0.77: only when the property itself is deleted
+
+--- match /sharedRates/{v} {
+// One set of fees and rates for every property (Draft 0.60). Add-only versions, like rateVersions above.
+
+--- allow read: if staff() || portfolioEditor() || listingViewer();
+// Draft 0.66: owner listing viewers too (the rental type picks an arrangement)
+
+--- allow update: if changed().hasOnly(['aircons', 'airconList', 'airconsAt', 'airconsBy', 'airconsByName'])
+// Draft 1.20: Aircon Service staff set how many aircons a unit has (only these fields, their own properties; Directors all).
+
+--- allow read: if maintRole() && resource.data.get('propertyId', '') in myRec().get('properties', []);
+// Draft 1.19: Aircon Service form (own properties)
+
+--- allow delete: if isDirector();
+// safe delete: the page only offers it for units with no history
+
+--- allow create: if portfolioAdder() && newKeysOnly(['propertyId', 'state', 'unitCode', 'ezeeRoomMatch', 'aliases', 'ownerI
+// Operations: no terms (arrangement, fixed rent, fees).
+
+--- allow update: if isMkt() && changed().hasOnly(['aliases', 'info', 'updatedAt', 'updatedBy'])
+// Marketing edit unit details and eZee names; not the owner link, status or terms.
+
+--- allow update: if stampOnly();
+// Draft 0.57: Stamp states (a Director copies the property's state onto the record; nothing else changes)
+
+--- allow delete: if isDirector();
+// only when a unit is safe-deleted
+
+--- match /owners/{ownerId} {
+// The owner parent holds bankLast4 (not shown to portfolio viewers); Operations create it with none.
+
+--- allow update: if changed().hasOnly(['states', 'propertyIds'])
+// Draft 0.63 (lost in a later merge, put back in 0.76): Operations and Marketing also save `propertyIds` (the properties of the owner's units; staff…
+
+--- allow read: if !isAI() && (staff() || portfolioViewer() || ownersViewer());
+// Draft 0.74: holds bankLast4, so never the AI
+
+--- allow delete: if isDirector();
+// safe delete: the page only offers it for owners with no units
+
+--- allow update: if (portfolioAdder() || isMkt()) && changed().hasOnly(['states']) && request.resource.data.states is list
+// Draft 0.57: an owner's `states` (the states of their units) is worked out again after Operations or Marketing save a unit
+
+--- allow update: if stampOnly();
+// Draft 0.57: Stamp states (a Director copies the property's state onto the record; nothing else changes)
+
+--- match /private/{docId} {
+// Operations write name and contact details once, in the batch that creates the owner, and never read them back.
+
+--- allow read, write: if docId == 'contact' && ownersFull();
+// Draft 0.73: Owners Full: everything (main) and the contact part.
+
+--- allow create: if (portfolioAdder() || ownersFull()) && docId == 'main' && createdNow('owners', ownerId)
+// Adding an owner (Operations, Marketing, Procurement): both parts written once, in the batch that creates the owner; private/main is never read back.
+
+--- allow read: if (ownersViewer() || isMkt()) && docId == 'contact';
+// Owners Base (and Marketing, Operations as before): names and contact only.
+
+--- allow create, update: if isMkt() && docId == 'contact' && request.resource.data.updatedBy == request.auth.uid
+// Marketing change names and contact details (Khairul 27 Oct), in the contact part only.
+
+--- match /importBatches/{id} {
+// ================= Finance: bookings and month-end =================
+// eZee uploads. Operations read the latest for "Last eZee upload" on their dashboard.
+
+--- allow create: if finOrDir() || bulkEzee();
+// Draft 1.12
+
+--- allow update: if stampOnly();
+// Draft 0.57: Stamp states (a Director copies the property's state onto the record; nothing else changes)
+
+--- match /bookings/{reservationNo} {
+// ===== Role dashboards (dash): Operations read today's check-ins/outs (parent docs only, no write).
+// Locked months are protected by the app posting changes as adjustments (CSV-13); Edit on a completed month goes through a Director Override revision.
+
+--- allow read, create, update: if bulkEzee();
+// Draft 1.12: Bulk Upload > New bookings / Cancel bookings (eZee)
+
+--- allow read: if !isAI() && canAny(['bookings.view', 'bookings.edit']);
+// Draft 1.09: Portfolio > Bookings > eZee bookings (Bookings Base or Full; never the AI Agent)
+
+--- allow delete: if finOrDir() && resource.data.status == 'cancelled' && resource.data.get('removedByHand', null) != null;
+// Draft 0.24 (Khairul): only a booking already removed by hand on Month-end (cancelled + removedByHand), by Finance/Director
+
+--- allow update: if stampOnly();
+// Draft 0.57: Stamp states (a Director copies the property's state onto the record; nothing else changes)
+
+--- match /private/{docId} {
+// Draft 1.09: the guest's name on the eZee bookings tab (Accounting and Directors already read it through the catch-all)
+
+--- allow read, write: if docId == 'main' && bulkEzee();
+// Draft 1.12: the guest's name, saved with the eZee booking
+
+--- match /payoutHistory/{id} {
+// Each unit's payout per month: completed statements, and Finance's past statements uploaded as reference.
+
+--- allow update: if stampOnly();
+// Draft 0.57: Stamp states (a Director copies the property's state onto the record; nothing else changes)
+
+--- match /months/{id} {
+// months/{propertyId}_{month}: open -> partial -> completed as units are completed, plus a `summary` field.
+
+--- allow update: if finOrDir() && (resource.data.status != 'completed' || isDirector())
+// Once completed, only a Director may change the status (Override / unit reopen).
+
+--- allow create: if finOrDir()
+// Summary-only writes, on any month.
+
+--- allow create: if finOrDir() && newKeysOnly(['propertyId', 'state', 'month', 'poolZero'])
+// Pool Sharing check (Draft 0.46): "Confirmed 0 bookings" per unit, with who and when (poolZero only).
+
+--- allow update: if finOrDir() && resource.data.get('status', 'open') != 'completed'
+// Approve & complete on a summary-only month document (no status yet means open).
+
+--- allow update: if stampOnly();
+// Draft 0.57: Stamp states (a Director copies the property's state onto the record; nothing else changes)
+
+--- allow delete: if isDirector() && resource.data.get('propertyId', '') is string && resource.data.get('propertyId', '') !=
+// Draft 0.77: a deleted property's month summaries (the Properties list writes one per property each month, even with no units).
+
+--- match /unitMonths/{id} {
+// ===== Month summaries (scale): unitMonths/{unitId}_{month}, worked out once by lib/summaries.js. Never deleted.
+
+--- allow create: if bulkEzee() && request.resource.data.keys().hasOnly(['propertyId', 'month', 'unitId', 'dirtyRev', 'stale
+// Draft 1.12: an eZee save marks the unit's month to be worked out again (summary-data.js markDirty); nothing else
+
+--- allow update: if stampOnly();
+// Draft 0.57: Stamp states (a Director copies the property's state onto the record; nothing else changes)
+
+--- allow create: if finOrDir()
+// Draft 0.80: a maintenance charge (source.issueId, from Expenses > Maintenance) is made only by Accounting / Directors and carries its Invoice No.
+
+--- allow update: if finOrDir()
+// Automatic Brought Forward lines are only rewritten by Approve & complete / Reopen (auto stays true).
+
+--- allow update: if stampOnly();
+// Draft 0.57: Stamp states (a Director copies the property's state onto the record; nothing else changes)
+
+--- allow delete: if false;
+// "Remove" sets deleted = true
+
+--- allow read: if staff() || bulkEzee();
+// Draft 1.12: a completed month is left alone by the eZee upload
+
+--- allow create: if isDirector() && request.resource.data.revision == 1 && request.resource.data.status == 'completed';
+// Approve & complete, one unit at a time. Only a Director completes (Finance sends to the Director: approvals below).
+
+--- allow update: if isDirector()
+// Director reopens one unit: same revision, status 'reopened', and the revision is saved first.
+
+--- allow update: if isDirector()
+// Director Override (completing a reopened unit again): revision goes up by one, the old one saved first.
+
+--- allow update: if (isDirector() || isFinance())
+// Owner payment (Draft 0.18, Invoices & Receipts): Finance or a Director marks a completed statement Paid (pay slip in Drive); only a Director sets…
+
+--- allow update: if stampOnly();
+// Draft 0.57: Stamp states (a Director copies the property's state onto the record; nothing else changes)
+
+--- match /approvals/{id} {
+// Finance sends a unit's statement to the Director (Statement Approvals page).
+
+--- allow read: if staff() || bulkEzee();
+// Draft 1.12
+
+--- allow update: if stampOnly();
+// Draft 0.57: Stamp states (a Director copies the property's state onto the record; nothing else changes)
+
+--- match /offlineInquiries/{id} {
+// ================= Operations: inquiries, tenants, offline bookings, Issues =================
+// Directors log inquiries; Finance and Directors read all; IT reads the parent only (no contact details); Operations read and update only the ones…
+
+--- allow read: if finOrDir() || isIT() || (isOps() && (opsRole() || resource.data.assignedToUid == request.auth.uid));
+// Draft 1.31: Operations read all
+
+--- allow update: if isDirector() && request.resource.data.status in ['new', 'interested', 'considering', 'uninterested', 'b
+// Directors: anything, including (re)assigning.
+
+--- allow update: if isFinance()
+// Finance: status, notes, booking; not the assignee.
+
+--- allow update: if isOps() && (opsRole() || resource.data.assignedToUid == request.auth.uid)
+// The assignee: status, history and (only in Create booking) the tenant and booking links.
+// Draft 1.31: any Operations staff
+
+--- || (!changed().hasAny(['tenantId', 'bookingId']) && request.resource.data.status == 'booked' && bookingPaidNow(resource.
+// Draft 0.71: Awaiting payment booking finished -> the inquiry becomes booked
+
+--- allow update: if stampOnly();
+// Draft 0.57: Stamp states (a Director copies the property's state onto the record; nothing else changes)
+
+--- allow delete: if resource.data.get('bookingId', null) == null && resource.data.get('status', '') != 'booked' && isDirect
+// Draft 1.27: a lead with no booking, Directors only (Tenant leads > open a lead > Delete)
+
+--- match /private/{docId} {
+// Contact details: Finance/Directors through the catch-all; the assignee here.
+
+--- match /tenants/{tenantId} {
+// Written by Finance/Directors, and by Operations only inside Create booking (opsBooking, lastInquiryId) or a direct booking (directBookingMadeNow,…
+
+--- allow update: if changed().hasOnly(['propertyIds']) && request.resource.data.propertyIds is list
+// Draft 0.63 (lost in a later merge, put back in 0.76): after a booking is saved, the booking's property is added to the tenant's `propertyIds`…
+
+--- allow read: if finOrDir() || isOps() || bulkEzee();
+// Draft 1.12
+
+--- allow update: if stampOnly();
+// Draft 0.57: Stamp states (a Director copies the property's state onto the record; nothing else changes)
+
+--- allow read: if isOps() && guestFull();
+// Draft 0.73: tenant personal data, Full only
+
+--- allow update: if docId == 'main' && changed().hasOnly(['propertyIds'])
+// Draft 0.63 (put back in 0.76): the same list on private/main (the tenant search reads it)
+
+--- allow read: if isAI() && docId == 'contact' && can('bookings.view');
+// Draft 0.74: name, phone, email only
+
+--- allow read, update: if bulkEzee() && docId in ['main', 'contact'];
+// Draft 1.12: Fill in blank details on a booking from an eZee row (the tenant's name, phone, IC, contact)
+
+--- match /offlinePayments/{id} {
+// Offline payments (Finance > Offline Payments): submitted and checked by Finance/Director.
+
+--- function partOk(x) {
+// Draft 1.03: Rental / Utilities parts.
+
+--- function pOk(d, i)  { return d.parts.size() <= i || partOk(d.parts[i]); }
+// Draft 1.11: up to 8 lines (rules can't loop, so each place is written out)
+
+--- allow read: if can('offlinePayments.view') || can('offlinePayments.edit') || (can('bookings.view') && !isAI());
+// Draft 0.73: a booking's payments (not the AI, 0.74)
+
+--- && partsOk(request.resource.data);
+// Draft 1.03
+
+--- allow update: if can('offlinePayments.edit') && (!changed().hasAny(['parts', 'billIds']) || partsOk(request.resource.dat
+// Draft 1.03
+
+--- allow create: if (finOrDir() || isOps() || can('bookingForms.view')) && request.resource.data.createdBy == request.auth.
+// Draft 1.03: the people who lodge utility bills (Operations) record a payment that pays bills, as Pending (Accounting checks it).
+
+--- allow create: if (isOps() || finOrDir() || bulkEzee()) && request.resource.data.createdBy == request.auth.uid && request
+// The Booking Form saves the booking's payment here (Pending), in the same write as the booking itself.
+
+--- || bookingPaidNow(request.resource.data.bookingId));
+// Draft 0.71: paid later, when an Awaiting payment booking is finished
+
+--- allow update: if role() == 'operations' && can('offlinePayments.view') && resource.data.status == 'Unknown' && request.r
+// Operations fill in a payment that has no receipt (status Unknown): saving it makes it Edited, and Finance is told.
+
+--- allow update: if stampOnly();
+// Draft 0.57: Stamp states (a Director copies the property's state onto the record; nothing else changes)
+
+--- allow delete: if isDirector() || (can('offlinePayDelete.view') && can('offlinePayments.edit'));
+// Draft 0.72: only a Director deletes a payment (the page writes an audit line with what it was)
+// Draft 1.30: or staff with the 'offlinePayDelete.view' tick plus Offline Payments Full (no role has it to start)
+
+--- function hkAdmin()   { return isDirector() || opsRole(); }
+// Draft 1.25: Housekeeping. See the top of this file. KEEP IN STEP WITH lib/cleaning-access.js and lib/cleaning.js.
+
+--- allow create: if hkAdmin() && rqOk(request.resource.data) && request.resource.data.source == 'staff' && request.resource
+// Added by hand (a tenant who called). Requests from the tenant link are made by the server only.
+
+--- allow update: if hkAdmin() && hkProp(resource.data.get('propertyId', '')) && rqOk(request.resource.data)
+// Operations: assign (or re-assign, change the day / slot / type), reject, cancel, mark done. Only an open one; where it is and who asked never change.
+
+--- allow update: if isHK() && resource.data.get('assignedUid', '') == request.auth.uid && resource.data.status == 'assigned
+// The housekeeper it is assigned to marks it done
+
+--- match /airconServices/{recId} {
+// Draft 1.19: Aircon Service records (Operations > Aircon Service). See the top of this file.
+
+--- function acProp(pid) { return isDirector() || pid in myRec().get('properties', []); }
+// By property: Directors every record, others only the properties on their staff record (as utilityBills myProp)
+
+--- function acDateOk(s) {
+// 'YYYY-MM-DD', not after today in Malaysia time (UTC+8)
+
+--- allow update: if airconStaff() && acProp(resource.data.get('propertyId', '')) && acOk(request.resource.data)
+// Anyone with access edits; who made it and when never change
+
+--- match /utilityBills/{billId} {
+// Utility bills (Operations > Booking Forms > Utility Lodgment Form, the offline payment form, the booking drawer).
+
+--- function myProp(pid)  { return isDirector() || pid in myRec().get('properties', []); }
+// By property: Directors every bill, others only the properties on their staff record
+
+--- function payLinkOk() {
+// The payment named in lastPaymentId was created, changed or deleted in this same batch, and paymentIds gains or loses only it
+
+--- allow update: if changed().hasOnly(['lines', 'total', 'status', 'updatedAt', 'updatedBy', 'updatedByName'])
+// Field checks come first and the role checks last in each rule below: role checks are costly and Firestore stops at 1000 steps per request (a batch…
+
+--- allow update: if changed().hasOnly(['emailedAt', 'emailedByName', 'driveFolder']) && myProp(resource.data.get('propertyI
+// Emailed to the tenant / the bill's Drive folder
+
+--- allow update: if changed().hasOnly(['paid', 'status', 'paymentIds', 'lastPaymentId', 'updatedAt'])
+// Paid by an offline payment changed in the same batch (or Accounting / Directors on their own)
+
+--- allow delete: if resource.data.get('paymentIds', []).size() == 0 && myProp(resource.data.get('propertyId', '')) && (bill
+// Removed only with no payments linked (also with its booking, when a cancelled booking is deleted)
+
+--- allow update: if stampOnly();
+// Draft 0.57: Stamp states (a Director copies the property's state onto the record; nothing else changes)
+
+--- match /ownerBookingRequests/{id} {
+// Not the bookings collection: Finance's month-end reads bookings, and these are paid from eZee.
+
+--- function customFeesOk() {
+// Draft 1.02: customFees (amounts in custom fees) is a map of at most 30. On an update only checked when it changes.
+
+--- function invoiceTermsOk(t) {
+// Draft 1.01: offlineBookings/{id}.invoiceTerms = { text, savedAt, savedByUid, savedByName, fromDefault }
+
+--- function invoiceWriter() {
+// Draft 1.01: who may save invoiceTerms = who can read the booking and download its invoice: Bookings Base or Full, Tenant Leads (isOps), Accounting…
+
+--- allow update: if changed().hasOnly(['invoiceTerms']) && invoiceTermsOk(request.resource.data.invoiceTerms) && invoiceWri
+// Draft 1.01: the T&Cs the booking was invoiced with (invoice popup: saved on download, or Reset to default).
+
+--- allow read: if finOrDir() || isOps() || portfolioViewer() || can('bookings.view') || bulkEzee();
+// 1.12: bulkEzee
+
+--- allow update: if bulkEzee() && !changed().hasAny(['createdBy', 'createdAt', 'source', 'inquiryId', 'bookingNo', 'tenantI
+// Draft 1.12: Bulk Upload eZee: fill in a booking's details from an eZee row (who made it, its no., tenant and property stay), or cancel it with its…
+
+--- allow create: if isOps() && bookingId == 'offline_' + request.resource.data.inquiryId && customFeesOk()
+// Operations: Create booking on their own inquiry (the inquiry must point back and be booked in the same write).
+
+--- || (request.resource.data.get('status', '') == 'pending' && getAfter(docPath('offlineInquiries', request.resource.data.i
+// Draft 0.71: saved as Awaiting payment; the inquiry stays Interested (Pending payment)
+
+--- allow update: if isOps() && assignedToMe(resource.data.inquiryId)
+// ...and adding the eZee reservation no. later.
+
+--- allow update: if can('bookings.edit') && !changed().hasAny(['createdBy', 'createdAt', 'source', 'inquiryId', 'bookingNo'
+// Operations edit any booking's details (Portfolio > Bookings > open a booking); who, source and the inquiry link stay as they were.
+
+--- && customFeesKept();
+// Draft 1.02
+
+--- allow update: if can('earlyTermination.edit') && resource.data.get('status', '') != 'cancelled'
+// Draft 1.00: Early termination tick: end a stay early, add the tenant's notice images, record the deposit refund.
+
+--- allow create: if (finOrDir() || isOps() || bulkEzee()) && bookingId.matches('offline_BK-[0-9]+') && customFeesOk()
+// Direct booking (Portfolio > Bookings > + New booking).
+
+--- allow create: if finOrDir() && bookingId.matches('offline_[A-Z0-9]+-[0-9]+') && request.resource.data.source == 'import'
+// Willow Booking Details bulk upload (Portfolio > Bulk Upload): Finance or a Director, offline_{booking no.} such as offline_DM-014.
+
+--- allow delete: if (finOrDir() || can('bookings.edit')) && resource.data.get('status', '') == 'cancelled';
+// Draft 0.36: delete for good, only a cancelled booking (the page also checks no payment is recorded).
+
+--- allow update: if stampOnly();
+// Draft 0.57: Stamp states (a Director copies the property's state onto the record; nothing else changes)
+
+--- match /private/{doc} {
+// Door passcodes for the booking (Booking Form), and the guest on imported bookings. Draft 0.73: read with Full only.
+
+--- allow read: if finOrDir() || (isOps() && guestFull()) || bulkEzee();
+// 1.12: bulkEzee
+
+--- allow read: if isAI() && doc == 'contact' && can('bookings.view');
+// Draft 0.74: guest name, phone, email
+
+--- allow update: if finOrDir() || isOps() || bulkEzee();
+// 1.12: bulkEzee
+
+--- match /issues/{id} {
+// Issues: seen by the tagged roles, the person who raised it and Directors.
+
+--- allow update: if changed().hasOnly(['hideFromOwner', 'audit', 'updatedAt'])
+// Draft 1.17: Owner Portal hide / show (cheap field checks first, role check last)
+
+--- allow read: if canSeeIssue(resource.data) || (isAI() && can('aiIssues.view'))
+// Draft 0.74
+
+--- || (resource.data.get('type', '') == 'customer' && billingWriter());
+// Draft 0.80: Accounting / Directors read completed Customer tickets (Expenses > Maintenance, Master Record) Draft 0.85: every Customer ticket (In…
+
+--- && request.resource.data.get('assigneeUids', []) is list && request.resource.data.get('assigneeUids', []).size() <= 20
+// Draft 0.80: People (at most 20) and Area; no completion or billing at raise time
+
+--- && request.resource.data.get('reportDate', '') is string && request.resource.data.get('reportDate', '').size() <= 10
+// Draft 0.88: the Date (YYYY-MM-DD) the problem was reported; Draft 0.89: the Deadline (YYYY-MM-DD)
+
+--- allow update: if resource.data.status in ['open', 'progress', 'done']
+// A comment (anyone who can see it): counters, last poster and the ticket's audit trail.
+
+--- allow update: if resource.data.status in ['open', 'progress']
+// In progress, tags and Mark completed: Directors and the tagged roles (Draft 0.80: and the tagged people).
+
+--- allow update: if resource.data.status in ['open', 'progress']
+// Draft 0.47: title, description, property and the task system column (tmsStatus), from the Issues page or the task system (TMS), with or without a…
+
+--- 'assigneeUids', 'assignees', 'area', 'driveFolderUrl', 'driveFolderId', 'reportDate', 'deadline'])
+// Draft 0.88: reportDate; 0.89: deadline
+
+--- allow update: if resource.data.status in ['open', 'progress']
+// Draft 0.82: Change to Customer (In-house ticket, open or in progress): type, property, unit, tags, people and area in one write.
+
+--- allow update: if resource.data.status in ['open', 'progress']
+// Draft 0.80: Mark completed on a Customer ticket (same people as above): the completion record, billing pending, done by me.
+
+--- allow update: if resource.data.status == 'done' && resource.data.get('type', '') == 'customer' && 'completion' in resour
+// Draft 0.84: Accounting / Directors save edits made in the Maintenance Google Sheet (completed Customer ticket): area, completion.actionDate,…
+
+--- allow update: if resource.data.status == 'done' && resource.data.get('type', '') == 'customer' && 'completion' in resour
+// Draft 0.80: Accounting / Directors charge the owner (billing), or edit the charge (billing and completion.cost).
+
+--- allow update: if resource.data.status == 'done'
+// Draft 0.80: Reopen (Directors only, with a reason): back to In progress; the completion is kept in completionHistory; refused while the owner is…
+
+--- allow update: if resource.data.status != 'deleted'
+// Delete ticket: Directors only, any status. Marked deleted with a reason, never removed; nothing changes it after.
+
+--- allow update: if stampOnly();
+// Draft 0.57: Stamp states (a Director copies the property's state onto the record; nothing else changes)
+
+--- allow delete: if resource.data.status == 'deleted' && isDirector();
+// Draft 0.86: a Director removes a Cancelled (deleted) ticket for good (Expenses > Maintenance, Cancelled)
+
+--- allow read: if canSeeIssue(get(docPath('issues', id)).data) || (isAI() && can('aiIssues.view'))
+// Draft 0.74
+
+--- || (get(docPath('issues', id)).data.status == 'done' && get(docPath('issues', id)).data.get('type', '') == 'customer' &&
+// Draft 0.80: Accounting / Directors on a completed Customer ticket (opened from Expenses > Maintenance)
+
+--- allow create: if anyStaff() && request.resource.data.byUid == request.auth.uid
+// Draft 0.80: also on completed tickets (comments stay open for follow-up)
+
+--- allow delete: if get(docPath('issues', id)).data.status == 'deleted' && isDirector();
+// Draft 0.86: its comments go first when a Director removes a Cancelled ticket for good
+
+--- match /issueQuotes/{id} {
+// Draft 0.20: quote and invoice for a ticket.
+
+--- allow create: if anyStaff() && ticketOk() && quoteOk()
+// Any staff member: add a quote, or edit one that is Quoted or Rejected. It is saved as Quoted.
+
+--- allow create, update: if priceAccess() && ticketOk() && quoteOk()
+// Director and Finance: every step.
+
+--- allow update: if stampOnly();
+// Draft 0.57: Stamp states (a Director copies the property's state onto the record; nothing else changes)
+
+--- match /pushTokens/{token} {
+// Draft 0.24 (Khairul): push notifications.
+
+--- match /notifications/{id} {
+// Notifications: one document per recipient target.
+
+--- || (request.resource.data.createdByUid == null
+// Anonymous complaint alert: no sender recorded, HR only, complaint type only
+
+--- || (request.resource.data.recipientRole is string && exists(roleDoc(request.resource.data.recipientRole))))));
+// Draft 0.21: a role made on the Roles page (e.g. Maintenance)
+
+--- allow update: if anyStaff() && (resource.data.recipientUid == request.auth.uid || resource.data.recipientRole == role())
+// Read, unread, star and hide (Draft 0.22): the recipient adds or removes only their own uid in readBy / starredBy / hiddenBy.
+
+--- allow delete: if anyStaff() && resource.data.recipientUid == request.auth.uid;
+// Draft 0.22: a notification sent to one person may be deleted by that person (Clear on the Notifications page).
+
+--- match /sops/{sopKey} {
+// ================= HR: SOPs, Playbook, onboarding, complaints =================
+// sops/{key}. Everyone reads; HR and Directors edit and soft-delete (deleted: true). Never removed.
+
+--- allow read: if anyStaff() || (isAI() && can('aiContent.view'));
+// Draft 0.74
+
+--- allow create, update: if can('sops.edit') && sopKey.matches('^[a-z0-9][a-z0-9-]{1,39}$')
+// Any SOP key: lower case, digits and dashes, 2 to 40 long (the first four keep their keys).
+
+--- && (!('deleted' in request.resource.data) || (request.resource.data.deleted == true
+// Deleting is a soft delete with a reason.
+
+--- match /playbook/{pageId} {
+// playbook/businessModel and playbook/onboarding. Everyone reads; HR and Directors edit.
+
+--- allow read: if anyStaff() || (isAI() && can('aiContent.view'));
+// Draft 0.74
+
+--- match /onboardingProgress/{uid} {
+// Onboarding ticks: each person writes their own; HR and Directors read everyone's.
+
+--- match /complaints/{id} {
+// complaints/{id}, kind 'staff' (any staff -> HR) or 'director' (HR -> Directors).
+
+--- allow read: if (isHR() && (resource.data.kind == 'staff' || resource.data.fromId == request.auth.uid)) || (isDirector() 
+// HR reads everything. Directors read only Director complaints (never staff complaints).
+
+--- allow read: if signedIn() && resource.data.kind == 'staff' && resource.data.get('fromId', null) == request.auth.uid;
+// The sender of a named complaint follows it under My complaints.
+
+--- allow get: if anyStaff() && resource.data.kind == 'staff' && resource.data.anonymous == true;
+// An anonymous sender's browser keeps the (random) id and reads only the status.
+
+--- allow create: if hrOrDir() && request.resource.data.kind == 'director' && request.resource.data.read == false
+// Director complaints: HR sends (Directors too, so the form can be tried out).
+
+--- && newKeysOnly(['ref', 'kind', 'date', 'createdAt', 'read', 'fromId', 'branchId']) && request.resource.data.get('fromId'
+// Draft 1.07: branchId
+
+--- allow update: if isHR() && resource.data.kind == 'staff' && resource.data.status == 'new'
+// Draft 0.25: HR opening a New staff complaint marks it Read by HR; the only change ever made to a staff complaint.
+
+--- allow update: if isHR() && resource.data.kind == 'staff'
+// Draft 0.28 (Khairul): HR moves a staff complaint to Read by HR, In review or Closed (Reopen = back to In review).
+
+--- allow update: if isDirector() && resource.data.kind == 'director'
+// Only a Director opening a Director complaint marks it read.
+
+--- allow update: if isDirector() && resource.data.kind == 'director'
+// Draft 0.30: the Directors move a Director complaint to Read by the Directors, In review or Closed (Reopen = In review).
+
+--- match /thread/{tid} {
+// Draft 0.28 (Khairul): the conversation with the sender.
+
+--- || (anyStaff() && request.resource.data.by == 'sender' && complaintNow(id).get('anonymous', false) == true
+// Draft 0.49: the anonymous sender (no uid or name saved)
+
+--- allow read: if dirSide(id);
+// Draft 0.29: a Director complaint's conversation is between HR and the Directors
+
+--- allow create: if dirSide(id)
+// Draft 0.30: a closing note (closing) comes only from the Directors; HR can't write once it is Closed.
+
+--- match /images/{img} {
+// Draft 0.28 (Khairul): photos.
+
+--- allow read: if dirSide(id);
+// Draft 0.29: Director complaints: HR and Directors read and add photos (with the complaint or a reply)
+
+--- match /docs/{did} {
+// Draft 0.48 (Khairul): documents on a staff complaint. The file is in HR's Google Drive; this is its name and id.
+
+--- || (request.resource.data.by == 'anon' && anyStaff() && complaintNow(id).get('anonymous', false) == true
+// Draft 0.49: an anonymous sender any time while it isn't Closed (was the first 15 minutes only)
+
+--- allow read: if dirSide(id);
+// Draft 0.49: Director complaints (HR's Drive). The Directors any time; the HR sender while it isn't Closed.
+
+--- match /notes/{nid} {
+// Draft 0.28 (Khairul): HR's own notes on a staff complaint; nobody else reads them.
+
+--- allow read: if isHR() && resource.data.get('fromUid', null) == request.auth.uid;
+// Draft 0.40 backup check: the HR sender reads their own private part by its own fromUid (no get() on the parent)
+
+--- allow create: if docId == 'main' && anyStaff()
+// Written once, in the same transaction as the parent. Anonymous: no fromName.
+
+--- match /newOwnerListings/{id} {
+// ================= Procurement: New Owner Listings =================
+// newOwnerListings/{NL-0001}: one new unit from service agreement to Live.
+
+--- allow update: if stampOnly();
+// Draft 0.57: Stamp states (a Director copies the property's state onto the record; nothing else changes)
+
+--- allow delete: if isDirector();
+// Draft 0.67: Directors only (Delete listing)
+
+--- allow delete: if isDirector();
+// Draft 0.67
+
+--- match /websiteOwnerLeads/{id} {
+// Website owner leads (1 Dec 2026): owners who asked for a call back in the website chat (Willow). Only the automation
+// platform's service account writes new ones (no client create). Owner Leads readers see them. A listing editor starts
+// one (new -> started, in the same transaction as the NL listing it names); a listing mover marks it Not interested.
+// The owner's phone and email (private/main) only for listing movers, like a listing's. Directors delete.
+
+--- function invView() { return !isAI() && canAny(['inventory.view', 'inventory.edit']); }
+// ================= Procurement: Inventory (Draft 1.20) =================
+// lib/inventory.js. Inventory Base reads stock, requests, the movement log and counts; Full receives, hands over (photos required), moves, records…
+
+--- match /config/inventoryPlaces {
+// Properties and units for the Request Items picker (not every role can read Portfolio). Inventory Full rebuilds it.
+
+--- allow create, update: if request.resource.data.keys().hasOnly(['code', 'name', 'category', 'unit', 'min', 'cost', 'costA
+// code: given once (PREFIX-0001) and never changed after cost = the price we pay per unit (optional); prices = its history for the item page's line…
+
+--- allow delete: if isDirector() || (invEdit() && !('lastMoveAt' in resource.data) && resource.data.get('out', 0) == 0);
+// Only an item that never had stock (no lastMoveAt; the app also checks it has no log lines). Directors any.
+
+--- allow update: if resource.data.status == 'pending' && changed().hasOnly(['status', 'updatedAt'])
+// The requester: cancel while it is waiting
+
+--- allow update: if resource.data.status == 'handedOver' && changed().hasOnly(['status', 'confirmedAt', 'disputeNote', 'upd
+// The requester: got everything ('owed' when some items are still owed), or something is wrong (with a note)
+
+--- allow update: if resource.data.status in ['pending', 'owed']
+// Inventory Full: hand over a new request or what is still owed (photos required, 12 kept at most), never their own (a Director may)
+
+--- allow update: if resource.data.status == 'owed'
+// Inventory Full: won't give what is still owed (a reason); the request is then done
+
+--- allow update: if resource.data.status == 'pending'
+// Inventory Full: reject with a reason
+
+--- allow update: if resource.data.status == 'disputed' && changed().hasOnly(['status', 'resolveNote', 'updatedAt'])
+// Inventory Full: a "something is wrong" request sorted out (with a note)
+
+--- match /inventoryMovements/{id} {
+// The movement log: one line per change in stock. Add-only. A count adjustment only in the write that approves its count.
+
+--- && existsAfter(docPath('inventoryItems', request.resource.data.itemId))
+// after: bulk upload makes the item in the same write
+
+--- match /inventoryPhotos/{id} {
+// Photos (handovers, returns, deliveries, shelves): a shrunk JPEG each. The person a handover was for reads its photos.
+
+--- || (anyStaff() && request.resource.data.refId is string && existsAfter(docPath('inventoryCounts', request.resource.data.
+// A PIC's shelf photos, saved with their own count in the same write
+
+--- match /inventoryCounts/{id} {
+// Stock counts: Inventory Full or the store room's PIC sends a blind count; Inventory Full or a Director approves (the app writes the adjustments in…
+
+--- match /agents/{agentId} {
+// ================= Marketing: Agent Database (Draft 0.94) =================
+// agents/{id}: property agents, travel agents, MM2H and others.
+
+--- return ['name', 'company', 'agency', 'agencyOther', 'mobile', 'email', 'licenseNo', 'address', 'remarks', 'bankName', 'a
+// licenseNo: Draft 0.98
+
+--- 'cardFront', 'cardBack', 'active', 'commDaily', 'commMonthly', 'commRev',
+// comm*: Draft 0.95
+
+--- 'commYearly',
+// Draft 1.10
+
+--- 'branchIds',
+// Draft 1.07: the agent's branches
+
+--- function pctOk(v) { return v == null || (v is number && v >= 0 && v <= 100); }
+// Draft 0.95: a commission rate is empty (null) or 0 to 100 %
+
+--- function commOk(oldD, oldM, oldY, oldRev) {
+// Draft 0.95: rates unchanged -> commRev unchanged; changed -> commRev + 1 and its history line written in the same save
+
+--- allow read: if !isAI() && (canAny(['agents.view', 'agents.edit', 'bulkUpload.edit']) || finOrDir() || isOps() || can('bo
+// 0.97; 1.12: Bulk Upload (agent on an eZee row)
+
+--- match /commission/{rev} {
+// Draft 0.95: commission change history, one line per change (id = the agent's commRev after the change). Add-only.
+
+--- allow read: if !isAI() && (canAny(['agents.view', 'agents.edit', 'bookings.edit', 'bulkUpload.edit']) || finOrDir() || i
+// 1.10; 1.12
+
+--- && request.resource.data.get('yearly', null) == getAfter(/databases/$(database)/documents/agents/$(agentId)).data.get('c
+// 1.10
+
+--- match /agentCommissions/{bookingId} {
+// ================= Agent commission per booking (Draft 1.10) =================
+// agentCommissions/{bookingId}: one line per agent booking (lib/agent-commission.js).
+
+--- function lineOk() {
+// An unpaid or cancelled line as the booking side writes it (never a payment)
+
+--- function bookingWriter() { return finOrDir() || isOps() || can('bookings.edit') || bulkEzee(); }
+// 1.12: bulkEzee
+
+--- allow create: if lineOk() && request.resource.data.status == 'unpaid' && request.resource.data.createdBy == request.auth
+// The booking form (new line) and booking edits (worked out again, cancelled, restored)
+
+--- allow update: if resource.data.status == 'paid' && changed().hasOnly(['bookingChanged', 'bookingChangedAt', 'bookingChan
+// A paid line: the booking side only marks that the booking changed after payment
+
+--- allow update: if resource.data.status == 'unpaid' && request.resource.data.status == 'paid'
+// Accounting and Directors: mark paid. Date, amount, bank ref and the pay slip (Google Drive file) are required.
+
+--- allow update: if resource.data.status == 'paid' && request.resource.data.status == 'unpaid'
+// Directors: undo a payment (back to unpaid) with a reason, kept as lastUndo
+
+--- function perfEdit() { return isDirector() || can('performance.edit'); }
+// ================= Performance management (Stage 1+2 security/revision fixes, 3 Nov 2026) =================
+// performance.edit is not yet in presetFor()/PRESETS — until it's added, only the Director can write.
+
+--- match /performanceQuarters/{id} {
+// By business rule, Director/HR (performance.edit) may edit or delete a quarter's configuration at any lifecycle status, including…
+
+--- match /performanceParticipants/{id} {
+// Participation rosters are readable by every staff member, not just the participant themselves: COH evaluation requires every employee to see who…
+
+--- match /cohQuestions/{id} {
+// COH questions: everyone reads (so they know what they're being rated on); only performance.edit changes them.
+
+--- match /cohAssignments/{quarterId} {
+// COH evaluations: evaluator identity is always visible to the evaluatee and to HR/Director (confirmed requirement, not an anonymous system).
+
+--- && request.resource.data.keys().hasOnly(['pairs', 'general', 'updatedBy', 'updatedByName', 'updatedAt'])
+// general: Draft 0.92
+
+--- match /cohGroups/{id} {
+// Draft 0.93: COH rater groups (Settings), HR and Directors only
+
+--- function hkPairOk(quarterId, evaluatorId, evaluateeId) {
+// Draft 0.78: a pair with a housekeeper on either side must be one HR listed.
+
+--- allow read: if (resource == null && anyStaff()) || isDirector() || isHR() || can('performance.edit')
+// Director and HR always see every evaluation (Team overview monitoring), regardless of whether they hold the generic performance.edit tick — same…
+
+--- && hkPairOk(request.resource.data.quarterId, request.resource.data.evaluatorId, request.resource.data.evaluateeId);
+// Draft 0.78
+
+--- allow update: if anyStaff() && resource.data.evaluatorId == request.auth.uid && resource.data.status in ['submitted', 'a
+// Resubmit: same pair, saved back as 'submitted'.
+
+--- allow update: if (isDirector() || can('performance.edit'))
+// HR/Director approve: only the review fields change.
+
+--- match /private/scores {
+// The actual marks: readable by the evaluator (it's their own input) and HR/Director (monitoring and official score calculation, see…
+
+--- allow read: if (resource == null && anyStaff())
+// resource == null: the "have I rated this colleague yet" probe returns not-found instead of denied.
+
+--- allow create: if anyStaff()
+// The parent and the scores are written in the same batch, so check the parent as it will be after the write.
+
+--- && (get(evalDoc()).data.status == 'submitted'
+// Draft 0.34: while 'submitted' the evaluator may change anything; once 'approved' only by ADDING answers (new questions), and the evaluation must…
+
+--- function hrKpiFor(uid) {
+// KPI assignments: HR/Director create and edit; the employee and HR/Director read.
+
+--- allow read: if (resource == null && anyStaff()) || isDirector() || isHR() || resource.data.employeeId == request.auth.ui
+// Draft 0.90: HR reads every assignment (the list of who has which KPI).
+
+--- allow create: if hrKpiFor(request.resource.data.employeeId);
+// Draft 0.90: HR creates an assignment for another staff member (not a Director, not themselves).
+
+--- allow update: if hrKpiFor(resource.data.employeeId)
+// Draft 0.90: HR edits it; the employee it belongs to can't be switched to someone else.
+
+--- allow delete: if isDirector() || hrKpiFor(resource.data.employeeId);
+// Draft 0.96: delete a KPI entered by mistake. Directors any; HR the same ones they may assign.
+
+--- match /kpiSubmissions/{id} {
+// KPI submissions: the employee submits their own self-assessment (status 'submitted', no final rating set yet); only HR/Director can set…
+
+--- allow create, update: if !isAI() && (resource == null || (resource.data.employeeId == request.auth.uid && resource.data.
+// The employee submits or resubmits their own self-assessment, but never once it's already been done (matches the KPI.vue UI, which hides the submit…
+
+--- allow update: if isDirector()
+// Director review and rating: provide rating/comments or approve/send back.
+
+--- allow update: if isDirector()
+// Director can reopen a done KPI and send it back for discussion (allows re-rating after approval).
+
+--- allow update: if !isAI() && resource.data.employeeId == request.auth.uid && changed().hasOnly(['discussionStatus']);
+// The employee's own discussion-status flip, set alongside their replies.
+
+--- match /kpiConversations/{id} {
+// KPI conversation threads: complete discussion history for each KPI.
+
+--- match /kpiDiscussions/{id} {
+// KPI discussion threads (deprecated): kept for backwards compatibility.
+
+--- match /performanceDiscussions/{id} {
+// Discussion requests: the employee who raised it, and HR/Director, read and resolve.
+
+--- match /performanceTmsSnapshots/{id} {
+// TMS performance snapshots: only HR/Director sync and approve (server-side TMS credentials never touch the frontend — this just writes the result).
+
+--- match /performanceResults/{id} {
+// Final combined results, and the Stage 2 revision trail.
+
+--- match /revisions/{rev} {
+// One immutable snapshot per revision, written right before the correction above.
+
+--- function agreementAdmin() { return can('agreementSetup.view'); }
+// ================= Agreements (Draft 0.14, 0.15) =================
+
+--- match /agreementForms/{id} {
+// Form fields, formulas and column-only fields. Archived, never deleted.
+
+--- match /agreementTemplates/{id} {
+// Uploaded agreement PDFs (the file itself is in Drive), their versions and where each field prints.
+
+--- match /agreementRecords/{id} {
+// One record per filled-in form. Everyone reads and writes; the form and the creator never change. Archived, never deleted.
+
+--- match /agreementMasters/{id} {
+// Master files: Word / Google Docs kept in Drive ("Master File (DO NOT EDIT)"). Only the record of them is here.
+
+--- match /agreementLinks/{slug} {
+// Fill-in links for outside people; the link name is the document id (/f/{slug}).
+
+--- allow delete: if anyStaff() && (agreementAdmin() || (resource.data.kind == 'personal' && resource.data.createdBy == requ
+// Agreement Setup deletes any link; other staff only the personal links they made.
+
+--- match /agreementViews/{id} {
+// Saved table layouts (columns, widths, filters). Shared by everyone.
+
+--- match /generatedAgreements/{id} {
+// History of generated PDFs. Written once by the person who made it.
+
+--- function lodgeStaff() { return finOrDir() || isOps() || can('bookingForms.view') || bulkEzee(); }
+// ================= Booking numbers (Booking Form, Create booking and the Willow Booking Details bulk upload) =================
+// One counter per property prefix gives the next booking no.
+// 1.12: bulkEzee
+
+--- function hrPath(uid)    { return /databases/$(database)/documents/staffHR/$(uid); }
+// ================= Salary advances (Draft 0.42, 5 Nov 2026) =================
+// Data shape and flow: src/pages/HR/advances.js.
+
+--- function hrDetailsEditor() { return hrOrDir(); }
+// HR and Directors keep the details; HR can't change their own (a Director does).
+// Draft 0.83: HR may edit their own row too
+
+--- match /staffHR/{uid} {
+// IC, position and monthly salary. Never readable by the staff member.
+
+--- match /advanceLimits/{uid} {
+// The advance limit (50% of the salary): the only part the person reads.
+
+--- match /claims/{id} {
+// Draft 1.22: staff claims (see the header). Cheap field checks first, role checks last.
+
+--- allow update: if mine() && (from('submitted', 'withdrawn') || from('checking', 'withdrawn')) && grows() && onlyKeys(['wi
+// Staff: withdraw their own claim before it is paid or rejected.
+
+--- allow update: if from('submitted', 'checking') && grows() && onlyKeys(['approvedAt', 'approvedBy', 'approvedByName'])
+// Director: approve (submitted -> checking) or reject with a reason.
+
+--- allow update: if from('checking', 'rejected') && grows() && onlyKeys(['rejectReason', 'rejectedAt', 'rejectedBy', 'rejec
+// Finance (Claims Full): reject with a reason, or mark paid with the date, how, reference and the Drive link of the payment slip.
+
+--- function mover()     { return isHR() && resource.data.uid != request.auth.uid; }
+// HR moves a request on, never their own.
+
+--- allow create: if anyStaff() && request.resource.data.uid == request.auth.uid
+// Staff: their own request, Submitted, within 50% of the salary HR entered (no salary = refused). Not interns.
+
+--- allow create: if isHR() && request.resource.data.uid != request.auth.uid
+// HR: make the form for a staff member (byHR), straight at Reviewed; form/main and signatureUses in the same save.
+
+--- allow update: if mine() && from('submitted', 'withdrawn')
+// Staff: withdraw while Submitted.
+
+--- allow update: if mover() && (from('submitted', 'rejected') || from('signed', 'rejected')) && grows()
+// HR: reject with a reason, at Submitted or Signed.
+
+--- allow update: if mover() && from('submitted', 'reviewed') && grows()
+// HR: review (within the limit, Director told; form and signature-use line written in the same batch).
+
+--- allow update: if mine() && from('reviewed', 'signed') && grows()
+// Staff: sign (drawn on screen or a photo of the signed paper form, saved in signed/main in the same batch).
+
+--- allow update: if mover() && from('reviewed', 'signed') && grows()
+// HR: signed outside the PMS; the fully signed document (signed/copy) is required.
+
+--- allow update: if mover() && resource.data.status in ['signed', 'approved', 'paid']
+// HR: add or replace the fully signed document later (status unchanged).
+
+--- allow update: if mover() && from('signed', 'approved') && grows()
+// HR: approve (pending payment), then paid with type, date and screenshot.
+
+--- match /form/{doc} {
+// The form as reviewed (IC, salary, Director's signature): the staff member, HR and Directors. Written once, at review.
+
+--- match /signed/{doc} {
+// How it was signed (main) and the fully signed document (copy): the staff member, HR and Directors read.
+
+--- match /payment/{doc} {
+// Payment screenshot: HR writes it with Paid; HR and Directors read (for the record, not the staff member).
+
+--- match /notes/{noteId} {
+// HR's own notes. HR writes; HR and Directors read (HR never on their own request).
+
+--- match /signatures/{id} {
+// The Director's saved signature (default Miss Chloe), put on approved forms. HR uploads it for her; Directors may too.
+
+--- match /signatureUses/{id} {
+// One line per form that carries the signature (id = the advance). Written with the approval, never changed.
+
+--- function attCfgPath() { return /databases/$(database)/documents/config/attendance; }
+// ---------------- Staff Attendance (Draft 0.49) ----------------
+
+--- function attCfg() {
+// Office settings. Until HR or a Director saves them, the defaults agreed on 11 Nov 2026 (Micasa Shoppes, 250 m, late after 9:10).
+
+--- function attPlaces() { return attCfg().get('places', []); }
+// Draft 0.54: clocking in / out away from the office is allowed (saved as Off-site, InArea false) unless HR turns it off.
+
+--- function myNow() { return request.time + duration.value(8, 'h'); }
+// The server's time in Malaysia (UTC+8, no daylight saving).
+
+--- function attNear(lat, lng, p) {
+// Inside a place's circle (the main office or one of places), from the phone's reported position (metres, flat-earth sum: exact enough at these sizes).
+
+--- function attHolidayForMe(date) {
+// Draft 0.59: a holiday counts for you unless HR left you out of it (exceptUids).
+
+--- function attVerOn(vs, t) {
+// Draft 1.32: working days per department / person (attendanceSchedules, PMS Attendance > Working days).
+// versions are oldest first; the one in use is the newest that has started (the PMS keeps at most 2 waiting, so
+// looking at the newest 3 is enough). days: {'1'..'7': {s, l, e}} (minutes), a missing weekday = rest; null = next level.
+
+--- function attMyDays() {
+// Today's days map for me: my own, else my department's (role), else the company default; null = Office settings.
+
+--- function attPlan(date) {
+// Today for me, worked out once per clock-in (the 1000-expression limit): {work: a working day, late: past my late time}.
+
+--- function attPlanOk(data) {
+// Off day must match; the day's first clock-in after the late time must say late (later clock-ins are never late).
+
+--- function attPrevId(n) {
+// Draft 0.52: the session before n (today, this person) exists and is clocked out.
+
+--- allow read: if hrOrDir() || (anyStaff() && (resource == null || resource.data.uid == request.auth.uid));
+// Your own records (a list query must filter uid == you). resource == null: "has today's record been made yet?"
+
+--- allow read: if (isDirector() || opsRole()) && resource != null && resource.data.get('role', '') == 'housekeeping';
+// Draft 1.25: Operations read housekeepers' clock-ins (Housekeeping duty calendar). The query must filter role == 'housekeeping'.
+
+--- allow read: if (isDirector() || opsRole()) && resource != null && resource.data.get('role', '') is string
+// Draft 1.29: and Maintenance staff's clock-ins (the custom role named "Maintenance"). The query must filter role == its id.
+
+--- allow create: if anyStaff()
+// Clock in (Draft 0.52: several per day).
+
+--- allow update: if anyStaff()
+// Clock out: once, the same Malaysia day, with the server's time (in the area, or Off-site if allowed: Draft 0.54).
+
+--- allow create, update: if hrOrDir()
+// Draft 0.51: HR / Director corrections (PMS Attendance page). Never their own record; the person and the date stay.
+
+--- match /files/{fid} {
+// Draft 1.18 (Staff Attendance app, late photo): one optional photo with a late reason. attendance/{id}/files/1
+//   { data (an image data URL, <= 700000 characters), w, h, size, name (<= 120), byUid, createdAt }, same format as
+//   leave photos. Only on your own late record of today (the day's first clock-in), made right after it. Never
+//   changed or deleted. The person, HR and Directors read it.
+
+--- match /attendanceHolidays/{date} {
+// Public holidays, kept by HR on the PMS Attendance page. id = YYYY-MM-DD.
+
+--- allow create, update: if hrOrDir() && date.matches('^[0-9]{4}-[0-9]{2}-[0-9]{2}$')
+// Draft 0.59: exceptUids = staff left out of this holiday (empty or missing = everyone).
+
+--- match /config/attendance {
+// Office location, radius and late time for attendance. Draft 0.61: places = the other locations (properties), up to 30.
+
+--- && request.resource.data.get('leaveEnabled', true) is bool
+// Draft 1.14
+
+--- match /attendanceSchedules/{id} {
+// Draft 1.32: working days per department / person. Set by HR / Directors (PMS Attendance > Working days); every
+// staff member reads them (the app works out off days, late time and the Team board from them).
+
+--- match /attendanceCorrections/{id} {
+// ---------------- Staff Attendance: correction requests (Draft 1.14) ----------------
+// The app's "Request a correction" (Attendance details).
+
+--- allow update: if anyStaff()
+// Withdraw your own while it is waiting.
+
+--- allow update: if hrOrDir()
+// HR / Directors answer someone else's: Fixed (done) or Declined (with a reason).
+
+--- function builtInLeaveTypes() { return ['annual', 'mc', 'emergency', 'unpaid', 'other']; }
+// ---------------- Leave types (Draft 1.16) ----------------
+// KEEP IN STEP WITH LEAVE_TYPES in src/pages/HR/leave.js and the attendance app.
+
+--- && (resource == null || request.resource.data.typeKeys.hasAll(resource.data.get('typeKeys', [])))
+// a key once saved stays, so leave already saved under it stays valid
+
+--- function leaveOk(d) {
+// ---------------- Staff Attendance: leave and MC (Draft 1.14) ----------------
+// Approved leave is shown as Leave and is not counted as Absent (app 1.5.0).
+
+--- && d.type is string && d.type in leaveTypeKeys()
+// Draft 1.16: HR's own types too
+
+--- allow create: if anyStaff()
+// Ask for your own leave.
+
+--- allow create: if hrOrDir()
+// HR / Directors add leave for someone else, approved at once.
+
+--- allow update: if anyStaff()
+// Withdraw your own while it is waiting.
+
+--- allow update: if hrOrDir()
+// HR / Directors: approve or decline someone else's waiting request, or cancel an approved one (a reason is needed to decline or cancel).
+
+--- match /files/{fid} {
+// Photos on a leave (Draft 1.17). getAfter so photos can go in the same save as a new request.
+
+--- function leaveDaysOk(m) {
+// ---------------- Leave days per person (Draft 1.15) ----------------
+// Set by HR / Directors in the PMS; the attendance app reads your own to show days left.
+
+--- return m is map && m.size() <= 30 && m.keys().hasOnly(leaveTypeKeys())
+// Draft 1.16: HR's own types too
+
+--- allow read: if hrOrDir() || (anyStaff() && id.matches(request.auth.uid + '_[0-9]{4}'));
+// Your own by its id, so asking for a year HR hasn't set yet is allowed (it just doesn't exist).
+
