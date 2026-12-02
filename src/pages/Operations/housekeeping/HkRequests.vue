@@ -25,7 +25,7 @@
             <td><b>{{ dayLabel(r.date) }}</b><div class="small hk-soft">{{ r.slotLabel + (r.slotTime ? ' · ' + r.slotTime : '') }}</div></td>
             <td><b>{{ r.unitCode }}</b><div class="small hk-soft">{{ r.propertyName }}</div></td>
             <td>{{ r.tenantName }}<div class="small hk-soft" v-if="r.phone">{{ r.phone }}</div></td>
-            <td>{{ r.typeLabel }}<div class="small hk-soft" v-if="r.payMethod">{{ payLine(r) }}</div><div class="small hk-soft hk-notes" v-if="r.notes">{{ r.notes }}</div></td>
+            <td>{{ r.typeLabel }}<div class="small hk-soft" v-if="r.payMethod">{{ payLine(r) }}<span class="pill green hk-paid" v-if="isPaid(r)">Paid</span></div><div class="small hk-soft hk-notes" v-if="r.notes">{{ r.notes }}</div></td>
             <td><span class="pill" :class="STATUS[r.status]?.color">{{ STATUS[r.status]?.short || r.status }}</span>
               <div class="small hk-soft">{{ sourceText(r) }}</div></td>
             <td>{{ r.assignedName || '—' }}</td>
@@ -46,7 +46,7 @@
           <dt>Asked for</dt><dd>{{ dayLabel(rv.r.date) + ', ' + rv.r.slotLabel + (rv.r.slotTime ? ' (' + rv.r.slotTime + ')' : '') + ' · ' + rv.r.typeLabel }}</dd>
           <!-- 2 Dec 2026 (Khairul): QR = the Offline Payments record from the tenant's screenshot; Cash = the housekeeper's photo on Mark done -->
           <template v-if="rv.r.payMethod"><dt>Payment</dt><dd>{{ payLine(rv.r) }}
-            <template v-if="rv.r.payMethod === 'qr' && rv.r.offlinePaymentId"> · <span class="pill" :class="rv.payStatus === 'Checked' ? 'green' : 'amber'">{{ rv.payStatus || 'Sent to Offline Payments' }}</span>
+            <template v-if="rv.r.payMethod === 'qr' && rv.r.offlinePaymentId"> · <span class="pill" :class="rv.payStatus === 'Checked' ? 'green' : 'amber'">{{ rv.payStatus === 'Checked' ? 'Paid (checked by Finance)' : rv.payStatus || 'Sent to Offline Payments' }}</span>
               <RouterLink v-if="rv.payOpen" class="hk-paylink" :to="{ path: '/Finance/offline-payments' }">Offline Payments</RouterLink></template>
             <template v-else-if="rv.r.cashPhoto"> · <a :href="rv.r.cashPhoto" target="_blank" rel="noopener">Cash photo</a></template>
             <template v-else-if="rv.r.status === 'done'"> · <span class="hk-soft">no cash photo</span></template></dd></template>
@@ -139,7 +139,7 @@ export default {
   components: { FormField, OptionPicker },
   props: { cfg: { type: Object, required: true }, properties: { type: Array, required: true }, units: { type: Array, required: true },
     housekeepers: { type: Array, required: true }, requests: { type: Array, required: true }, cap: { type: Object, default: () => ({}) } },
-  data() { return { STATUS, OPEN, FILTERS, filter: 'pending', search: '', rv: null, add: null, busy: false, today: myDay(), rosterCache: {} }; },
+  data() { return { STATUS, OPEN, FILTERS, filter: 'pending', search: '', rv: null, add: null, busy: false, today: myDay(), rosterCache: {}, payStat: {}, payLoading: false }; },
   computed: {
     shown() {
       const q = this.search.trim().toLowerCase();
@@ -179,8 +179,9 @@ export default {
   watch: {
     'rv.date'(d) { if (d) this.loadDay(d); this.checkFull(); },
     // Show when the chosen session is already full
-    'rv.slotId'() { this.checkFull(); }, rosterCache() { this.checkFull(); }, requests() { this.checkFull(); }
+    'rv.slotId'() { this.checkFull(); }, rosterCache() { this.checkFull(); }, requests() { this.checkFull(); this.loadPayStats(); }
   },
+  mounted() { this.loadPayStats(); },
   methods: {
     dayLabel,
     paidQr: r => r.payMethod === 'qr' && !!r.offlinePaymentId,
@@ -215,16 +216,30 @@ export default {
       this.loadDay(r.date);
       this.loadPayStatus(r);
     },
+    // 2 Dec 2026: Paid = Finance ticked the QR payment Checked on Offline Payments
+    isPaid(r) { return r.payMethod === 'qr' && !!r.offlinePaymentId && this.payStat[r.offlinePaymentId] === 'Checked'; },
     // "QR · RM 100.00" / "Cash after cleaning · RM 100.00"
     payLine(r) {
       const amt = Number.isFinite(r.amount) ? ' · RM ' + r.amount.toFixed(2) : '';
-      return (r.payMethod === 'qr' ? (r.offlinePaymentId ? 'QR, paid (to check)' : r.status === 'assigned' ? 'QR, waiting for the tenant to pay' : 'QR, pays after you assign') : 'Cash after cleaning') + amt;
+      return (r.payMethod === 'qr' ? (this.isPaid(r) ? 'QR' : r.offlinePaymentId ? 'QR, paid (to check)' : r.status === 'assigned' ? 'QR, waiting for the tenant to pay' : 'QR, pays after you assign') : 'Cash after cleaning') + amt;
+    },
+    // The Offline Payments status of every QR payment not yet Checked (read again when the list changes; Checked ones stay).
+    // No access to Offline Payments: nothing shows, as before.
+    async loadPayStats() {
+      if (this.payLoading) return;
+      const ids = [...new Set(this.requests.filter(r => r.payMethod === 'qr' && r.offlinePaymentId && this.payStat[r.offlinePaymentId] !== 'Checked').map(r => r.offlinePaymentId))].slice(0, 100);
+      if (!ids.length) return;
+      this.payLoading = true;
+      const got = await Promise.all(ids.map(id => getDoc(doc(db, 'offlinePayments', id)).then(s => [id, s.exists() ? s.data().status || 'Pending' : '']).catch(() => [id, ''])));
+      this.payStat = { ...this.payStat, ...Object.fromEntries(got.filter(([, v]) => v)) };
+      this.payLoading = false;
     },
     // The QR payment's status on Offline Payments (Pending / Checked). Not everyone may read Offline Payments: then it stays blank.
     async loadPayStatus(r) {
       if (r.payMethod !== 'qr' || !r.offlinePaymentId) return;
       try {
         const s = await getDoc(doc(db, 'offlinePayments', r.offlinePaymentId));
+        if (s.exists()) this.payStat = { ...this.payStat, [r.offlinePaymentId]: s.data().status || 'Pending' };
         if (this.rv?.r.id === r.id && s.exists()) { this.rv.payStatus = s.data().status || 'Pending'; this.rv.payOpen = true; }
       } catch { /* no access: "Sent to Offline Payments" shows */ }
     },
@@ -281,6 +296,7 @@ export default {
 </script>
 
 <style scoped>
+.hk-paid { margin-left: 6px; }
 .hk-paylink { margin-left: 6px; font-size: 13px; }
 .hk-bar { display: flex; justify-content: space-between; align-items: center; gap: 10px; flex-wrap: wrap; margin-bottom: 12px; }
 .hk-tools { display: flex; gap: 8px; flex-wrap: wrap; }
