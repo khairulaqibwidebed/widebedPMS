@@ -38,13 +38,22 @@
         <h2 id="hkLinkTitle">{{ form.id ? 'Edit tenant link' : 'New tenant link' }}</h2>
         <div class="notice error" v-show="form.error">{{ form.error }}</div>
         <template v-if="!form.id">
-          <div class="field"><label class="req" id="hkLkProp">Property</label><OptionPicker v-model="form.propertyId" :options="propOptions" label="Property" searchable aria-labelledby="hkLkProp" @change="form.unitId = ''" /></div>
-          <div class="field"><label class="req" id="hkLkUnit">Unit</label><OptionPicker v-model="form.unitId" :options="unitOptions" label="Unit" searchable :disabled="!form.propertyId" aria-labelledby="hkLkUnit" /></div>
+          <!-- 2 Dec 2026 (Khairul): the name box searches current bookings; picking one fills property, unit, phone, booking no. and the stay dates -->
+          <div class="field"><label class="req" for="hkLkName">Tenant's name</label>
+            <ComboInput id="hkLkName" v-model="form.tenantName" :options="bookingOptions" :max="80" placeholder="Search current bookings or type the name" empty-text="No current booking matches. What you typed is kept as it is." @pick="pickBooking" />
+            <div class="small hk-soft hk-help" v-if="form.bookingNo">{{ `Linked to booking ${form.bookingNo}` }} · <button type="button" class="link-btn" @click="unlinkBooking()">Unlink</button></div>
+            <div class="small hk-soft hk-help" v-else-if="bkNote">{{ bkNote }}</div></div>
+          <div class="hk-two">
+            <div class="field"><label class="req" id="hkLkProp">Property</label><OptionPicker v-model="form.propertyId" :options="propOptions" label="Property" searchable aria-labelledby="hkLkProp" @change="form.unitId = ''" /></div>
+            <div class="field"><label class="req" id="hkLkUnit">Unit</label><OptionPicker v-model="form.unitId" :options="unitOptions" label="Unit" searchable :disabled="!form.propertyId" aria-labelledby="hkLkUnit" /></div>
+          </div>
         </template>
         <div class="small hk-soft hk-unit" v-else>{{ form.unitCode + ' · ' + form.propertyName }}</div>
-        <FormField id="hkLkName" label="Tenant's name" v-model="form.tenantName" maxlength="120" req />
-        <FormField id="hkLkPhone" label="Phone (for WhatsApp)" v-model="form.phone" maxlength="30" placeholder="e.g. 0123456789" />
-        <FormField id="hkLkRef" label="Booking or reservation no." v-model="form.bookingRef" maxlength="60" />
+        <FormField v-if="form.id" id="hkLkName" label="Tenant's name" v-model="form.tenantName" maxlength="120" req />
+        <div class="hk-two">
+          <FormField id="hkLkPhone" label="Phone (for WhatsApp)" v-model="form.phone" maxlength="30" placeholder="e.g. 0123456789" />
+          <FormField id="hkLkRef" label="Booking or reservation no." v-model="form.bookingRef" maxlength="60" />
+        </div>
         <div class="hk-two">
           <FormField id="hkLkFrom" label="First day of stay" type="date" v-model="form.validFrom" />
           <FormField id="hkLkUntil" label="Last day of stay" type="date" v-model="form.validUntil" req />
@@ -82,13 +91,26 @@ import { dmy } from '@/lib/format.js';
 import { STATUS, dayLabel, myDay, linkUrl, linkOpen, whatsappUrl, createLink, updateLink } from '@/lib/cleaning.js';
 import FormField from '@/components/FormField.vue';
 import OptionPicker from '@/components/OptionPicker.vue';
+import ComboInput from '@/components/ComboInput.vue';
+import { loadAllBookings, guestNames } from '@/lib/booking-search.js';
+import { getDoc, doc } from 'firebase/firestore';
+import { db } from '@/lib/firebase.js';
 
 const me = useSession();
 
+// The tenant's phone: on the tenant record (inquiry / Booking Form bookings) or the booking's private part. '' when not readable.
+async function bookingPhone(b) {
+  try {
+    const s = await getDoc(b.tenantId ? doc(db, 'tenants', b.tenantId, 'private', 'main') : doc(db, 'offlineBookings', b.id, 'private', 'main'));
+    const d = s.exists() ? s.data() : {};
+    return String(d.phone || d.guestPhone || d.mobile || d.whatsapp || '');
+  } catch { return ''; }
+}
+
 export default {
-  components: { FormField, OptionPicker },
+  components: { FormField, OptionPicker, ComboInput },
   props: { properties: { type: Array, required: true }, units: { type: Array, required: true }, links: { type: Array, required: true }, requests: { type: Array, required: true } },
-  data() { return { STATUS, search: '', showEnded: false, form: null, made: null, busy: false }; },
+  data() { return { STATUS, search: '', showEnded: false, form: null, made: null, busy: false, bookings: [], names: guestNames, bkNote: '' }; },
   computed: {
     shown() {
       const q = this.search.trim().toLowerCase();
@@ -96,6 +118,12 @@ export default {
         .sort((a, b) => String(a.unitCode || '').localeCompare(String(b.unitCode || ''), 'en', { numeric: true }));
     },
     propOptions() { return [{ value: '', label: 'Choose the property' }, ...this.properties.map(p => ({ value: p.id, label: p.name }))]; },
+    // 2 Dec 2026 (Khairul): current bookings only (checked in, not checked out, not cancelled) at the properties on this page
+    bookingOptions() {
+      const mine = new Set(this.properties.map(p => p.id));
+      return this.bookings.filter(b => b.stay === 'Current' && mine.has(b.propertyId)).map(b => ({ key: b.id, value: this.names[b.id] || b.bookingNo || b.id,
+        hint: [b.bookingNo, b.unitCode || b.unitId, b.propertyName, `${b.arrival} to ${b.departure}`].filter(Boolean).join(' · ') }));
+    },
     unitOptions() { return [{ value: '', label: 'Choose the unit' }, ...this.units.filter(u => u.propertyId === this.form?.propertyId).map(u => ({ value: u.id, label: u.unitCode }))]; }
   },
   methods: {
@@ -109,8 +137,27 @@ export default {
     openForm(l = null) {
       this.form = l
         ? { id: l.id, unitCode: l.unitCode, propertyName: l.propertyName, tenantName: l.tenantName || '', phone: l.phone || '', bookingRef: l.bookingRef || '', validFrom: l.validFrom || '', validUntil: l.validUntil || '', active: l.active !== false, error: '' }
-        : { id: null, propertyId: '', unitId: '', tenantName: '', phone: '', bookingRef: '', validFrom: '', validUntil: '', error: '' };
+        : { id: null, propertyId: '', unitId: '', tenantName: '', phone: '', bookingRef: '', validFrom: '', validUntil: '', bookingNo: '', error: '' };
+      if (!l) this.loadBookings();
     },
+    async loadBookings() {
+      this.bkNote = this.bookings.length ? '' : 'Loading bookings…';
+      try { this.bookings = await loadAllBookings(); this.bkNote = this.bookings.length ? '' : 'No bookings found. Fill in the details by hand.'; }
+      catch { this.bkNote = 'Bookings could not be loaded. Fill in the details by hand.'; }
+    },
+    // 2 Dec 2026 (Khairul): fill the form from the booking. The link keeps the booking no. (bookingRef); the last day is the check-out day.
+    async pickBooking(o) {
+      const f = this.form, b = this.bookings.find(x => x.id === o.key); if (!f || !b) return;
+      const u = this.units.find(x => x.propertyId === b.propertyId && (x.id === b.unitId || (b.unitCode && x.unitCode === b.unitCode)));
+      f.propertyId = b.propertyId || ''; f.unitId = u?.id || '';
+      f.tenantName = (this.names[b.id] || f.tenantName || '').slice(0, 120);
+      f.bookingNo = b.bookingNo || b.id; f.bookingRef = String(f.bookingNo).slice(0, 60);
+      f.validFrom = b.arrival || ''; f.validUntil = b.departure || '';
+      f.error = u ? '' : 'The booking\'s unit was not found at this property. Choose the unit.';
+      const phone = await bookingPhone(b);
+      if (this.form === f && f.bookingNo === (b.bookingNo || b.id) && phone) f.phone = phone.slice(0, 30);
+    },
+    unlinkBooking() { const f = this.form; f.bookingNo = ''; f.bookingRef = ''; },
     async save() {
       const f = this.form; f.error = '';
       if (f.validFrom && f.validUntil && f.validFrom > f.validUntil) { f.error = 'The first day must be before the last day.'; return; }
@@ -139,6 +186,9 @@ export default {
 .hk-active { margin-top: 12px; }
 .hk-soft { color: var(--text-2); }
 .hk-unit { margin: -6px 0 12px; }
+.hk-help { margin-top: 4px; }
+.hk-two :deep(.op), .hk-two :deep(.op-btn), .hk-two :deep(.op-input) { width: 100%; }
+.link-btn { background: none; border: 0; padding: 0; color: var(--accent); font: inherit; cursor: pointer; text-decoration: underline; }
 .hk-acts { white-space: nowrap; }
 .hk-acts .btn + .btn { margin-left: 6px; }
 .hk-two { display: grid; grid-template-columns: 1fr 1fr; gap: 12px; }

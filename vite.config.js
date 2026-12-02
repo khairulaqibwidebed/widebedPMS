@@ -19,8 +19,10 @@ function localDriveApi() {
           if (m && !line.trim().startsWith('#')) process.env[m[1]] = m[2].replace(/^(['"])([\s\S]*)\1$/, '$2');
         }
         // Names and lengths only, never the values, so it is safe to paste into a chat
-        const keys = ['DRIVE_SCRIPT_URL', 'DRIVE_SCRIPT_KEY', 'DRIVE_HR_SCRIPT_URL', 'DRIVE_HR_SCRIPT_KEY', 'GOOGLE_OAUTH_CLIENT_ID', 'GOOGLE_OAUTH_CLIENT_SECRET', 'GOOGLE_OAUTH_REFRESH_TOKEN', 'GOOGLE_SERVICE_ACCOUNT_JSON', 'DRIVE_ROOT_FOLDER_ID', 'FIREBASE_API_KEY'];
+        const keys = ['DRIVE_SCRIPT_URL', 'DRIVE_SCRIPT_KEY', 'DRIVE_HR_SCRIPT_URL', 'DRIVE_HR_SCRIPT_KEY', 'GOOGLE_OAUTH_CLIENT_ID', 'GOOGLE_OAUTH_CLIENT_SECRET', 'GOOGLE_OAUTH_REFRESH_TOKEN', 'GOOGLE_SERVICE_ACCOUNT_JSON', 'DRIVE_ROOT_FOLDER_ID', 'FIREBASE_API_KEY', 'FIREBASE_ADMIN_JSON'];
         console.log('[drive] ' + keys.map(k => `${k}: ${process.env[k] ? process.env[k].length + ' chars' : 'MISSING'}`).join(' | '));
+        // 2 Dec 2026: api/cleaning.js needs FIREBASE_ADMIN_JSON as valid JSON on ONE line (this file is read line by line)
+        if (process.env.FIREBASE_ADMIN_JSON) { try { JSON.parse(process.env.FIREBASE_ADMIN_JSON); } catch { console.warn('[cleaning] FIREBASE_ADMIN_JSON is not valid JSON on one line: tenant cleaning links will say "not set up yet".'); } }
       } else console.warn('[drive] vercel-drive.env.local not found next to package.json: uploads will say the Drive settings are missing.');
       // 30 Nov 2026: also api/cleaning.js (the tenant cleaning link); it needs FIREBASE_ADMIN_JSON in the same file
       for (const name of ['drive', 'cleaning']) server.middlewares.use('/api/' + name, (req, res) => {

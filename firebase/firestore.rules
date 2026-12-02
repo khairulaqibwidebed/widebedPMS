@@ -1,4 +1,11 @@
 rules_version = '2';
+// Draft 1.33, 2 Dec 2026 (Khairul): Cleaning payments. (1) branchPay/{branchId} (+ files/qr): each branch's company QR,
+//   account name and cleaning prices (a list of { type, amount }, one per unit type), edited by the people who edit branches (Branch Directors their own branches), read by
+//   staff; the tenant link reads them through api/cleaning.js only. (2) cleaningRequests: new fields amount, offlinePaymentId
+//   (QR: the Offline Payments record the server made from the tenant's screenshot) and cashPhoto (Cash: the housekeeper's
+//   photo folder, required on Mark done; the housekeeper may set it when marking done). Everything else = 1.32.
+// Draft 1.32, 2 Dec 2026 (Khairul): Cleaning requests: new field payMethod ('cash' or 'qr', set by the tenant link through
+//   api/cleaning.js) added to rqKeys, so Operations can still assign / reject / mark done those requests. Everything else = 1.31.
 // Draft 1.31, 2 Dec 2026 (Khairul): Tenant leads: Operations staff (role 'operations') read and work every lead (status, notes,
 //   contact details, Create booking), not only the ones assigned to them (assignedToMe(), offlineInquiries). Everything else = 1.30.
 // Draft 1.30, 2 Dec 2026 (Khairul): Offline Payments delete is no longer Directors only: staff with the new
@@ -338,6 +345,24 @@ service cloud.firestore {
         && request.resource.data.get('links', []) is list && request.resource.data.get('links', []).size() <= 12
         && request.resource.data.updatedBy == request.auth.uid;
       allow delete: if false;
+    }
+    // Draft 1.33: a branch's payment settings (lib/branch-pay.js): company QR, account name, cleaning prices by unit type
+    match /branchPay/{id} {
+      function bpEdit() { return can('driveFolders.edit') && (!isBD() || id in myBranches()); }
+      allow read: if anyStaff();
+      allow create, update: if bpEdit()
+        && request.resource.data.keys().hasOnly(['accountName', 'prices', 'hasQr', 'updatedBy', 'updatedByName', 'updatedAt'])
+        && request.resource.data.accountName is string && request.resource.data.accountName.size() <= 100
+        && request.resource.data.prices is list && request.resource.data.prices.size() <= 60 && request.resource.data.hasQr is bool
+        && request.resource.data.updatedBy == request.auth.uid && request.resource.data.updatedAt == request.time;
+      allow delete: if false;
+      match /files/{f} {
+        allow read: if anyStaff();
+        allow create, update: if bpEdit() && f == 'qr' && request.resource.data.keys().hasOnly(['data', 'updatedBy', 'updatedAt'])
+          && request.resource.data.data is string && request.resource.data.data.size() <= 900000
+          && request.resource.data.updatedBy == request.auth.uid && request.resource.data.updatedAt == request.time;
+        allow delete: if bpEdit();
+      }
     }
     // Draft 0.79: a property's own units folder (Property > Overview)
     match /config/driveUnits {
@@ -975,7 +1000,7 @@ service cloud.firestore {
     match /cleaningRequests/{reqId} {
       function rqKeys() {
         return ['linkId', 'source', 'status', 'propertyId', 'propertyName', 'unitId', 'unitCode', 'tenantName', 'phone', 'bookingRef',
-          'date', 'slotId', 'slotLabel', 'slotTime', 'typeId', 'typeLabel', 'points', 'notes',
+          'date', 'slotId', 'slotLabel', 'slotTime', 'typeId', 'typeLabel', 'points', 'notes', 'payMethod', 'amount', 'offlinePaymentId', 'cashPhoto',
           'assignedUid', 'assignedName', 'assignedBy', 'assignedByName', 'assignedAt', 'rejectReason', 'closedBy', 'closedByName', 'closedAt',
           'doneBy', 'doneByName', 'doneAt', 'doneNote', 'createdBy', 'createdByName', 'createdAt', 'updatedBy', 'updatedByName', 'updatedAt'];
       }
@@ -983,6 +1008,8 @@ service cloud.firestore {
         return d.keys().hasOnly(rqKeys()) && d.status in ['pending', 'assigned', 'done', 'rejected', 'cancelled'] && hkDay(d.date)
           && d.points is number && d.points >= 0 && d.points <= 1000
           && d.get('notes', '') is string && d.get('notes', '').size() <= 500
+          && d.get('payMethod', '') in ['', 'cash', 'qr']
+          && d.get('amount', 0) is number && d.get('cashPhoto', '') is string && d.get('cashPhoto', '').size() <= 300
           && d.get('rejectReason', '') is string && d.get('rejectReason', '').size() <= 300
           && d.get('doneNote', '') is string && d.get('doneNote', '').size() <= 300 && hkBy(d);
       }
@@ -1000,7 +1027,8 @@ service cloud.firestore {
       // The housekeeper it is assigned to marks it done
       allow update: if isHK() && resource.data.get('assignedUid', '') == request.auth.uid && resource.data.status == 'assigned'
         && request.resource.data.status == 'done'
-        && changed().hasOnly(['status', 'doneBy', 'doneByName', 'doneAt', 'doneNote', 'updatedBy', 'updatedByName', 'updatedAt'])
+        && changed().hasOnly(['status', 'doneBy', 'doneByName', 'doneAt', 'doneNote', 'cashPhoto', 'updatedBy', 'updatedByName', 'updatedAt'])
+        && request.resource.data.get('cashPhoto', '') is string && request.resource.data.get('cashPhoto', '').size() <= 300
         && request.resource.data.doneBy == request.auth.uid && request.resource.data.doneAt == request.time
         && request.resource.data.get('doneNote', '') is string && request.resource.data.get('doneNote', '').size() <= 300 && hkBy(request.resource.data);
       allow delete: if false;

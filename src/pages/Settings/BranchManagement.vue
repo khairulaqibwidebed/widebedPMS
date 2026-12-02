@@ -65,7 +65,7 @@
     </div>
     <div class="card table-wrap bm-overview" v-if="!form && branches.length">
       <table class="table bm-table">
-        <thead><tr><th>Branch</th><th>State</th><th>Drive folder</th><th class="num">Links</th><th class="num">Properties</th><th>Staff</th><th></th></tr></thead>
+        <thead><tr><th>Branch</th><th>State</th><th>Drive folder</th><th>QR</th><th class="num">Links</th><th class="num">Properties</th><th>Staff</th><th></th></tr></thead>
         <tbody>
           <tr v-for="(b, i) in branches" :key="b.id" class="bm-row" :style="{ animationDelay: `${Math.min(i, 10) * 40}ms` }" :class="{ off: !b.active }" @click="open(b)">
             <!-- 24 Nov 2026 (Khairul): fuller rows: property names under the branch, Drive folder, links, staff initials -->
@@ -74,6 +74,7 @@
                 <span class="bm-sub">{{ propSummary(b) }}</span></span></span></td>
             <td><span class="bm-pill" v-if="b.state">{{ b.state }}</span><span class="muted" v-else>—</span></td>
             <td><span class="bm-pill" :class="b.driveLink ? 'on' : 'warn'">{{ b.driveLink ? 'Linked' : 'Not linked' }}</span></td>
+            <td><span class="bm-pill" :class="qrFlags[b.id] ? 'on' : ''">{{ qrFlags[b.id] ? 'Set' : 'Not set' }}</span></td>
             <td class="num">{{ b.links.length }}</td>
             <td class="num">{{ b.propertyIds.length }}</td>
             <td><span class="bm-faces" v-if="staffIn(b.id).length" :title="staffIn(b.id).map(u => u.displayName || u.email).join(', ')">
@@ -195,6 +196,42 @@
             <p class="muted bm-none" v-else>Choose the branch's state on Details first.</p>
           </template>
 
+          <!-- 2 Dec 2026 (Khairul): Payment: the branch's company QR, account name and cleaning prices (tenant cleaning link) -->
+          <template v-else-if="tab === 'payment'">
+            <SkeletonRows v-if="!pay || pay.loading" :rows="3" :avatar="false" :cols="1" />
+            <template v-else>
+              <div class="notice error" v-show="pay.error">{{ pay.error }}</div>
+              <p class="help">Used by the tenant cleaning link for every property in this branch. QR payments must upload a screenshot, which goes to Offline Payments as Pending. Cash is paid to the housekeeper after the cleaning.</p>
+              <div class="bm-pay">
+                <div class="bm-pay-qr">
+                  <div class="bm-k">Company QR</div>
+                  <div class="bm-qr-box" :class="{ empty: !pay.qrShown }">
+                    <img v-if="pay.qrShown" :src="pay.qrShown" alt="Payment QR">
+                    <span v-else class="muted">No QR yet. Tenants can only pick Cash.</span>
+                  </div>
+                  <div class="bm-qr-acts" v-if="canEdit">
+                    <label class="btn btn-sm bm-file">{{ pay.qrShown ? 'Replace' : 'Upload QR' }}<input type="file" accept="image/*" @change="pickQr"></label>
+                    <button type="button" class="link rm" v-if="pay.qrShown" @click="pay.qr = ''; pay.qrShown = ''">Remove</button>
+                  </div>
+                  <div class="field"><label for="bmAcct">Account name</label>
+                    <input class="input" id="bmAcct" v-model="pay.accountName" maxlength="100" placeholder="e.g. Widebed Sdn Bhd" :disabled="!canEdit"></div>
+                </div>
+                <div class="bm-pay-prices">
+                  <div class="bm-k">Cleaning price by unit type (RM)</div>
+                  <div class="bm-price" v-for="(row, i) in pay.rows" :key="row.type">
+                    <label :for="'bmPr' + i">{{ row.type }}</label>
+                    <input class="input" :id="'bmPr' + i" type="number" min="0" step="0.01" v-model="row.amount" :disabled="!canEdit">
+                  </div>
+                  <p class="help">Every unit type in the PMS is listed, including types added later on Portfolio › a unit. The unit's type is set there.</p>
+                </div>
+              </div>
+              <div class="bm-pay-foot" v-if="canEdit">
+                <span class="muted">{{ pay.updatedByName ? `Last changed by ${pay.updatedByName}` : pay.saved ? '' : 'Not saved yet: the starting prices are used.' }}</span>
+                <button type="button" class="btn btn-primary" :disabled="pay.busy" @click="savePay()">{{ pay.busy ? 'Saving…' : 'Save payment settings' }}</button>
+              </div>
+            </template>
+          </template>
+
           <!-- Staff (read-only; set on Staff accounts) -->
           <template v-else-if="tab === 'staff'">
             <p class="help">Who is in a branch is set on Settings › Staff accounts (their branches, then their properties).</p>
@@ -252,6 +289,7 @@ import BranchGuide from '@/components/BranchGuide.vue';
 import { loadBranchSheet, loadSheetSettings, saveBranchSheet, makeYearFile } from '@/lib/maintenance-sheet.js';
 import { normState } from '@/lib/states.js';
 import { toast } from '@/lib/toast.js';
+import { loadBranchPay, loadBranchQr, loadQrFlags, saveBranchPay, shrinkQr, loadPriceTypes, priceMap, typeKey, startPrice } from '@/lib/branch-pay.js';
 
 // Tab and tile icons (stroke paths)
 const ICONS = {
@@ -259,7 +297,8 @@ const ICONS = {
   properties: ['M3 21h18', 'M5 21V7l7-4 7 4v14', 'M9 9h1', 'M14 9h1', 'M9 13h1', 'M14 13h1', 'M10 21v-4h4v4'],
   links: ['M10 13a5 5 0 0 0 7.5.5l3-3a5 5 0 0 0-7-7l-1.7 1.7', 'M14 11a5 5 0 0 0-7.5-.5l-3 3a5 5 0 0 0 7 7l1.7-1.7'],
   drive: ['M3 7a2 2 0 0 1 2-2h4l2 2h8a2 2 0 0 1 2 2v8a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2Z'],
-  staff: ['M16 21v-2a4 4 0 0 0-4-4H6a4 4 0 0 0-4 4v2', 'M9 7a4 4 0 1 0 0 .01', 'M22 21v-2a4 4 0 0 0-3-3.9', 'M16 3.1a4 4 0 0 1 0 7.8']
+  staff: ['M16 21v-2a4 4 0 0 0-4-4H6a4 4 0 0 0-4 4v2', 'M9 7a4 4 0 1 0 0 .01', 'M22 21v-2a4 4 0 0 0-3-3.9', 'M16 3.1a4 4 0 0 1 0 7.8'],
+  payment: ['M3 6a2 2 0 0 1 2-2h14a2 2 0 0 1 2 2v12a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2Z', 'M3 10h18', 'M7 15h4']
 };
 const copy = b => ({ ...b, propertyIds: [...b.propertyIds], links: b.links.map(l => ({ ...l })) });
 
@@ -267,7 +306,7 @@ export default {
   components: { OptionPicker, Paged, DriveStates, BranchGuide },
   data() {
     const me = useSession();
-    return { ROLE_LABEL, MAX_LINKS, ICONS, loading: true, busy: false, error: '', formError: '', branches: [], properties: [], users: [], driveStates: {},
+    return { ROLE_LABEL, MAX_LINKS, ICONS, pay: null, qrFlags: {}, loading: true, busy: false, error: '', formError: '', branches: [], properties: [], users: [], driveStates: {},
       form: null, guideOpen: false, menu: null, mv: null, sync: null, isDirector: ['director', 'branchDirector'].includes(me.role), isBD: me.role === 'branchDirector', nextYear: String(new Date().getFullYear() + 1), tab: 'details', q: '', canEdit: canEditBranches(me), canStaff: ['director', 'branchDirector', 'hr'].includes(me.role) };
   },
   computed: {
@@ -285,7 +324,7 @@ export default {
       const f = this.form; if (!f) return [];
       const t = [{ key: 'details', label: 'Details' }, { key: 'properties', label: 'Properties', count: f.propertyIds.length + this.hidden.length },
         { key: 'links', label: 'Links', count: (f.sheetLink ? 1 : 0) + f.links.filter(l => l.url).length }];
-      if (!f.isNew) t.push({ key: 'drive', label: 'Drive folder' }, { key: 'staff', label: 'Staff', count: this.staffIn(f.id).length });
+      if (!f.isNew) t.push({ key: 'drive', label: 'Drive folder' }, { key: 'payment', label: 'Payment' }, { key: 'staff', label: 'Staff', count: this.staffIn(f.id).length });
       return t;
     },
     // Details tab: a quick look at the other tabs (click to open)
@@ -317,8 +356,46 @@ export default {
     }
   },
   async created() { await this.load(); this.fromRoute(); },
-  watch: { '$route.query.b'() { this.fromRoute(); }, tab(t) { if (t === 'links') this.loadSync(); } },
+  watch: { '$route.query.b'() { this.fromRoute(); }, tab(t) { if (t === 'links') this.loadSync(); if (t === 'payment') this.loadPay(); } },
   methods: {
+    // 2 Dec 2026 (Khairul): Payment tab (lib/branch-pay.js). Saved on its own button, not with the branch.
+    async loadPay() {
+      const f = this.form;
+      if (!f || f.isNew || this.pay?.id === f.id) return;
+      this.pay = { id: f.id, loading: true };
+      // Every unit type gets a row: its saved price, else its starting price (also when loading fails, e.g. rules not published)
+      const rowsFor = async saved => { const m = priceMap(saved); return (await loadPriceTypes(saved)).map(type => ({ type, amount: String(typeKey(type) in m ? m[typeKey(type)] : startPrice(type)) })); };
+      try {
+        const [p, qr] = await Promise.all([loadBranchPay(f.id), loadBranchQr(f.id).catch(() => '')]);
+        const rows = await rowsFor(p.prices);
+        if (this.form?.id !== f.id) return;
+        this.pay = { id: f.id, loading: false, busy: false, error: '', ...p, rows, qrShown: qr, qr: undefined };
+      } catch (e) {
+        const rows = await rowsFor([]);
+        if (this.form?.id !== f.id) return;
+        this.pay = { id: f.id, loading: false, busy: false, error: friendlyError(e, 'load the payment settings'), accountName: '', rows, hasQr: false, saved: false, qrShown: '', qr: undefined };
+      }
+    },
+    async pickQr(e) {
+      const file = e.target.files?.[0]; e.target.value = '';
+      if (!file) return;
+      this.pay.error = '';
+      try { const d = await shrinkQr(file); this.pay.qr = d; this.pay.qrShown = d; }
+      catch (err) { this.pay.error = err.message; }
+    },
+    async savePay() {
+      const p = this.pay; p.error = '';
+      const bad = p.rows.find(r => String(r.amount).trim() === '' || !(Number(r.amount) >= 0));
+      if (bad) { p.error = `Enter a price (0 or more) for ${bad.type}.`; return; }
+      p.busy = true;
+      try {
+        await saveBranchPay(useSession(), p.id, { accountName: p.accountName, rows: p.rows, qr: p.qr, hasQr: p.hasQr });
+        p.hasQr = p.qr === undefined ? p.hasQr : !!p.qr; p.qr = undefined; p.saved = true; p.updatedByName = useSession().name || '';
+        this.qrFlags = { ...this.qrFlags, [p.id]: p.hasQr };
+        toast('Payment settings saved.');
+      } catch (e) { p.error = friendlyError(e, 'save the payment settings'); }
+      p.busy = false;
+    },
     shortState(s) { return s ? shortState(s) : ''; },
     isUrl(v) { return /^https?:\/\/\S+$/i.test(String(v || '').trim()); },
     initials(n) { const w = String(n || '').trim().split(/\s+/).filter(Boolean); return ((w[0] || '?')[0] + (w[1] ? w[1][0] : (w[0] || '').slice(1, 2))).toUpperCase(); },
@@ -388,6 +465,7 @@ export default {
           getDocs(collection(db, 'users')).then(s => s.docs.map(d => ({ id: d.id, ...d.data() }))).catch(() => []),
           loadDriveStates().catch(() => ({}))
         ]);
+        loadQrFlags().then(f => { this.qrFlags = f; }).catch(() => {});   // 2 Dec 2026: the QR column (needs rules Draft 1.33)
         Object.assign(this, { branches: this.isBD ? branches.filter(b => (useSession().branches || []).includes(b.id)) : branches, properties, users, driveStates });   // Branch Directors: their own branches only (24 Nov 2026)
         if (this.form && !this.form.isNew) { const b = branches.find(x => x.id === this.form.id); this.form = b ? copy(b) : null; }
       } catch (e) { this.error = friendlyError(e, 'load the branches'); }
@@ -436,6 +514,20 @@ export default {
 
 <style scoped>
 .bm-head-acts { display: flex; gap: 8px; flex-wrap: wrap; }
+/* 2 Dec 2026: Payment tab */
+.bm-pay { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); gap: 24px; margin-top: 8px; }
+.bm-pay-qr { display: grid; gap: 10px; align-content: start; }
+.bm-qr-box { width: 220px; height: 220px; border: 1px solid var(--border); border-radius: 12px; background: #fff; display: grid; place-items: center; padding: 8px; }
+.bm-qr-box.empty { background: var(--chip); border-style: dashed; padding: 16px; text-align: center; font-size: 13px; }
+.bm-qr-box img { width: 100%; height: 100%; object-fit: contain; }
+.bm-qr-acts { display: flex; align-items: center; gap: 12px; }
+.bm-file { position: relative; overflow: hidden; cursor: pointer; }
+.bm-file input { position: absolute; inset: 0; opacity: 0; cursor: pointer; }
+.bm-pay-prices { display: grid; gap: 8px; align-content: start; }
+.bm-price { display: grid; grid-template-columns: 1fr 120px; align-items: center; gap: 10px; font-size: 13.5px; }
+.bm-price .input { text-align: right; }
+.bm-pay-foot { display: flex; justify-content: space-between; align-items: center; gap: 10px; margin-top: 16px; padding-top: 12px; border-top: 1px solid var(--line); }
+@media (max-width: 760px) { .bm-pay { grid-template-columns: 1fr; } }
 .bm-setup { max-width: 640px; display: grid; gap: 10px; justify-items: start; }
 .bm-setup h2 { margin: 0; font-size: 16px; }
 .bm-setup .help { margin: 0; }
