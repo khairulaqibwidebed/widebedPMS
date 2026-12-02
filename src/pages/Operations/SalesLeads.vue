@@ -294,7 +294,7 @@ const FILTERS = [{ key: 'all', label: 'All' }, { key: 'new', label: 'New' }, { k
   { key: 'considering', label: 'Considering' }, { key: 'uninterested', label: 'Uninterested' }, { key: 'booked', label: 'Booked' }];
 const ASSIGNERS = ['director', 'branchDirector'];
 const LOGGERS = ['director', 'branchDirector'];
-const SEE_ALL = ['director', 'branchDirector', 'finance', 'it'];   // Branch Directors: then only their branches' leads (loadList)
+const SEE_ALL = ['director', 'branchDirector', 'finance', 'it', 'operations'];   // operations: 2 Dec 2026, every lead (rules Draft 1.31)   // Branch Directors: then only their branches' leads (loadList)
 const SOURCES = ['Walk-in', 'Phone call', 'WhatsApp', 'Referral', 'Agent', 'Website chat', 'Other'];   // Website chat: Shortzy (1 Dec 2026)
 const LIST_LIMIT = 500;
 const emailOk = e => !e || /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(e);
@@ -464,7 +464,7 @@ export default {
     full(iso) { return iso ? `${this.short(iso)} ${iso.slice(0, 4)}` : ''; },
     stamp(iso) { return iso ? `${this.short(iso)}, ${iso.slice(11, 16)}` : ''; },
     rm(v) { return 'RM ' + (+v || 0).toLocaleString('en-MY', { minimumFractionDigits: 2, maximumFractionDigits: 2 }); },
-    canSeeContact(ld) { return CONTACT_ALL.includes(me.role) || ld.loggedByUid === me.user.uid || ld.assignedToUid === me.user.uid; },
+    canSeeContact(ld) { return CONTACT_ALL.includes(me.role) || me.role === 'operations' || ld.loggedByUid === me.user.uid || ld.assignedToUid === me.user.uid; },
     canEdit(ld) { return this.canSeeContact(ld) && (!this.tenant || CONTACT_ALL.includes(me.role)); },
     // The Log inquiry note: saved as its own field from 20 Nov 2026; older leads only have it in the first history line.
     leadNote(ld) {
