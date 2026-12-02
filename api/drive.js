@@ -24,7 +24,7 @@ const KINDS = { 'offline-payments': 'Offline Payments', 'utility-bills': 'Utilit
   expenses: 'Expenses', issues: 'Issues', listings: 'New Owner Listings', sops: 'HR SOPs', 'owner-payments': 'Owner Payments',
   announcements: 'HR Announcements', complaints: 'Staff Complaints', dcomplaints: 'Director Complaints',
   agents: 'Agent Business Cards', terminations: 'Tenancy Notices', 'agent-commissions': 'Agent Commission Payments',
-  claims: 'Claims', 'claim-slips': 'Claims', 'cleaning-cash': 'Cleaning Cash Payments' };   // cleaning-cash: 2 Dec 2026 (the housekeeper's photo of a cash payment, on Mark done)   // 30 Nov 2026: staff claim receipts, and Finance's proof of payment slips   // agent-commissions: 24 Nov 2026 (pay slips of agent commissions)   // agents: 20 Nov 2026 (Marketing > Agent Database); terminations: 20 Nov 2026 (the tenant's notice on an early termination)
+  claims: 'Claims', 'claim-slips': 'Claims', 'cleaning-cash': 'Cleaning Cash Payments', 'cleaning-photos': 'Cleaning Photos' };   // cleaning-photos: 2 Dec 2026 (optional photos of the unit after cleaning, on Mark done)   // cleaning-cash: 2 Dec 2026 (the housekeeper's photo of a cash payment, on Mark done)   // 30 Nov 2026: staff claim receipts, and Finance's proof of payment slips   // agent-commissions: 24 Nov 2026 (pay slips of agent commissions)   // agents: 20 Nov 2026 (Marketing > Agent Database); terminations: 20 Nov 2026 (the tenant's notice on an early termination)
 // Which Google account an area uses: 'hr' = HR's own Drive (DRIVE_HR_SCRIPT_*), everything else the company Drive.
 const ACCOUNT = { complaints: 'hr', dcomplaints: 'hr' };
 // 11 Nov 2026: which complaint kind each area holds, and its ref format

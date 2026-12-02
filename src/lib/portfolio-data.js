@@ -364,6 +364,14 @@ export async function loadGuestName(r) {
     return snap.exists() ? snap.data().name || snap.data().fullName || '' : '';
   } catch (e) { return ''; /* no access: the tenant id is shown instead */ }
 }
+// 2 Dec 2026: the same read, name and phone (the booking search on Housekeeping > Add a cleaning request)
+export async function loadGuestContact(r) {
+  try {
+    const snap = await getDoc(r.tenantId ? doc(db, 'tenants', r.tenantId, 'private', 'main') : doc(db, 'offlineBookings', r.id, 'private', 'main'));
+    const d = snap.exists() ? snap.data() : {};
+    return { name: d.name || d.fullName || '', phone: d.phone || d.whatsapp || '' };
+  } catch (e) { return { name: '', phone: '' }; }
+}
 // One booking's private part (passcodes, guest on imported bookings), utility bill, payments and tenant's details.
 export async function loadBookingDetails(r) {
   // 23 Nov 2026: many utility bills per booking (lib/utility-bills.js); bills is null when they can't be read

@@ -34,9 +34,25 @@ export { myDay };
 
 export const DEFAULT_HK_CFG = Object.freeze({
   slots: [{ id: 'am', label: 'AM', time: '9:00 AM to 1:00 PM' }, { id: 'pm', label: 'PM', time: '2:00 PM to 6:00 PM' }],
-  types: [{ id: 'standard', label: 'Standard cleaning', points: 10 }],
+  types: [{ id: 'standard', label: 'Standard cleaning', points: 10, price: 0 }],
   days: [1, 2, 3, 4, 5, 6], noticeDays: 1, aheadDays: 14, placeMap: {}, note: ''
 });
+// ---------- Price (2 Dec 2026) ----------
+// Standard cleaning is the base: the branch's price for the unit type (Settings > Branch Management, e.g. RM100, RM150 for
+// 3+ bedrooms). Every other type adds its own price to it (a minus number takes it off). Never below RM0.
+// KEEP IN STEP with OwnerPortal api/_cleaning.js (BASE_TYPE, typeAdd, priceWith, withBase).
+export const BASE_TYPE = 'standard';
+const r2 = n => Math.round(n * 100) / 100;
+export const typeAdd = t => (!t || t.id === BASE_TYPE ? 0 : r2(Number(t.price) || 0));
+export const priceWith = (base, t) => (base == null || !Number.isFinite(Number(base)) ? null : Math.max(0, r2(Number(base) + typeAdd(t))));
+// "+RM50.00" / "-RM20.00" / "Base price"
+export const addText = t => (!t || t.id === BASE_TYPE ? 'Base price' : (typeAdd(t) < 0 ? '-' : '+') + 'RM' + Math.abs(typeAdd(t)).toFixed(2));
+// Standard cleaning always there and first
+export const withBase = types => {
+  const list = (types || []).filter(t => t && t.id !== BASE_TYPE);
+  const base = (types || []).find(t => t && t.id === BASE_TYPE);
+  return [{ id: BASE_TYPE, label: 'Standard cleaning', points: Number.isInteger(base?.points) ? base.points : 10, price: 0 }, ...list];
+};
 export const STATUS = {
   pending: { label: 'Waiting for review', short: 'Pending', color: 'amber' },
   assigned: { label: 'Assigned', short: 'Assigned', color: 'blue' },
@@ -65,7 +81,7 @@ export async function loadHkConfig() {
   const c = s?.exists() ? s.data() : {};
   return {
     slots: Array.isArray(c.slots) && c.slots.length ? c.slots : DEFAULT_HK_CFG.slots.map(x => ({ ...x })),
-    types: Array.isArray(c.types) && c.types.length ? c.types : DEFAULT_HK_CFG.types.map(x => ({ ...x })),
+    types: withBase(Array.isArray(c.types) ? c.types : []),
     days: Array.isArray(c.days) && c.days.length ? c.days : [...DEFAULT_HK_CFG.days],
     noticeDays: Number.isInteger(c.noticeDays) ? c.noticeDays : DEFAULT_HK_CFG.noticeDays,
     aheadDays: Number.isInteger(c.aheadDays) ? c.aheadDays : DEFAULT_HK_CFG.aheadDays,
@@ -88,15 +104,19 @@ export function cleanHkConfig(c) {
   if (!slots.length) throw new Error('Keep at least one time slot.');
   if (slots.length > 10) throw new Error('10 time slots at most.');
   const tids = new Set();
-  const types = (c.types || []).map(t => {
-    const label = String(t.label || '').trim().slice(0, 60);
+  // Standard cleaning (the base) is locked: always first, same name, no price of its own (2 Dec 2026)
+  const types = withBase(c.types).map(t => {
+    const base = t.id === BASE_TYPE;
+    const label = base ? 'Standard cleaning' : String(t.label || '').trim().slice(0, 60);
     if (!label) throw new Error('Give every cleaning type a name.');
     const points = Number(t.points);
     if (!Number.isInteger(points) || points < 0 || points > 1000) throw new Error(`Points for "${label}" must be a whole number from 0 to 1000.`);
-    let id = t.id || slug(label) || 'type';
-    while (tids.has(id)) id += 'x';
+    const price = base ? 0 : t.price === '' || t.price == null ? 0 : Number(t.price);
+    if (!Number.isFinite(price) || price < -1000 || price > 1000) throw new Error(`Price for "${label}" must be from -1000 to 1000 (RM, added to the base).`);
+    let id = base ? BASE_TYPE : (t.id && t.id !== BASE_TYPE ? t.id : slug(label) || 'type');
+    while (!base && (tids.has(id) || id === BASE_TYPE)) id += 'x';
     tids.add(id);
-    return { id, label, points };
+    return { id, label, points, price: r2(price) };
   });
   if (!types.length) throw new Error('Keep at least one cleaning type.');
   if (types.length > 10) throw new Error('10 cleaning types at most.');
@@ -114,7 +134,7 @@ export async function saveHkConfig(c, me) {
   const b = writeBatch(db);
   b.set(doc(db, 'config', 'housekeeping'), data);
   audit(b, me, { action: 'housekeeping.settings', entity: 'config/housekeeping',
-    changes: [{ field: 'time slots', to: data.slots.map(s => s.label).join(', ') }, { field: 'cleaning types', to: data.types.map(t => `${t.label} (${t.points} pts)`).join(', ') },
+    changes: [{ field: 'time slots', to: data.slots.map(s => s.label).join(', ') }, { field: 'cleaning types', to: data.types.map(t => `${t.label} (${addText(t)}, ${t.points} pts)`).join(', ') },
       { field: 'days', to: data.days.map(d => DAY_SHORT[d]).join(', ') }, { field: 'notice / ahead', to: `${data.noticeDays} / ${data.aheadDays} days` }] });
   await b.commit();
   return data;
@@ -207,7 +227,7 @@ export async function addRequest(f, cfg, me) {
   return addDoc(collection(db, 'cleaningRequests'), {
     linkId: '', source: 'staff', status: 'pending',
     propertyId: f.propertyId, propertyName: String(f.propertyName || '').slice(0, 120), unitId: f.unitId, unitCode: String(f.unitCode || '').slice(0, 60),
-    tenantName: f.tenantName.trim().slice(0, 120), phone: String(f.phone || '').trim().slice(0, 30), bookingRef: '',
+    tenantName: f.tenantName.trim().slice(0, 120), phone: String(f.phone || '').trim().slice(0, 30), bookingRef: String(f.bookingRef || '').slice(0, 40),   // 2 Dec 2026: from Find the tenant
     date: f.date, slotId: slot.id, slotLabel: slot.label, slotTime: slot.time || '', typeId: type.id, typeLabel: type.label, points: type.points,
     notes: String(f.notes || '').trim().slice(0, 500),
     createdBy: me.user.uid, createdByName: (me.name || '').slice(0, 120), createdAt: serverTimestamp(), ...by(me)
@@ -220,7 +240,13 @@ export async function assignRequest(r, { uid, name, date, slotId, typeId }, cfg,
   const slot = cfg.slots.find(s => s.id === slotId) || { id: r.slotId, label: r.slotLabel, time: r.slotTime };
   const type = cfg.types.find(t => t.id === typeId) || { id: r.typeId, label: r.typeLabel, points: r.points };
   if (!/^\d{4}-\d{2}-\d{2}$/.test(date || '')) throw new Error('Choose the day.');
-  await updateDoc(doc(db, 'cleaningRequests', r.id), {
+  // 2 Dec 2026: a new type changes the price (base + the type's price), unless the tenant already sent a QR payment
+  const extra = {};
+  if (type.id !== r.typeId && Number.isFinite(r.amount) && !r.offlinePaymentId) {
+    const old = cfg.types.find(t => t.id === r.typeId);
+    extra.amount = Math.max(0, r2(r.amount - typeAdd(old) + typeAdd(type)));
+  }
+  await updateDoc(doc(db, 'cleaningRequests', r.id), { ...extra,
     status: 'assigned', assignedUid: uid, assignedName: String(name || '').slice(0, 120),
     assignedBy: me.user.uid, assignedByName: (me.name || '').slice(0, 120), assignedAt: serverTimestamp(),
     date, slotId: slot.id, slotLabel: slot.label, slotTime: slot.time || '', typeId: type.id, typeLabel: type.label, points: Number(type.points) || 0, ...by(me)

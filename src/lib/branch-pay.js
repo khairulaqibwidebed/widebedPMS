@@ -52,6 +52,14 @@ export async function loadBranchQr(id) {
   return s.exists() ? String(s.data().data || '') : '';
 }
 // Which branches have a QR: { branchId: true }
+// 2 Dec 2026: the lowest and highest cleaning base price across branches (saved prices plus the start prices RM100 / RM150
+// that apply to unit types not priced yet). Housekeeping > Settings > Types and points shows each type's total as this range.
+export async function loadBaseRange() {
+  const s = await getDocs(collection(db, 'branchPay'));
+  const all = [100, 150];
+  s.docs.forEach(d => (Array.isArray(d.data().prices) ? d.data().prices : []).forEach(x => { const n = Number(x?.amount); if (Number.isFinite(n) && n >= 0) all.push(n); }));
+  return { min: Math.min(...all), max: Math.max(...all) };
+}
 export async function loadQrFlags() {
   const s = await getDocs(collection(db, 'branchPay'));
   return Object.fromEntries(s.docs.map(d => [d.id, !!d.data().hasQr]));

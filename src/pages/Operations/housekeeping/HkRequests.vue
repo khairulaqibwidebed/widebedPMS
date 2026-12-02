@@ -4,24 +4,48 @@
          day are listed first), or reject it with a reason the tenant sees on the tenant portal.
          2 Dec 2026: requests from the tenant portal (source 'portal'). Adding or moving one into a full session asks first
          (sessions per property: Settings > Cleanings per session, one day: Today). -->
+    <!-- 2 Dec 2026: every request shows at first; search on the left, then a status filter (was status pills) -->
     <div class="hk-bar">
-      <div class="pills" role="group" aria-label="Show">
-        <button v-for="f in FILTERS" :key="f.key" type="button" class="pill-btn" :class="{ on: filter === f.key }" @click="filter = f.key">
-          {{ f.label + (f.key !== 'all' ? ' (' + countOf(f.key) + ')' : '') }}
-        </button>
+      <div class="hk-tools">
+        <input class="input hk-q" type="search" v-model="search" placeholder="Search unit, property or tenant" aria-label="Search requests">
+        <OptionPicker class="hk-filter" v-model="filter" :options="filterOptions" label="Status" />
       </div>
       <div class="hk-tools">
-        <input class="input" type="search" v-model="search" placeholder="Search unit, property or tenant" aria-label="Search requests">
+        <!-- 2 Dec 2026: Table or Cards, same switch as Bookings and Offline Payments (remembered on this device) -->
+        <div class="seg slide hk-view" role="radiogroup" aria-label="Show requests as">
+          <button type="button" role="radio" :aria-checked="view === 'table'" :class="{ on: view === 'table' }" @click="setView('table')">Table</button>
+          <button type="button" role="radio" :aria-checked="view === 'cards'" :class="{ on: view === 'cards' }" @click="setView('cards')">Cards</button>
+        </div>
         <button type="button" class="btn btn-primary" @click="openAdd()">+ Add request</button>
       </div>
     </div>
 
-    <div class="table-wrap">
+    <!-- Card view: one card per request, the whole card opens it -->
+    <div v-if="view === 'cards'">
+      <div class="card hk-none" v-if="!shown.length">{{ filter === 'pending' ? 'No requests waiting for review.' : 'Nothing to show.' }}</div>
+      <div class="hk-cards">
+        <!-- 2 Dec 2026: long cards (one per row): day | unit | tenant | cleaning | housekeeper | status -->
+        <button type="button" class="hk-rc" v-for="r in shown" :key="r.id" @click="openReview(r)" :aria-label="(OPEN.includes(r.status) ? 'Review ' : 'View ') + r.unitCode + ', ' + dayLabel(r.date)">
+          <div class="hk-rc-when"><b>{{ dayLabel(r.date) }}</b><small>{{ r.slotLabel + (r.slotTime ? ' · ' + r.slotTime : '') }}</small></div>
+          <div><span>Unit</span><p><b>{{ r.unitCode }}</b><small>{{ r.propertyName }}</small></p></div>
+          <div><span>Tenant</span><p>{{ r.tenantName || '—' }}<small v-if="r.phone">{{ r.phone }}</small></p></div>
+          <div><span>Cleaning</span><p>{{ r.typeLabel }}<small v-if="r.payMethod">{{ payLine(r) }}<span class="pill green hk-paid" v-if="isPaid(r)">Paid</span></small></p></div>
+          <div><span>Housekeeper</span><p :class="{ 'hk-soft': !r.assignedName }">{{ r.assignedName || 'Not assigned' }}</p></div>
+          <div class="hk-rc-end">
+            <div><span class="pill" :class="STATUS[r.status]?.color">{{ STATUS[r.status]?.short || r.status }}</span><small>{{ sourceText(r) }}</small></div>
+            <span class="hk-rc-go" aria-hidden="true">&rsaquo;</span>
+          </div>
+        </button>
+      </div>
+    </div>
+
+    <div class="table-wrap" v-else>
       <table class="table">
         <thead><tr><th>Day</th><th>Unit</th><th>Tenant</th><th>Cleaning</th><th>Status</th><th>Housekeeper</th><th></th></tr></thead>
         <tbody>
           <tr v-if="!shown.length"><td colspan="7" class="muted">{{ filter === 'pending' ? 'No requests waiting for review.' : 'Nothing to show.' }}</td></tr>
-          <tr v-for="r in shown" :key="r.id">
+          <!-- 2 Dec 2026: the whole row opens the request (theme colour on hover); the arrow is the keyboard / screen reader way in -->
+          <tr v-for="r in shown" :key="r.id" class="hk-row" @click="openReview(r)">
             <td><b>{{ dayLabel(r.date) }}</b><div class="small hk-soft">{{ r.slotLabel + (r.slotTime ? ' · ' + r.slotTime : '') }}</div></td>
             <td><b>{{ r.unitCode }}</b><div class="small hk-soft">{{ r.propertyName }}</div></td>
             <td>{{ r.tenantName }}<div class="small hk-soft" v-if="r.phone">{{ r.phone }}</div></td>
@@ -29,7 +53,7 @@
             <td><span class="pill" :class="STATUS[r.status]?.color">{{ STATUS[r.status]?.short || r.status }}</span>
               <div class="small hk-soft">{{ sourceText(r) }}</div></td>
             <td>{{ r.assignedName || '—' }}</td>
-            <td><button type="button" class="btn btn-sm" @click="openReview(r)">{{ OPEN.includes(r.status) ? 'Review' : 'View' }}</button></td>
+            <td class="hk-go-cell"><button type="button" class="hk-go" @click.stop="openReview(r)" :aria-label="(OPEN.includes(r.status) ? 'Review ' : 'View ') + r.unitCode + ', ' + dayLabel(r.date)">&rsaquo;</button></td>
           </tr>
         </tbody>
       </table>
@@ -38,35 +62,56 @@
     <!-- Review: assign, change the day, reject, cancel, mark done -->
     <div class="modal-back" v-show="rv" @click.self="rv = null" v-esc="() => { rv = null }">
       <div class="modal hk-rv" v-if="rv" role="dialog" aria-modal="true" aria-labelledby="hkRvTitle">
-        <h2 id="hkRvTitle">{{ rv.r.unitCode + ' · ' + rv.r.propertyName }}</h2>
+        <!-- 2 Dec 2026 (redesign): unit + status on top, the day in a grey box, then the details as label-over-value tiles -->
+        <div class="hk-rv-head">
+          <div class="hk-rv-name">
+            <h2 id="hkRvTitle">{{ rv.r.unitCode }}</h2>
+            <div class="hk-soft">{{ rv.r.propertyName }}</div>
+          </div>
+          <span class="pill" :class="STATUS[rv.r.status]?.color">{{ STATUS[rv.r.status]?.label }}</span>
+          <button type="button" class="icon-btn" aria-label="Close" @click="rv = null">&times;</button>
+        </div>
         <div class="notice error" v-show="rv.error">{{ rv.error }}</div>
-        <dl class="hk-dl">
-          <dt>Tenant</dt><dd>{{ rv.r.tenantName + (rv.r.phone ? ' · ' + rv.r.phone : '') + (rv.r.bookingRef ? ' · booking ' + rv.r.bookingRef : '') }}</dd>
-          <dt>From</dt><dd>{{ sourceText(rv.r) }}</dd>
-          <dt>Asked for</dt><dd>{{ dayLabel(rv.r.date) + ', ' + rv.r.slotLabel + (rv.r.slotTime ? ' (' + rv.r.slotTime + ')' : '') + ' · ' + rv.r.typeLabel }}</dd>
+
+        <div class="hk-rv-when">
+          <div class="hk-rv-day">{{ dayLabel(rv.r.date) }}</div>
+          <div class="hk-soft">{{ rv.r.slotLabel + (rv.r.slotTime ? ' · ' + rv.r.slotTime : '') + ' · ' + rv.r.typeLabel }}</div>
+        </div>
+
+        <div class="hk-rv-grid">
+          <div class="hk-rv-item"><span>Tenant</span><b>{{ rv.r.tenantName || '—' }}</b>
+            <small v-if="rv.r.phone || rv.r.bookingRef">{{ [rv.r.phone, rv.r.bookingRef ? 'Booking ' + rv.r.bookingRef : ''].filter(Boolean).join(' · ') }}</small></div>
+          <div class="hk-rv-item"><span>From</span><b>{{ sourceText(rv.r) }}</b></div>
           <!-- 2 Dec 2026 (Khairul): QR = the Offline Payments record from the tenant's screenshot; Cash = the housekeeper's photo on Mark done -->
-          <template v-if="rv.r.payMethod"><dt>Payment</dt><dd>{{ payLine(rv.r) }}
-            <template v-if="rv.r.payMethod === 'qr' && rv.r.offlinePaymentId"> · <span class="pill" :class="rv.payStatus === 'Checked' ? 'green' : 'amber'">{{ rv.payStatus === 'Checked' ? 'Paid (checked by Finance)' : rv.payStatus || 'Sent to Offline Payments' }}</span>
-              <RouterLink v-if="rv.payOpen" class="hk-paylink" :to="{ path: '/Finance/offline-payments' }">Offline Payments</RouterLink></template>
-            <template v-else-if="rv.r.cashPhoto"> · <a :href="rv.r.cashPhoto" target="_blank" rel="noopener">Cash photo</a></template>
-            <template v-else-if="rv.r.status === 'done'"> · <span class="hk-soft">no cash photo</span></template></dd></template>
-          <dt v-if="rv.r.notes">Notes</dt><dd v-if="rv.r.notes" class="hk-notes">{{ rv.r.notes }}</dd>
-          <dt>Status</dt><dd><span class="pill" :class="STATUS[rv.r.status]?.color">{{ STATUS[rv.r.status]?.label }}</span></dd>
-          <template v-if="rv.r.assignedName"><dt>Housekeeper</dt><dd>{{ rv.r.assignedName + (rv.r.assignedByName ? ' (assigned by ' + rv.r.assignedByName + ')' : '') }}</dd></template>
-          <template v-if="rv.r.status === 'done'"><dt>Done</dt><dd>{{ 'By ' + (rv.r.doneByName || '—') + ' · ' + (rv.r.points || 0) + ' points' + (rv.r.doneNote ? ' · ' + rv.r.doneNote : '') }}</dd></template>
-          <template v-if="rv.r.rejectReason"><dt>Reason</dt><dd>{{ rv.r.rejectReason }}</dd></template>
-          <template v-if="['rejected', 'cancelled'].includes(rv.r.status)"><dt>Closed by</dt><dd>{{ rv.r.closedByName || '—' }}</dd></template>
-        </dl>
+          <div class="hk-rv-item" v-if="rv.r.payMethod"><span>Payment</span><b>{{ payLine(rv.r) }}</b>
+            <small v-if="rv.r.payMethod === 'qr' && rv.r.offlinePaymentId"><span class="pill" :class="rv.payStatus === 'Checked' ? 'green' : 'amber'">{{ rv.payStatus === 'Checked' ? 'Paid (checked by Finance)' : rv.payStatus || 'Sent to Offline Payments' }}</span>
+              <RouterLink v-if="rv.payOpen" class="hk-paylink" :to="{ path: '/Finance/offline-payments' }">Offline Payments</RouterLink></small>
+            <small v-else-if="rv.r.cashPhoto"><a :href="rv.r.cashPhoto" target="_blank" rel="noopener">Cash photo</a></small>
+            <small v-else-if="rv.r.status === 'done'">No cash photo</small></div>
+          <div class="hk-rv-item" v-if="rv.r.assignedName"><span>Housekeeper</span><b>{{ rv.r.assignedName }}</b>
+            <small v-if="rv.r.assignedByName">Assigned by {{ rv.r.assignedByName }}</small></div>
+          <div class="hk-rv-item" v-if="rv.r.status === 'done'"><span>Done</span><b>{{ (rv.r.points || 0) + ' points' }}</b>
+            <small>By {{ rv.r.doneByName || '—' }}</small></div>
+          <div class="hk-rv-item" v-if="['rejected', 'cancelled'].includes(rv.r.status)"><span>Closed by</span><b>{{ rv.r.closedByName || '—' }}</b></div>
+          <div class="hk-rv-item wide" v-if="rv.r.rejectReason"><span>Reason</span><p>{{ rv.r.rejectReason }}</p></div>
+          <div class="hk-rv-item wide" v-if="rv.r.doneNote"><span>Done note</span><p>{{ rv.r.doneNote }}</p></div>
+          <div class="hk-rv-item wide" v-if="rv.r.notes"><span>Tenant notes</span><p class="hk-notes">{{ rv.r.notes }}</p></div>
+          <!-- 2 Dec 2026: the housekeeper's optional photos of the unit (Mark done), view only -->
+          <div class="hk-rv-item wide" v-if="rv.r.status === 'done'"><span>Photos of the unit</span>
+            <DriveFiles kind="cleaning-photos" :record-id="rv.r.id" :label="`${rv.r.unitCode} ${rv.r.date}`" readonly /></div>
+        </div>
 
         <template v-if="OPEN.includes(rv.r.status) && !rv.rejecting">
           <div class="notice warn" v-if="rv.r.payMethod === 'qr' && rv.payStatus && rv.payStatus !== 'Checked'">Finance has not checked this QR payment yet. You can still assign the cleaning.</div>
           <div class="notice warn" v-if="rv.r.source === 'portal' && rv.r.payMethod === 'qr' && !rv.r.offlinePaymentId">The tenant pays by QR on the tenant portal after you assign a housekeeper.</div>
           <div class="notice warn" v-if="rv.full">{{ rv.full }}</div>
-          <div class="hk-form">
+          <!-- 2 Dec 2026 (redesign): the assign form under its own heading, two fields per row, pickers full width -->
+          <h3 class="hk-rv-h">{{ rv.r.status === 'assigned' ? 'Change the cleaning' : 'Assign a housekeeper' }}</h3>
+          <div class="hk-rv-form">
             <FormField id="hkRvDate" label="Day" type="date" v-model="rv.date" req />
             <div class="field"><label id="hkRvSlot">Time slot</label><OptionPicker v-model="rv.slotId" :options="slotOptions" label="Time slot" aria-labelledby="hkRvSlot" /></div>
-            <div class="field"><label id="hkRvType">Cleaning</label><OptionPicker v-model="rv.typeId" :options="typeOptions" label="Cleaning" aria-labelledby="hkRvType" /></div>
-            <div class="field"><label class="req" id="hkRvWho">Housekeeper</label>
+            <div class="field wide"><label id="hkRvType">Cleaning</label><OptionPicker v-model="rv.typeId" :options="typeOptions" label="Cleaning" aria-labelledby="hkRvType" /></div>
+            <div class="field wide"><label class="req" id="hkRvWho">Housekeeper</label>
               <OptionPicker v-model="rv.uid" :options="whoOptions" label="Housekeeper" searchable aria-labelledby="hkRvWho" />
               <div class="small hk-soft">{{ rv.rosterLoading ? 'Checking the roster…' : dutyNote }}</div></div>
           </div>
@@ -90,7 +135,7 @@
             <button type="button" class="btn btn-danger hk-left" v-if="rv.r.status === 'pending'" @click="rv.rejecting = true">Reject</button>
             <button type="button" class="btn hk-left" v-if="rv.r.status === 'assigned'" :disabled="busy" @click="close('cancelled')">Cancel cleaning</button>
             <button type="button" class="btn" v-if="rv.r.status === 'assigned'" @click="rv.doneMode = true">Mark done</button>
-            <button type="button" class="btn" @click="rv = null">Close</button>
+            <button type="button" class="btn" v-if="!OPEN.includes(rv.r.status)" @click="rv = null">Close</button>
             <button type="button" class="btn btn-primary" v-if="OPEN.includes(rv.r.status)" :disabled="busy" @click="assign()">{{ rv.r.status === 'assigned' ? 'Save changes' : 'Assign' }}</button>
           </template>
         </div>
@@ -99,17 +144,44 @@
 
     <!-- Add a request by hand (a tenant who called or messaged) -->
     <div class="modal-back" v-show="add" @click.self="add = null" v-esc="() => { add = null }">
-      <form class="modal" v-if="add" role="dialog" aria-modal="true" aria-labelledby="hkAddTitle" @submit.prevent="saveAdd()">
-        <h2 id="hkAddTitle">Add a cleaning request</h2>
+      <!-- 2 Dec 2026 (redesign): grouped (Where, Tenant, When, Cleaning), two fields a row, slot and type as choice cards -->
+      <form class="modal hk-add" v-if="add" role="dialog" aria-modal="true" aria-labelledby="hkAddTitle" @submit.prevent="saveAdd()">
+        <div class="hk-rv-head">
+          <div class="hk-rv-name">
+            <h2 id="hkAddTitle">Add a cleaning request</h2>
+            <div class="hk-soft">For a tenant who called or messaged.</div>
+          </div>
+          <button type="button" class="icon-btn" aria-label="Close" @click="add = null">&times;</button>
+        </div>
         <div class="notice error" v-show="add.error">{{ add.error }}</div>
-        <div class="field"><label class="req" id="hkAddProp">Property</label><OptionPicker v-model="add.propertyId" :options="propOptions" label="Property" searchable aria-labelledby="hkAddProp" @change="add.unitId = ''" /></div>
-        <div class="field"><label class="req" id="hkAddUnit">Unit</label><OptionPicker v-model="add.unitId" :options="unitOptions" label="Unit" searchable :disabled="!add.propertyId" aria-labelledby="hkAddUnit" /></div>
-        <FormField id="hkAddName" label="Tenant's name" v-model="add.tenantName" req />
-        <FormField id="hkAddPhone" label="Phone" v-model="add.phone" />
-        <FormField id="hkAddDate" label="Day" type="date" v-model="add.date" :min="today" req />
-        <div class="field"><label class="req" id="hkAddSlot">Time slot</label><OptionPicker v-model="add.slotId" :options="slotOptions" label="Time slot" aria-labelledby="hkAddSlot" /></div>
-        <div class="field"><label class="req" id="hkAddType">Cleaning</label><OptionPicker v-model="add.typeId" :options="typeOptions" label="Cleaning" aria-labelledby="hkAddType" /></div>
-        <div class="field"><label for="hkAddNotes">Notes</label><textarea class="input" id="hkAddNotes" v-model="add.notes" maxlength="500" style="height:70px"></textarea></div>
+
+        <h3 class="hk-add-h hk-add-first">Where</h3>
+        <div class="hk-rv-form">
+          <div class="field"><label class="req" id="hkAddProp">Property</label><OptionPicker v-model="add.propertyId" :options="propOptions" label="Property" searchable aria-labelledby="hkAddProp" @change="add.unitId = ''" /></div>
+          <div class="field"><label class="req" id="hkAddUnit">Unit</label><OptionPicker v-model="add.unitId" :options="unitOptions" label="Unit" searchable :disabled="!add.propertyId" aria-labelledby="hkAddUnit" /></div>
+        </div>
+
+        <h3 class="hk-add-h">Tenant</h3>
+        <div class="hk-rv-form">
+          <!-- 2 Dec 2026: typing in Name searches current stays by name, Phone by phone number. Picking one fills property, unit,
+               name, phone and the booking no. What is typed is kept when nothing is picked. -->
+          <div class="field"><label class="req" for="hkAddName">Name</label>
+            <ComboInput id="hkAddName" v-model="add.tenantName" :options="nameOpts" :max="20" :placeholder="bkLoading ? 'Loading current stays…' : 'Search or type the tenant name'"
+              empty-text="No current stay with this name. What you typed is kept." @pick="pickBooking" /></div>
+          <div class="field"><label for="hkAddPhone">Phone</label>
+            <ComboInput id="hkAddPhone" v-model="add.phone" :options="phoneOpts" :max="20" :placeholder="bkLoading ? 'Loading current stays…' : 'Search or type the phone number'"
+              empty-text="No current stay with this number. What you typed is kept." @pick="pickBooking" /></div>
+        </div>
+        <div class="hk-find-on" v-if="add.bookingRef">Filled in from booking {{ add.bookingRef }}. <button type="button" class="hk-linkbtn" @click="clearBooking">Clear</button></div>
+
+        <h3 class="hk-add-h">Cleaning</h3>
+        <div class="hk-rv-form hk-add-3">
+          <FormField id="hkAddDate" label="Day" type="date" v-model="add.date" :min="today" req />
+          <div class="field"><label class="req" id="hkAddSlot">Time slot</label><OptionPicker v-model="add.slotId" :options="slotOptions" label="Time slot" aria-labelledby="hkAddSlot" /></div>
+          <div class="field"><label class="req" id="hkAddType">Type</label><OptionPicker v-model="add.typeId" :options="typeOptions" label="Cleaning" aria-labelledby="hkAddType" /></div>
+        </div>
+
+        <div class="field hk-add-notes"><label for="hkAddNotes">Notes</label><textarea class="input" id="hkAddNotes" v-model="add.notes" maxlength="500" style="height:70px" placeholder="e.g. Tenant asks to focus on the kitchen"></textarea></div>
         <div class="modal-foot">
           <button type="button" class="btn" @click="add = null">Cancel</button>
           <button class="btn btn-primary" :disabled="busy">Add request</button>
@@ -127,31 +199,49 @@ import { friendlyError } from '@/lib/finance-data.js';
 import { toast } from '@/lib/toast.js';
 import { notifyUser } from '@/services/notificationService.js';
 import { askConfirm } from '@/lib/confirm.js';
-import { STATUS, OPEN, dayLabel, myDay, loadRoster, addRequest, assignRequest, closeRequest, markDone, MY_TASKS_PATH, capOf, slotCap, usedFor } from '@/lib/cleaning.js';
+import { STATUS, OPEN, dayLabel, myDay, loadRoster, addRequest, assignRequest, closeRequest, markDone, MY_TASKS_PATH, capOf, slotCap, usedFor, addText } from '@/lib/cleaning.js';
 import FormField from '@/components/FormField.vue';
 import OptionPicker from '@/components/OptionPicker.vue';
+import DriveFiles from '@/components/DriveFiles.vue';
+import ComboInput from '@/components/ComboInput.vue';
+import { loadAllBookings, guestNames, guestPhones } from '@/lib/booking-search.js';
 
 const me = useSession();
-const FILTERS = [{ key: 'pending', label: 'Waiting' }, { key: 'assigned', label: 'Assigned' }, { key: 'done', label: 'Done' }, { key: 'closed', label: 'Rejected / cancelled' }, { key: 'all', label: 'All' }];
+const FILTERS = [{ key: 'all', label: 'All statuses' }, { key: 'pending', label: 'Waiting' }, { key: 'assigned', label: 'Assigned' }, { key: 'done', label: 'Done' }, { key: 'closed', label: 'Rejected / cancelled' }];
+const VIEW_KEY = 'wb.hkRequestsView';
+const savedView = () => { try { return localStorage.getItem(VIEW_KEY) === 'cards' ? 'cards' : 'table'; } catch (_) { return 'table'; } };
 const inFilter = (r, f) => f === 'all' || (f === 'closed' ? ['rejected', 'cancelled'].includes(r.status) : r.status === f);
 
 export default {
-  components: { FormField, OptionPicker },
+  components: { FormField, OptionPicker, DriveFiles, ComboInput },
   props: { cfg: { type: Object, required: true }, properties: { type: Array, required: true }, units: { type: Array, required: true },
     housekeepers: { type: Array, required: true }, requests: { type: Array, required: true }, cap: { type: Object, default: () => ({}) } },
-  data() { return { STATUS, OPEN, FILTERS, filter: 'pending', search: '', rv: null, add: null, busy: false, today: myDay(), rosterCache: {}, payStat: {}, payLoading: false }; },
+  data() { return { addText, bookings: [], bkLoading: false, gNames: guestNames, gPhones: guestPhones, STATUS, OPEN, FILTERS, filter: 'all', view: savedView(), search: '', rv: null, add: null, busy: false, today: myDay(), rosterCache: {}, payStat: {}, payLoading: false }; },
   computed: {
     shown() {
       const q = this.search.trim().toLowerCase();
       const list = this.requests.filter(r => inFilter(r, this.filter)
         && (!q || [r.unitCode, r.propertyName, r.tenantName].some(x => String(x || '').toLowerCase().includes(q))));
-      // Open ones soonest first; closed ones newest first
-      const open = ['pending', 'assigned'].includes(this.filter);
-      return list.sort((a, b) => (open ? 1 : -1) * ((a.date || '').localeCompare(b.date || '') || (a.slotLabel || '').localeCompare(b.slotLabel || '')));
+      // 2 Dec 2026: newest created first (a request still being saved has no time yet, so it goes on top)
+      const ms = r => (r.createdAt?.toMillis ? r.createdAt.toMillis() : r.createdAt ? Date.parse(r.createdAt) || 0 : Infinity);
+      return list.sort((a, b) => ms(b) - ms(a) || (b.date || '').localeCompare(a.date || ''));
     },
+    filterOptions() { return FILTERS.map(f => ({ value: f.key, label: f.label + ' (' + this.countOf(f.key) + ')' })); },
     slotOptions() { return this.cfg.slots.map(s => ({ value: s.id, label: s.label + (s.time ? ' (' + s.time + ')' : '') })); },
-    typeOptions() { return this.cfg.types.map(t => ({ value: t.id, label: `${t.label} (${t.points} pts)` })); },
+    typeOptions() { return this.cfg.types.map(t => ({ value: t.id, label: `${t.label} (${addText(t)}, ${t.points} pts)` })); },
     propOptions() { return [{ value: '', label: 'Choose the property' }, ...this.properties.map(p => ({ value: p.id, label: p.name }))]; },
+    // "Find the tenant": name (or booking no. until the name is in), then phone, booking no., unit, property
+    // Name box: current stays whose name has what is typed. Phone box: whose phone digits have the typed digits.
+    nameOpts() {
+      const q = String(this.add?.tenantName || '').trim().toLowerCase(); if (!q) return [];
+      return this.bookings.filter(b => (this.gNames[b.id] || '').toLowerCase().includes(q))
+        .map(b => ({ key: b.id, value: this.gNames[b.id], hint: [this.gPhones[b.id], b.bookingNo, b.unitCode || b.unitId, b.propertyName].filter(Boolean).join(' · ') }));
+    },
+    phoneOpts() {
+      const q = String(this.add?.phone || '').replace(/\D/g, ''); if (q.length < 3) return [];
+      return this.bookings.filter(b => (this.gPhones[b.id] || '').replace(/\D/g, '').includes(q))
+        .map(b => ({ key: b.id, value: q, hint: [this.gPhones[b.id], this.gNames[b.id], b.bookingNo, b.unitCode || b.unitId, b.propertyName].filter(Boolean).join(' · ') }));
+    },
     unitOptions() { return [{ value: '', label: 'Choose the unit' }, ...this.units.filter(u => u.propertyId === this.add?.propertyId).map(u => ({ value: u.id, label: u.unitCode }))]; },
     // Roster of the review's day: who is on duty at this property (and which shift)
     onDuty() {
@@ -202,6 +292,7 @@ export default {
       const v = this.rv; if (!v) return;
       v.full = v.date && v.slotId && OPEN.includes(v.r.status) && (v.date !== v.r.date || v.slotId !== v.r.slotId) && this.rosterCache[v.date] ? this.fullText(v.r.propertyId, v.date, v.slotId, v.r.id) : '';
     },
+    setView(v) { this.view = v; try { localStorage.setItem(VIEW_KEY, v); } catch (_) {} },
     countOf(f) { return this.requests.filter(r => inFilter(r, f)).length; },
     shiftLabel(s) { return s === 'full' ? 'Full day' : this.cfg.slots.find(x => x.id === s)?.label || s; },
     async loadDay(d) {
@@ -274,8 +365,22 @@ export default {
       this.busy = false;
     },
     openAdd() {
-      this.add = { propertyId: '', unitId: '', tenantName: '', phone: '', date: '', slotId: this.cfg.slots[0]?.id || '', typeId: this.cfg.types[0]?.id || '', notes: '', error: '' };
+      this.loadBk();
+      this.add = { bookingRef: '', propertyId: '', unitId: '', tenantName: '', phone: '', date: '', slotId: this.cfg.slots[0]?.id || '', typeId: this.cfg.types[0]?.id || '', notes: '', error: '' };
     },
+    // Current bookings for "Find the tenant" (lib/booking-search.js: read once, kept 5 minutes; names and phones fill in behind)
+    async loadBk() {
+      if (this.bookings.length) return;
+      this.bkLoading = true;
+      try { this.bookings = (await loadAllBookings()).filter(b => b.stay === 'Current'); } catch (e) { this.bookings = []; }
+      this.bkLoading = false;
+    },
+    pickBooking(o) {
+      const b = this.bookings.find(x => x.id === o.key), f = this.add; if (!b || !f) return;
+      f.propertyId = b.propertyId || ''; f.unitId = b.unitId || '';
+      f.tenantName = this.gNames[b.id] || f.tenantName; f.phone = this.gPhones[b.id] || f.phone; f.bookingRef = b.bookingNo || b.id;
+    },
+    clearBooking() { Object.assign(this.add, { bookingRef: '', propertyId: '', unitId: '', tenantName: '', phone: '' }); },
     async saveAdd() {
       const f = this.add; f.error = '';
       const p = this.properties.find(x => x.id === f.propertyId), u = this.units.find(x => x.id === f.unitId);
@@ -287,7 +392,7 @@ export default {
           const full = this.fullText(f.propertyId, f.date, f.slotId);
           if (full && !(await askConfirm({ title: 'This session is full', message: full + ' Add the request anyway?', confirmText: 'Add anyway' }))) { this.busy = false; return; }
         }
-        await addRequest({ ...f, propertyName: p?.name, unitCode: u?.unitCode }, this.cfg, me); toast('Request added'); this.add = null; this.filter = 'pending'; }
+        await addRequest({ ...f, propertyName: p?.name, unitCode: u?.unitCode }, this.cfg, me); toast('Request added'); this.add = null; }
       catch (e) { f.error = e.message && !e.code ? e.message : friendlyError(e, 'add the request'); }
       this.busy = false;
     }
@@ -297,19 +402,87 @@ export default {
 
 <style scoped>
 .hk-paid { margin-left: 6px; }
-.hk-paylink { margin-left: 6px; font-size: 13px; }
+/* Clickable rows (2 Dec 2026) */
+.hk-row { cursor: pointer; transition: background-color .15s ease; }
+.hk-row:hover > td { background: var(--accent-soft); }
+.hk-row:hover > td:first-child { box-shadow: inset 3px 0 0 var(--accent); }
+.hk-go-cell { width: 48px; text-align: right; }
+.hk-go { display: inline-grid; place-items: center; width: 32px; height: 32px; border: 0; border-radius: 8px; background: none; color: var(--text-2);
+  font-size: 22px; line-height: 1; cursor: pointer; transition: color .15s ease, transform .15s ease, background .15s ease; }
+.hk-row:hover .hk-go { color: var(--accent); transform: translateX(2px); }
+.hk-go:focus-visible { outline: 2px solid var(--accent); outline-offset: 1px; }
+.hk-paylink { display: block; width: max-content; margin-top: 4px; font-size: 13px; color: var(--accent); }   /* under the Paid pill (2 Dec 2026) */
 .hk-bar { display: flex; justify-content: space-between; align-items: center; gap: 10px; flex-wrap: wrap; margin-bottom: 12px; }
-.hk-tools { display: flex; gap: 8px; flex-wrap: wrap; }
-.hk-tools .input { width: 260px; max-width: 100%; }
+.hk-tools { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
+.hk-tools .hk-q { width: 280px; max-width: 100%; }
+.hk-filter { width: 220px; max-width: 100%; }
+.hk-filter :deep(.op-btn) { width: 100%; }
+.hk-filter :deep(.op-val) { max-width: none; display: block; }
+.hk-filter :deep(.op-pop) { width: 100%; max-width: none; }
 .hk-soft { color: var(--text-2); }
 .hk-notes { white-space: pre-line; overflow-wrap: anywhere; max-width: 280px; }
-.hk-rv { max-width: 560px; }
+.hk-rv { max-width: 640px; }
+/* Add a request (2 Dec 2026) */
+.hk-add { max-width: 820px; }
+.hk-add .hk-add-first { border-top: 0; padding-top: 0; margin-top: 4px; }
+.hk-find-on { margin: -4px 0 4px; font-size: 13px; color: var(--green); font-weight: 600; }
+.hk-linkbtn { border: 0; background: none; padding: 0 0 0 6px; font: inherit; font-weight: 600; color: var(--accent); cursor: pointer; text-decoration: underline; }
+.hk-add-3 { grid-template-columns: 1fr 1fr 1.4fr; }
+.hk-add-h { margin: 14px 0 8px; padding-top: 14px; border-top: 1px solid var(--border); font-size: 14px; font-weight: 700; }
+.hk-add-notes { margin-top: 4px; }
+/* Table | Cards switch (global .seg.slide) */
+.hk-view { width: 160px; flex: none; margin: 0; border: 1px solid var(--border); background: var(--surface, #fff); }
+/* Cards: long, one per row (2 Dec 2026) */
+.hk-none { padding: 16px; color: var(--text-2); }
+.hk-cards { display: grid; gap: 12px; }
+.hk-rc { display: grid; grid-template-columns: 170px minmax(0, 1fr) minmax(0, 1.1fr) minmax(0, 1.3fr) minmax(0, 1fr) 170px; align-items: center; gap: 16px;
+  padding: 20px 22px; border: 1px solid var(--border); border-left: 3px solid var(--border); border-radius: 12px; background: var(--surface, #fff);
+  font: inherit; font-size: 14px; color: var(--text); text-align: left; cursor: pointer; transition: border-color .15s ease, box-shadow .15s ease; }
+.hk-rc:hover { border-color: color-mix(in srgb, var(--accent) 35%, var(--border)); border-left-color: var(--accent); box-shadow: 0 4px 14px rgba(0,0,0,.06); }
+.hk-rc:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+.hk-rc > div { min-width: 0; }
+.hk-rc > div > span { display: block; font-size: 12px; color: var(--text-2); margin-bottom: 4px; }
+.hk-rc p { margin: 0; overflow-wrap: anywhere; }
+.hk-rc small { display: block; margin-top: 3px; font-size: 13px; color: var(--text-2); }
+.hk-rc-when b { font-size: 15px; }
+.hk-rc-end { display: flex; align-items: center; justify-content: space-between; gap: 10px; }
+.hk-rc-end small { margin-top: 4px; }
+.hk-rc-go { font-size: 22px; line-height: 1; color: var(--text-2); transition: color .15s ease, transform .15s ease; }
+.hk-rc:hover .hk-rc-go { color: var(--accent); transform: translateX(2px); }
+@media (max-width: 1000px) {
+  .hk-rc { grid-template-columns: 1fr 1fr; gap: 10px 16px; }
+  .hk-rc-when { grid-column: 1; } .hk-rc-end { grid-column: 2; grid-row: 1; }
+}
+@media (max-width: 560px) { .hk-rc { grid-template-columns: 1fr; } .hk-rc-end { grid-column: 1; grid-row: auto; } }
+@media (prefers-reduced-motion: reduce) { .hk-rc, .hk-rc-go { transition: none; } .hk-rc:hover .hk-rc-go { transform: none; } }
+.hk-rv-h { margin: 4px 0 10px; padding-top: 14px; border-top: 1px solid var(--border); font-size: 14px; font-weight: 700; }
+.hk-rv-form { display: grid; grid-template-columns: 1fr 1fr; gap: 0 14px; }
+.hk-rv-form .wide { grid-column: 1 / -1; }
+.hk-rv-form :deep(.op), .hk-rv-form :deep(.op-btn) { width: 100%; }
+.hk-rv-form :deep(.op-val) { max-width: none; display: block; }
+.hk-rv-form :deep(.op-pop) { width: 100%; max-width: none; }
+.hk-rv-head { display: flex; align-items: flex-start; gap: 12px; margin-bottom: 14px; }
+.hk-rv-name { flex: 1; min-width: 0; }
+.hk-rv-name h2 { margin: 0; }
+.hk-rv-name .hk-soft { font-size: 14px; margin-top: 2px; }
+.hk-rv-head .pill { margin-top: 4px; }
+.hk-rv-when { padding: 12px 14px; border-radius: 10px; background: var(--head, #f6f7f9); margin-bottom: 14px; font-size: 14px; }
+.hk-rv-day { font-size: 16px; font-weight: 700; margin-bottom: 2px; }
+.hk-rv-grid { display: grid; grid-template-columns: 1fr 1fr; gap: 14px 20px; margin-bottom: 16px; }
+.hk-rv-item { min-width: 0; display: flex; flex-direction: column; gap: 2px; font-size: 14px; }
+.hk-rv-item.wide { grid-column: 1 / -1; }
+.hk-rv-item > span { font-size: 12px; color: var(--text-2); }
+.hk-rv-item b { font-weight: 600; overflow-wrap: anywhere; }
+.hk-rv-item small { font-size: 13px; color: var(--text-2); }
+.hk-rv-item p { margin: 0; overflow-wrap: anywhere; }
+.hk-rv-item .hk-notes { max-width: none; }
 .hk-dl { display: grid; grid-template-columns: max-content 1fr; gap: 6px 14px; margin: 0 0 14px; font-size: 14px; }
 .hk-dl dt { color: var(--text-2); }
 .hk-dl dd { margin: 0; }
 .hk-left { margin-right: auto; }
 .hk-left + .hk-left { margin-right: 0; }
 @media (max-width: 640px) {
+  .hk-rv-grid, .hk-rv-form { grid-template-columns: 1fr; }
   .hk-dl { grid-template-columns: 1fr; gap: 2px; }
   .hk-dl dd { margin-bottom: 6px; }
 }

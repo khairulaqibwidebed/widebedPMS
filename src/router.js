@@ -59,12 +59,11 @@ const routes = [
   page(AIRCON_PATH, () => import('./pages/Operations/AirconService.vue'), 'Aircon Service', [], { allow: canAircon }),
   // 30 Nov 2026 (Khairul): Housekeeping (duty calendar, tenant cleaning requests, points). Directors, Branch
   // Directors and Operations (lib/cleaning.js). One address per tab. Housekeepers have their own My Cleaning Tasks page.
-  page(HK_PATH + '/:tab(today|plan|roster|points|settings)?', () => import('./pages/Operations/Housekeeping.vue'), 'Housekeeping', [], { allow: canHousekeeping }),
-  // 30 Nov 2026 (Khairul): Requests on their own page (same component, same people). Old addresses redirect.
-  // 2 Dec 2026: the Tenant links tab was removed (tenants ask on the tenant portal); its old address goes to Requests.
-  { path: HK_PATH + '/:tab(requests|links)', redirect: to => ({ path: `${CR_PATH}/requests`, query: to.query }) },
-  { path: CR_PATH + '/links', redirect: to => ({ path: `${CR_PATH}/requests`, query: to.query }) },
-  page(CR_PATH + '/:tab(requests)?', () => import('./pages/Operations/Housekeeping.vue'), 'Cleaning Requests', [], { allow: canHousekeeping }),
+  // 2 Dec 2026: Requests is a Housekeeping tab again (the Cleaning Requests page is gone). Old addresses redirect:
+  // .../housekeeping/links (old tenant links) and /Operations/cleaning-requests[/requests|/links] -> .../housekeeping/requests.
+  page(HK_PATH + '/:tab(today|plan|roster|requests|points|settings)?', () => import('./pages/Operations/Housekeeping.vue'), 'Housekeeping', [], { allow: canHousekeeping, viewKey: 'housekeeping' }),   // viewKey: switching tabs does not reload the page (2 Dec 2026)
+  { path: HK_PATH + '/links', redirect: to => ({ path: `${HK_PATH}/requests`, query: to.query }) },
+  { path: CR_PATH + '/:tab(requests|links)?', redirect: to => ({ path: `${HK_PATH}/requests`, query: to.query }) },
   page(MY_TASKS_PATH, () => import('./pages/Operations/MyCleaning.vue'), 'My Cleaning Tasks', [], { allow: isHousekeeper }),
   ticked('/Operations/offline-inquiries', () => import('./pages/Operations/SalesLeads.vue'), 'Tenant Leads', 'offlineInquiries'),
   { path: '/Operations/sales-leads', redirect: to => ({ path: '/Operations/offline-inquiries', query: to.query }) },
