@@ -44,25 +44,45 @@
       <div class="ac-prop" v-for="p in shownProps" :key="p.id" :class="{ open: isOpen(p.id) }">
         <button type="button" class="ac-prop-head" :aria-expanded="String(isOpen(p.id))" @click="toggle(p.id)">
           <svg class="ac-chev" viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m9 18 6-6-6-6" /></svg>
-          <span class="ac-prop-name">{{ p.name }}</span>
-          <span class="small ac-sum">{{ propLine(p.id) }}</span>
-          <span class="ac-pills">
-            <span class="pill red" v-if="countOf(p.id, 'overdue')">{{ countOf(p.id, 'overdue') + ' overdue' }}</span>
-            <span class="pill amber" v-if="countOf(p.id, 'soon')">{{ countOf(p.id, 'soon') + ' due soon' }}</span>
-            <span class="pill grey" v-if="countOf(p.id, 'never')">{{ countOf(p.id, 'never') + ' never serviced' }}</span>
+          <!-- 2 Dec 2026 (Khairul): name with "4 units · 11 aircons" under it; overdue / due soon pills; a bar of how many aircons are serviced
+               (green OK, amber due soon, red overdue, grey never serviced) -->
+          <template v-for="st in [propStats[p.id] || NO_PSTAT]" :key="'ps'">
+          <span class="ac-prop-main">
+            <span class="ac-prop-name">{{ p.name }}</span>
+            <span class="small ac-sum">{{ st.units + (st.units === 1 ? ' unit · ' : ' units · ') + st.all + (st.all === 1 ? ' aircon' : ' aircons') }}</span>
           </span>
+          <span class="ac-pills">
+            <span class="pill red" v-if="st.overdue">{{ st.overdue + ' overdue' }}</span>
+            <span class="pill amber" v-if="st.soon">{{ st.soon + ' due soon' }}</span>
+          </span>
+          <span class="ac-prog" v-if="st.all">
+            <span class="ac-prog-txt"><b>{{ st.ok + st.soon }}</b>{{ ' of ' + st.all + ' serviced' }}<span class="ac-sr">{{ ', ' + st.never + ' never serviced' }}</span></span>
+            <span class="ac-bar" aria-hidden="true">
+              <i class="ok" :style="{ width: pct(st.ok, st.all) }"></i><i class="soon" :style="{ width: pct(st.soon, st.all) }"></i><i class="late" :style="{ width: pct(st.overdue, st.all) }"></i>
+            </span>
+          </span>
+          </template>
         </button>
         <Transition name="ac-drop">
         <div class="ac-units" v-if="isOpen(p.id)">
-          <div class="ac-row ac-row-head" v-if="unitsOf(p).length"><span>Unit</span><span>Last service</span><span>By</span><span>Next service</span><span>Status</span></div>
+          <!-- 2 Dec 2026 (Khairul): own Aircons column, staff pictures beside their names, Partly serviced status -->
+          <div class="ac-row ac-row-head" v-if="unitsOf(p).length"><span>Unit</span><span class="ac-c">Aircons</span><span>By</span><span>Last service</span><span>Next service</span><span>Status</span></div>
           <!-- No aria-label: the hidden prefix plus the row's text is read out, so last / next service and status are heard too -->
           <button type="button" class="ac-row" v-for="(u, i) in unitsOf(p)" :key="u.id" @click="openUnit(u)" :style="{ '--i': Math.min(i, 12) }">
-            <span class="strong ac-u" data-l="Unit"><span class="ac-sr">Service history of </span>{{ u.unitCode }}<span class="ac-qty" v-if="stateOf(u.id).total > 1">{{ ' · ' + stateOf(u.id).total + ' aircons' }}</span></span>
-            <span class="ac-l" data-l="Last service">{{ lastOf(u.id) ? dmy(lastOf(u.id).serviceDate) : '—' }}</span>
-            <span class="ac-b" data-l="By">{{ lastOf(u.id) ? staffNames(lastOf(u.id)) : '—' }}</span>
-            <span class="ac-n" data-l="Next service">{{ stateOf(u.id).next ? dmy(stateOf(u.id).next) : '—' }}</span>
-            <!-- The worst status among the unit's aircons; "2 of 5 serviced" when only some are done -->
-            <span class="ac-s" data-l="Status"><span class="pill" :class="STATUS[statusOf(u.id)].color">{{ STATUS[statusOf(u.id)].label }}</span><span class="ac-part" v-if="partly(u.id)">{{ stateOf(u.id).serviced + ' of ' + stateOf(u.id).total + ' serviced' }}</span></span>
+            <span class="strong ac-u" data-l="Unit"><span class="ac-sr">Service history of </span>{{ u.unitCode }}</span>
+            <!-- 2 Dec 2026: an aircon icon and the number (was a grey circle) -->
+            <span class="ac-c" data-l="Aircons"><span class="ac-count"><svg class="ac-ico" viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="2.5" y="5" width="19" height="9" rx="2" /><path d="M6 11h12M8 17.5c0 1 .8 1.5 0 2.5M12 17.5c0 1 .8 1.5 0 2.5M16 17.5c0 1 .8 1.5 0 2.5" /></svg>{{ stateOf(u.id).total }}</span></span>
+            <span class="ac-b" data-l="By">
+              <span class="ac-people" v-if="lastOf(u.id) && (lastOf(u.id).staff || []).length">
+                <span class="ac-person" v-for="s in lastOf(u.id).staff" :key="s.uid"><Avatar :uid="s.uid" :name="s.name" :role="staffRole" :size="24" /><span class="ac-pname">{{ s.name }}</span></span>
+              </span>
+              <span class="ac-none" v-else>—</span>
+            </span>
+            <span class="ac-l" data-l="Last service" :class="{ 'ac-none': !lastOf(u.id) }">{{ lastOf(u.id) ? dmy(lastOf(u.id).serviceDate) : '—' }}</span>
+            <!-- Next service in red when overdue, amber when due soon -->
+            <span class="ac-n" data-l="Next service" :class="{ 'ac-none': !stateOf(u.id).next, 'ac-late': unitStatus(u.id) === 'overdue', 'ac-soon': unitStatus(u.id) === 'soon' }">{{ stateOf(u.id).next ? dmy(stateOf(u.id).next) : '—' }}</span>
+            <!-- The worst status among the unit's aircons; Partly serviced = some done, the rest never serviced. "1 of 3 serviced" under it. -->
+            <span class="ac-s" data-l="Status"><span class="pill" :class="STATUS[unitStatus(u.id)].color">{{ STATUS[unitStatus(u.id)].label }}</span><span class="ac-part" v-if="partly(u.id)">{{ stateOf(u.id).serviced + ' of ' + stateOf(u.id).total + ' serviced' }}</span></span>
           </button>
           <div class="muted ac-empty" v-if="!unitsOf(p).length">{{ filter ? 'No units in this property match this filter.' : 'No units in this property.' }}</div>
         </div>
@@ -75,11 +95,19 @@
     <div class="modal-back" v-show="hist" @click.self="hist = null" v-esc="() => { hist = null }">
       <template v-if="hist">
         <div class="modal ac-hist" role="dialog" aria-modal="true" aria-labelledby="acHistTitle">
-          <h2 id="acHistTitle"><span class="ac-sr">Service history of </span>{{ hist.unitCode }}</h2>
-          <!-- st = this unit's aircons; same = more than one aircon and all last serviced on the same day (then the dates show once, here) -->
+          <!-- 2 Dec 2026 (Khairul): redesigned. Unit code with its status pill, the property under it, then three boxes:
+               Aircons, Last service, Next service. st = this unit's aircons. -->
           <template v-for="st in [stateOf(hist.id)]" :key="'st'">
-          <template v-for="same in [st.list.length > 1 && !!st.list[0].last && st.list.every(a => a.last && a.last.serviceDate === st.list[0].last.serviceDate)]" :key="'same'">
-          <div class="small ac-hist-sub">{{ propName(hist.propertyId) }}<template v-if="same">{{ ' · last service ' + dmy(st.list[0].last.serviceDate) + ' · next ' + dmy(st.list[0].next) }}</template><template v-else-if="st.next">{{ ' · next service ' + dmy(st.next) }}</template></div>
+          <div class="ac-h-head">
+            <h2 id="acHistTitle"><span class="ac-sr">Service history of </span>{{ hist.unitCode }}</h2>
+            <span class="pill" :class="STATUS[unitStatus(hist.id)].color">{{ STATUS[unitStatus(hist.id)].label }}</span>
+          </div>
+          <div class="small ac-hist-sub">{{ propName(hist.propertyId) }}</div>
+          <div class="ac-h-stats">
+            <div class="ac-h-stat"><span class="ac-h-lbl">Aircons</span><b>{{ st.serviced + ' of ' + st.total }}</b><span class="ac-h-hint">serviced</span></div>
+            <div class="ac-h-stat"><span class="ac-h-lbl">Last service</span><b>{{ lastOf(hist.id) ? dmy(lastOf(hist.id).serviceDate) : '—' }}</b><span class="ac-h-hint">{{ lastOf(hist.id) ? staffNames(lastOf(hist.id)) : 'None yet' }}</span></div>
+            <div class="ac-h-stat" :class="{ late: unitStatus(hist.id) === 'overdue', soon: unitStatus(hist.id) === 'soon' }"><span class="ac-h-lbl">Next service</span><b>{{ st.next ? dmy(st.next) : '—' }}</b><span class="ac-h-hint">{{ st.next ? (st.list.filter(a => a.next).length > 1 ? 'earliest aircon' : '6 months after') : 'After the first service' }}</span></div>
+          </div>
           <!-- 30 Nov 2026 (Khairul): two tabs, Service history first, then Aircons (histTab). Same underline tabs as the unit popup on Properties (app.css .tabs). -->
           <div class="tabs ac-tabs" role="tablist" aria-label="Unit details">
             <button type="button" role="tab" id="acTabHist" aria-controls="acPanelHist" :class="{ on: histTab === 'history' }" :aria-selected="String(histTab === 'history')" @click="histTab = 'history'">{{ 'Service history (' + histRows.length + ')' }}</button>
@@ -92,48 +120,89 @@
               <span class="small ac-acs-note">{{ acNote() }}</span>
               <button type="button" class="btn btn-sm ac-edit" v-if="!acEd" @click="editAircons()">Edit aircons</button>
             </div>
-            <template v-if="!acEd">
-              <div class="ac-ac" v-for="a in st.list" :key="a.id" :class="{ 'no-dates': same }">
-                <span class="ac-ac-name">{{ a.name }}</span>
-                <span class="small ac-ac-dates" v-if="!same">{{ a.last ? 'Last ' + dmy(a.last.serviceDate) + ' · next ' + dmy(a.next) : 'No service yet' }}</span>
+            <!-- One card row per aircon: icon, name, last / next under it, status -->
+            <div class="ac-list" v-if="!acEd">
+              <div class="ac-ac" v-for="a in st.list" :key="a.id">
+                <span class="ac-ac-ico" aria-hidden="true"><svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><rect x="2.5" y="5" width="19" height="9" rx="2" /><path d="M6 11h12M8 17.5c0 1 .8 1.5 0 2.5M12 17.5c0 1 .8 1.5 0 2.5M16 17.5c0 1 .8 1.5 0 2.5" /></svg></span>
+                <span class="ac-ac-txt">
+                  <span class="ac-ac-name">{{ a.name }}</span>
+                  <!-- 2 Dec 2026 (Khairul): the last service is the quiet line under the name; the next service stands out on the right -->
+                  <span class="ac-dt"><svg viewBox="0 0 24 24" width="14" height="14" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M20 6 9 17l-5-5" /></svg>{{ a.last ? 'Serviced ' + dmy(a.last.serviceDate) : 'Not serviced yet' }}</span>
+                </span>
+                <!-- Next service: "in 6 months" big (the quick view), the date under it; amber when due soon, red when overdue -->
+                <span class="ac-due" :class="{ late: a.status === 'overdue', soon: a.status === 'soon', none: !a.next }">
+                  <span class="ac-due-lbl">Next service</span>
+                  <b>{{ a.next ? dueIn(a.next) : '—' }}</b>
+                  <span class="ac-due-date" v-if="a.next">{{ dmy(a.next) }}</span>
+                </span>
                 <span class="pill" :class="STATUS[a.status].color">{{ STATUS[a.status].label }}</span>
               </div>
-            </template>
+            </div>
+            <!-- Edit: a name box per aircon with a small remove (x) button; a dashed row to add one -->
             <template v-else>
               <div class="notice error" v-show="acEd.error">{{ acEd.error }}</div>
-              <div class="ac-ac-ed" v-for="(a, i) in acEd.list" :key="a.id">
-                <input class="input" v-model="a.name" maxlength="40" placeholder="e.g. Master bedroom" aria-label="Aircon name">
-                <button type="button" class="btn btn-sm ac-ed-btn" :disabled="acEd.list.length <= 1" @click="acEd.list.splice(i, 1)" :aria-label="'Remove ' + (a.name || 'this aircon')">Remove</button>
+              <div class="ac-list ac-list-ed">
+                <div class="ac-ac-ed" v-for="(a, i) in acEd.list" :key="a.id">
+                  <span class="ac-ed-no" aria-hidden="true">{{ i + 1 }}</span>
+                  <input class="input" v-model="a.name" maxlength="40" placeholder="e.g. Master bedroom" :aria-label="'Aircon ' + (i + 1) + ' name'">
+                  <button type="button" class="ac-x" :disabled="acEd.list.length <= 1" @click="acEd.list.splice(i, 1)" :aria-label="'Remove ' + (a.name || 'this aircon')" :title="acEd.list.length <= 1 ? 'A unit keeps at least one aircon' : 'Remove'">
+                    <svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><path d="M6 6l12 12M18 6 6 18" /></svg>
+                  </button>
+                </div>
               </div>
-              <div class="ac-ac-ed">
-                <input class="input" v-model="acEd.newName" maxlength="40" placeholder="New aircon's name, e.g. Bedroom 2" aria-label="New aircon's name" @keydown.enter.prevent="addAircon()">
-                <button type="button" class="btn btn-sm ac-ed-btn" :disabled="acEd.list.length >= MAX_AIRCONS" @click="addAircon()">+ Add aircon</button>
+              <div class="ac-add" v-if="acEd.list.length < MAX_AIRCONS">
+                <input class="input" v-model="acEd.newName" maxlength="40" placeholder="New aircon, e.g. Bedroom 2" aria-label="New aircon's name" @keydown.enter.prevent="addAircon()">
+                <button type="button" class="btn btn-sm" @click="addAircon()">+ Add</button>
               </div>
-              <div class="ac-acs-foot">
-                <button type="button" class="btn btn-sm" @click="acEd = null">Cancel</button>
-                <button type="button" class="btn btn-sm btn-primary" :disabled="busy" @click="saveAircons()">Save aircons</button>
-              </div>
+              <div class="small ac-soft" v-else>{{ 'A unit can have up to ' + MAX_AIRCONS + ' aircons.' }}</div>
             </template>
           </div>
+          <!-- Service history: newest first, each record a card -->
           <div v-else role="tabpanel" id="acPanelHist" aria-labelledby="acTabHist">
-          <div class="ac-empty ac-soft" v-if="!histRows.length">No aircon service recorded for this unit yet.</div>
-          <div class="ac-rec" v-for="(r, i) in histRows" :key="r.id" :style="{ '--i': Math.min(i, 8) }">
+          <div class="ac-empty-box" v-if="!histRows.length">No aircon service recorded for this unit yet. Use + Add service below.</div>
+          <!-- 2 Dec 2026 (Khairul): each record folds; closed to start. The top line (date, staff, how many aircons) opens it. -->
+          <div class="ac-rec" v-for="(r, i) in histRows" :key="r.id" :class="{ open: recOpen[r.id] }" :style="{ '--i': Math.min(i, 8) }">
             <div class="ac-rec-top">
-              <b>{{ dmy(r.serviceDate) }}</b>
-              <span class="small ac-soft">{{ staffNames(r) }}</span>
-              <button type="button" class="btn btn-sm ac-edit" @click="openForm(r)" :aria-label="'Edit record of ' + dmy(r.serviceDate)">Edit record</button>
+              <button type="button" class="ac-rec-tog" :aria-expanded="String(!!recOpen[r.id])" :aria-controls="'acRec-' + r.id" @click="recOpen = { ...recOpen, [r.id]: !recOpen[r.id] }">
+                <svg class="ac-chev" viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m9 18 6-6-6-6" /></svg>
+                <b class="ac-rec-date">{{ dmy(r.serviceDate) }}</b>
+                <span class="ac-people">
+                  <span class="ac-person" v-for="s in r.staff || []" :key="s.uid"><Avatar :uid="s.uid" :name="s.name" :role="staffRole" :size="22" /><span class="ac-pname">{{ s.name }}</span></span>
+                </span>
+                <span class="small ac-soft ac-rec-count">{{ recCount(r) }}</span>
+              </button>
+              <button type="button" class="btn btn-sm" @click="openForm(r)" :aria-label="'Edit record of ' + dmy(r.serviceDate)">Edit</button>
             </div>
-            <div class="small ac-soft ac-rec-acs">{{ recAircons(r) }}</div>
-            <div class="ac-rec-notes" v-if="r.notes">{{ r.notes }}</div>
-            <div class="small ac-soft">{{ 'Recorded by ' + (r.createdByName || '—') + (r.updatedByName && r.updatedBy !== r.createdBy ? ' · edited by ' + r.updatedByName : '') }}</div>
+            <Transition name="ac-drop">
+              <div class="ac-rec-body" v-if="recOpen[r.id]" :id="'acRec-' + r.id">
+                <!-- 2 Dec 2026 (Khairul): a checklist of the unit's aircons under its own label (like NOTES): done = green tick, not done = grey -->
+                <div class="ac-rec-sec">
+                  <span class="ac-h-lbl">Aircons</span>
+                  <ul class="ac-cl">
+                    <li v-for="a in recAcs(r)" :key="a.id" :class="{ off: !a.done }">
+                      <span class="ac-cl-ico" aria-hidden="true">
+                        <svg v-if="a.done" viewBox="0 0 24 24" width="11" height="11" fill="none" stroke="currentColor" stroke-width="3.5" stroke-linecap="round" stroke-linejoin="round"><path d="M20 6 9 17l-5-5" /></svg>
+                        <svg v-else viewBox="0 0 24 24" width="11" height="11" fill="none" stroke="currentColor" stroke-width="3" stroke-linecap="round"><path d="M6 12h12" /></svg>
+                      </span>
+                      <span>{{ a.name }}</span><span class="ac-sr">{{ a.done ? ' (serviced)' : ' (not done)' }}</span>
+                    </li>
+                  </ul>
+                </div>
+                <div class="ac-rec-notes" v-if="r.notes"><span class="ac-h-lbl">Notes</span>{{ r.notes }}</div>
+                <div class="small ac-soft ac-rec-by">{{ 'Recorded by ' + (r.createdByName || '—') + (r.updatedByName && r.updatedBy !== r.createdBy ? ' · edited by ' + r.updatedByName : '') }}</div>
+              </div>
+            </Transition>
           </div>
           </div>
           </template>
-          </template>
-          <div class="modal-foot">
+          <!-- While the aircons are being edited, the footer is Cancel / Save aircons (no second row of buttons) -->
+          <div class="modal-foot" v-if="acEd">
+            <button type="button" class="btn" @click="acEd = null">Cancel</button>
+            <button type="button" class="btn btn-primary" :disabled="busy" @click="saveAircons()">Save aircons</button>
+          </div>
+          <div class="modal-foot" v-else>
             <button type="button" class="btn" @click="hist = null">Close</button>
-            <!-- Hidden while the aircons are being edited, so "Save aircons" is the only main button -->
-            <button type="button" class="btn btn-primary" v-if="!acEd" @click="openForm(null, hist)">+ Add service</button>
+            <button type="button" class="btn btn-primary" @click="openForm(null, hist)">+ Add service</button>
           </div>
         </div>
       </template>
@@ -151,11 +220,24 @@
             <OptionPicker class="full-pick" v-model="form.unitId" :options="unitOptions" label="Unit" searchable :disabled="!form.propertyId" aria-labelledby="acUnitLbl" /></div>
           <!-- One tick per aircon, all ticked to start: untick the ones not done (Draft 1.21) -->
           <div class="field" v-if="form.unitId && formAircons.length">
-            <label class="req" id="acTickLbl">Aircons serviced</label>
-            <div class="ac-ticks" role="group" aria-labelledby="acTickLbl">
-              <label class="ac-tick" v-for="a in formAircons" :key="a.id"><input type="checkbox" :value="a.id" v-model="form.airconIds"> {{ a.name }}</label>
+            <!-- 2 Dec 2026 (Khairul): tiles with their own tick (the real checkbox stays for keyboards and screen readers); "3 of 5 ticked" and All / None -->
+            <div class="ac-tick-head">
+              <label class="req" id="acTickLbl">Aircons serviced</label>
+              <span class="small ac-soft">{{ form.airconIds.length + ' of ' + formAircons.length + ' ticked' }}</span>
+              <!-- 2 Dec 2026 (Khairul): one button, "All" until every aircon is ticked, then "Clear" -->
+              <span class="ac-tick-all" v-if="formAircons.length > 1">
+                <button type="button" class="ac-link" v-if="form.airconIds.length === formAircons.length" @click="form.airconIds = []">Clear</button>
+                <button type="button" class="ac-link" v-else @click="form.airconIds = formAircons.map(a => a.id)">All</button>
+              </span>
             </div>
-            <div class="small ac-tick-note">{{ formAircons.length === 1 && formAircons[0].placeholder ? "Name this unit's aircons in its popup to tick them one by one." : 'Untick the ones not done.' }}</div>
+            <div class="ac-ticks" role="group" aria-labelledby="acTickLbl">
+              <label class="ac-tick" v-for="a in formAircons" :key="a.id">
+                <input class="ac-tick-in" type="checkbox" :value="a.id" v-model="form.airconIds">
+                <span class="ac-box" aria-hidden="true"><svg viewBox="0 0 24 24" width="14" height="14" fill="none" stroke="currentColor" stroke-width="3" stroke-linecap="round" stroke-linejoin="round"><path d="M20 6 9 17l-5-5" /></svg></span>
+                <span class="ac-tick-name">{{ a.name }}</span>
+              </label>
+            </div>
+            <div class="small ac-tick-note">{{ formAircons.length === 1 && formAircons[0].placeholder ? "Name this unit's aircons in its popup to tick them one by one." : 'Tick the aircons that were serviced.' }}</div>
           </div>
           <!-- Malaysia time: today by default, past dates allowed, never a future date -->
           <FormField id="acDate" label="Date of service" type="date" v-model="form.serviceDate" :max="today()" req />
@@ -183,8 +265,8 @@ import { collection, doc, getDoc, addDoc, updateDoc, deleteDoc, query, limit, se
 import { db } from '@/lib/firebase.js';
 import { useSession } from '@/stores/session.js';
 import { scoped, getScoped, myProperties, NO_PROPERTY } from '@/lib/property-scope.js';
-import { maintenanceStaff, myDay } from '@/lib/maintenance.js';
-import { canDeleteAircon, nextService, airconsOf, unitAircons, airconListProblem, newAirconId, MAX_AIRCONS } from '@/lib/aircon.js';
+import { maintenanceStaff, maintenanceRoleId, myDay } from '@/lib/maintenance.js';
+import { canDeleteAircon, isMaintenanceRole, recordCovers, nextService, airconsOf, unitAircons, airconListProblem, newAirconId, MAX_AIRCONS } from '@/lib/aircon.js';
 import { friendlyError } from '@/lib/finance-data.js';
 import { askConfirm } from '@/lib/confirm.js';
 import { toast } from '@/lib/toast.js';
@@ -193,28 +275,32 @@ import { liveMixin } from '@/lib/use-live.js';
 import FormField from '@/components/FormField.vue';
 import OptionPicker from '@/components/OptionPicker.vue';
 import PeoplePicker from '@/components/PeoplePicker.vue';
+import Avatar from '@/components/Avatar.vue';
 
 const me = useSession();
 const STATUS = {
   overdue: { label: 'Overdue', color: 'red' }, soon: { label: 'Due soon', color: 'amber' },
-  ok: { label: 'OK', color: 'green' }, never: { label: 'Never serviced', color: 'grey' }
+  ok: { label: 'Fully serviced', color: 'green' },   // 2 Dec 2026 (Khairul): was "OK"
+  never: { label: 'Never serviced', color: 'grey' },
+  partly: { label: 'Partly serviced', color: 'blue' }   // 2 Dec 2026: unit only (some aircons done, the rest never serviced)
 };
 // Totals: Serviced = OK + Due soon, Due for service = Overdue + Never serviced
 const groupOf = s => (s === 'overdue' || s === 'never' ? 'due' : 'serviced');
 const NO_STATE = { list: [], status: 'never', next: '', total: 0, serviced: 0 };
+const NO_PSTAT = { units: 0, all: 0, ok: 0, soon: 0, overdue: 0, never: 0 };
 
 export default {
   mixins: [liveMixin],
-  components: { FormField, OptionPicker, PeoplePicker },
+  components: { FormField, OptionPicker, PeoplePicker, Avatar },
   data() {
-    return { STATUS, MAX_AIRCONS, chunks: [], loading: true, busy: false, error: '', search: '', form: null, hist: null, backTo: null,
-      props: [], units: [], placesLoading: false, loaded: false, staffFor: [], staffLoading: false, opened: {}, filter: '', acEd: null, histTab: 'history' };
+    return { STATUS, MAX_AIRCONS, NO_PSTAT, chunks: [], loading: true, busy: false, error: '', search: '', form: null, hist: null, backTo: null,
+      props: [], units: [], placesLoading: false, loaded: false, staffFor: [], staffLoading: false, opened: {}, filter: '', acEd: null, histTab: 'history', staffRole: null, recOpen: {} };
   },
   watch: {
     // Another unit in the popup: drop any half-done aircon edit
-    hist() { this.acEd = null; },
-    // A unit picked on the form: tick all its aircons (the form opened for a record sets its own ticks)
-    'form.unitId'(n, o) { if (this.form && o !== undefined && n !== o) this.form.airconIds = this.formAircons.map(a => a.id); }
+    hist() { this.acEd = null; this.recOpen = {}; },   // records start folded each time a unit opens
+    // Another unit picked on the form: start with nothing ticked (2 Dec 2026, Khairul: staff tick what they did; was all ticked)
+    'form.unitId'(n, o) { if (this.form && o !== undefined && n !== o) this.form.airconIds = []; }
   },
   computed: {
     formAircons() { const u = this.form?.unitId && this.units.find(x => x.id === this.form.unitId); return u ? airconsOf(u) : []; },
@@ -242,6 +328,16 @@ export default {
       const byUnit = {}, m = {}, today = myDay();
       for (const r of this.rows) if (r.unitId) (byUnit[r.unitId] = byUnit[r.unitId] || []).push(r);
       for (const u of this.units) m[u.id] = unitAircons(u, byUnit[u.id] || [], today);
+      return m;
+    },
+    // propertyId -> { units, all, ok, soon, overdue, never } (aircons by their own status), for the property headers
+    propStats() {
+      const m = {};
+      for (const [pid, list] of Object.entries(this.unitsByProp)) {
+        const s = { ...NO_PSTAT, units: list.length };
+        for (const u of list) for (const a of this.stateOf(u.id).list) { s.all++; s[a.status]++; }
+        m[pid] = s;
+      }
       return m;
     },
     // Totals over every property on the list (not cut by the search or the box picked)
@@ -277,6 +373,8 @@ export default {
   },
   created() {
     this.loadPlaces();
+    // Staff on a record are Maintenance staff (the form only offers them): their letter circle uses that role's colour
+    maintenanceRoleId().then(id => { this.staffRole = id; }).catch(() => {});
     // No properties on my staff record: nothing to list (the rules would refuse the query)
     if (this.noProps()) { this.loading = false; return; }
     const qs = scoped(collection(db, 'airconServices'));
@@ -297,15 +395,10 @@ export default {
     stateOf(unitId) { return this.stateByUnit[unitId] || NO_STATE; },
     statusOf(unitId) { return this.stateOf(unitId).status; },
     partly(unitId) { const st = this.stateOf(unitId); return st.serviced > 0 && st.serviced < st.total; },
-    // Aircons (not units) in a property with this status
-    countOf(pid, status) { return (this.unitsByProp[pid] || []).reduce((n, u) => n + this.stateOf(u.id).list.filter(a => a.status === status).length, 0); },
-    // "10 aircons · 6 serviced · 4 due"
-    propLine(pid) {
-      const list = this.unitsByProp[pid] || [];
-      let all = 0, due = 0;
-      for (const u of list) for (const a of this.stateOf(u.id).list) { all++; if (groupOf(a.status) === 'due') due++; }
-      return all + (all === 1 ? ' aircon' : ' aircons') + (all ? ' · ' + (all - due) + ' serviced · ' + due + ' due' : '');
-    },
+    // The unit's pill: "Partly serviced" when some aircons are done and the rest were never serviced (an overdue one still shows Overdue)
+    unitStatus(unitId) { const s = this.statusOf(unitId); return s === 'never' && this.stateOf(unitId).serviced > 0 ? 'partly' : s; },
+    // Width of one part of the header bar
+    pct(n, all) { return all ? (n / all * 100).toFixed(2) + '%' : '0%'; },
     // A property's units; when the search matches unit codes (not the property name), only those units; then the box picked
     unitsOf(p) {
       let list = this.unitsByProp[p.id] || [];
@@ -328,11 +421,27 @@ export default {
       if (!Array.isArray(u.airconList) || !u.airconList.length) return 'Not named yet: click Edit to name them';
       return u.airconsByName ? 'Set by ' + u.airconsByName : '';
     },
-    // Which aircons a record covered
-    recAircons(r) {
-      if (!Array.isArray(r.airconIds)) return 'Aircons: all';
-      const names = r.airconNames || [], total = this.stateOf(r.unitId).total;
-      return 'Aircons: ' + (total > 1 && names.length === total ? 'all ' + total : names.join(', ') || '—');
+    // "In 6 months", "In 12 days", "Today", "3 days overdue" (Malaysia dates)
+    dueIn(ymd) {
+      if (!ymd) return '';
+      const d = Math.round((Date.parse(ymd + 'T00:00:00Z') - Date.parse(myDay() + 'T00:00:00Z')) / 86400e3);
+      if (d === 0) return 'Today';
+      const a = Math.abs(d), months = Math.round(a / 30.44);
+      const span = a < 45 ? a + (a === 1 ? ' day' : ' days') : months + (months === 1 ? ' month' : ' months');
+      return d > 0 ? 'In ' + span : span + ' overdue';
+    },
+    // Folded record line: "All 5 aircons" or "2 of 5 aircons"
+    recCount(r) {
+      const total = this.stateOf(r.unitId).total, n = Array.isArray(r.airconIds) ? (r.airconNames || r.airconIds).length : total;
+      return n >= total ? (total > 1 ? 'All ' + total + ' aircons' : '1 aircon') : n + ' of ' + total + ' aircons';
+    },
+    // The unit's aircons for one record: [{ id, name, done }], done first. An aircon removed from the unit since then still
+    // shows (from the record's saved names). Older records with no ticks covered every aircon (recordCovers).
+    recAcs(r) {
+      const list = airconsOf(this.units.find(u => u.id === r.unitId) || {});
+      const out = list.map(a => ({ id: a.id, name: a.name, done: recordCovers(r, a) }));
+      if (Array.isArray(r.airconIds)) r.airconIds.forEach((id, i) => { if (!list.some(a => a.id === id)) out.push({ id, name: (r.airconNames || [])[i] || 'Aircon', done: true }); });
+      return [...out.filter(a => a.done), ...out.filter(a => !a.done)];
     },
     editAircons() {
       this.acEd = { list: airconsOf(this.hist).map(a => ({ id: a.id, name: a.name, ...(a.added ? { added: a.added } : {}) })), newName: '', error: '' };
@@ -399,7 +508,8 @@ export default {
           // A record from before ticks covered every aircon
           airconIds: Array.isArray(r.airconIds) ? [...r.airconIds] : airconsOf(this.units.find(u => u.id === r.unitId) || {}).map(a => a.id) }
         : { id: null, propertyId: pre?.propertyId || '', unitId: pre?.id || '', serviceDate: myDay(), staffUids: [], known: [], notes: '', error: '',
-          airconIds: pre ? airconsOf(pre).map(a => a.id) : [] };
+          airconIds: [] };   // a new record starts with nothing ticked
+      if (!r) this.addMe();
       this.staffFor = [];
       this.loadPlaces().then(() => {
         // A record for a property or unit no longer on my list still shows its name in the picker
@@ -413,7 +523,15 @@ export default {
     propertyPicked() {
       this.form.unitId = '';
       this.form.staffUids = [];
+      if (!this.form.id) this.addMe();
       this.loadStaff(this.form.propertyId);
+    },
+    // 2 Dec 2026 (Khairul): a Maintenance person adding a record is put in "Staff doing the maintenance" (they can remove themself)
+    addMe() {
+      const f = this.form;
+      if (!f || !isMaintenanceRole(me.role) || !me.user?.uid || f.staffUids.includes(me.user.uid)) return;
+      f.staffUids.push(me.user.uid);
+      if (!f.known.some(p => p.uid === me.user.uid)) f.known.push({ uid: me.user.uid, name: me.name || 'Me', role: me.role });
     },
     async loadStaff(pid) {
       this.staffFor = []; if (!pid) return;
@@ -488,57 +606,144 @@ export default {
 .ac-prop-head:hover { background: var(--accent-soft); }
 .ac-chev { flex: 0 0 auto; color: var(--muted); transition: transform var(--med, .2s); }
 .ac-prop.open .ac-chev { transform: rotate(90deg); }
+/* Name with "4 units · 11 aircons" under it */
+.ac-prop-main { display: flex; flex-direction: column; gap: 2px; min-width: 0; flex: 1 1 auto; }
 .ac-prop-name { font-weight: 700; font-size: 15px; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.ac-sum { color: var(--text-2); white-space: nowrap; }
-.ac-pills { display: flex; gap: 6px; margin-left: auto; }
+.ac-sum { color: var(--text-2); white-space: nowrap; font-size: 12.5px; }
+.ac-pills { display: flex; gap: 6px; flex: none; }
+/* "0 of 11 serviced" over a thin bar: green OK, amber due soon, red overdue; the grey rest is never serviced */
+.ac-prog { display: flex; flex-direction: column; gap: 5px; flex: 0 0 11rem; }
+.ac-prog-txt { font-size: 12.5px; color: var(--text-2); text-align: right; font-variant-numeric: tabular-nums; }
+.ac-prog-txt b { color: var(--text); font-weight: 700; }
+.ac-bar { display: flex; height: 6px; border-radius: 999px; overflow: hidden; background: var(--chip); }
+.ac-bar i { display: block; height: 100%; transition: width var(--med, .2s) var(--ease, ease); }
+.ac-bar .ok { background: var(--green); }
+.ac-bar .soon { background: var(--amber); }
+.ac-bar .late { background: var(--red); }
 
-/* Its units: Unit · Last service · By · Next service · Status */
+/* Its units: Unit · Aircons · Last service · By · Next service · Status */
 .ac-units { border-top: 1px solid var(--border); }
-.ac-row { display: grid; grid-template-columns: 1.1fr 1fr 1.6fr 1fr 1fr; gap: 12px; align-items: center; width: 100%; padding: 10px 14px 10px 42px;
+/* 2 Dec 2026: fixed widths for the short columns, so By no longer leaves a wide gap before Next service */
+/* Unit · Aircons · By · Last service · Next service · Status (By before Last service, 2 Dec 2026); wider gaps between columns */
+.ac-row { display: grid; grid-template-columns: minmax(6rem, 1fr) 5rem minmax(10rem, 1.6fr) 7.5rem 7.5rem 10rem; gap: 12px 24px; align-items: center; width: 100%; padding: 10px 14px 10px 42px;
   border: 0; border-bottom: 1px solid var(--border); background: transparent; color: var(--text); font: inherit; font-size: 14px; text-align: left; cursor: pointer; }
 .ac-row:last-child { border-bottom: 0; }
 button.ac-row:hover { background: var(--accent-soft); }
 .ac-row-head { cursor: default; background: var(--chip); color: var(--text-2); font-size: 12.5px; font-weight: 600; }
+/* Aircons column: a small aircon icon in the accent colour, then the number */
+.ac-count { display: inline-flex; align-items: center; gap: 6px; font-weight: 600; font-variant-numeric: tabular-nums; }
+.ac-ico { flex: none; color: var(--accent); }
+/* By: each person's picture (or letter) beside their name; several people wrap */
+.ac-people { display: flex; flex-wrap: wrap; gap: 6px 14px; }
+.ac-person { display: inline-flex; align-items: center; gap: 8px; min-width: 0; }
+.ac-pname { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+/* Empty cells: a soft dash */
+.ac-none { color: var(--muted); }
+.ac-l, .ac-n { font-variant-numeric: tabular-nums; }
+.ac-n.ac-late { color: var(--red); font-weight: 600; }
+.ac-n.ac-soon { color: var(--amber); font-weight: 600; }
 .ac-units .ac-empty { padding: 12px 14px 12px 42px; }
 
-/* History popup */
-.ac-hist { max-width: 560px; }
-.ac-hist-sub { margin: -6px 0 12px; color: var(--text-2); }
-/* Popup section headings: "Aircons", "Service history" */
-.ac-sec { margin: 0; font-size: 14px; font-weight: 700; color: var(--text); }
-.ac-sec-hist { margin-top: 14px; }
+/* Unit popup (redesigned 2 Dec 2026): code + status pill, property, three stat boxes, then the tabs */
+.ac-hist { max-width: 680px; }   /* 2 Dec 2026: was 600px (room for the stat box hints and history cards) */
+.ac-h-head { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; }
+.ac-h-head h2 { margin: 0; }
+.ac-hist-sub { margin: 4px 0 14px; color: var(--text-2); }
+.ac-h-stats { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 10px; margin-bottom: 14px; }
+.ac-h-stat { display: flex; flex-direction: column; gap: 2px; padding: 10px 12px; border: 1px solid var(--border); border-radius: 10px; background: var(--surface); min-width: 0; }
+.ac-h-stat b { font-size: 15px; font-variant-numeric: tabular-nums; }
+.ac-h-stat.late { border-color: var(--red); background: var(--red-soft); }
+.ac-h-stat.late b { color: var(--red); }
+.ac-h-stat.soon { border-color: var(--amber); background: var(--amber-soft); }
+.ac-h-stat.soon b { color: var(--amber); }
+.ac-h-lbl { display: block; font-size: 11.5px; font-weight: 600; letter-spacing: .02em; text-transform: uppercase; color: var(--text-2); }
+.ac-h-hint { font-size: 12.5px; color: var(--text-2); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 /* Small text that must stay readable (--text-2, not --muted) */
 .ac-soft { color: var(--text-2); }
-/* Edit mode: Remove and + Add aircon the same width, so they line up */
-.ac-ed-btn { flex: 0 0 7.5rem; justify-content: center; text-align: center; }
-/* All aircons serviced the same day: dates are in the subtitle, rows show name and status */
-.ac-ac.no-dates { grid-template-columns: minmax(0, 1fr) auto; }
-/* "Aircons in this unit [ 2 ] Save  Set by ..." */
-/* The unit's aircons: name · last / next · status; Edit turns them into name boxes */
-.ac-acs { padding: 0 0 4px; font-size: 14px; }
 /* Service history | Aircons: underline tabs as the Properties unit popup (UnitDrawer .ud-tabs) */
-.ac-tabs { margin: -6px 0 14px; overflow: visible; }
+.ac-tabs { margin: 0 0 14px; overflow: visible; }
 .ac-tabs button { padding: 10px 14px; cursor: pointer; font: inherit; font-size: 14px; }
-.ac-acs-head { display: flex; align-items: center; gap: 10px; margin-bottom: 6px; }
-.ac-acs-note, .ac-ac-dates, .ac-rec-acs, .ac-tick-note { color: var(--text-2); }
-.ac-ac { display: grid; grid-template-columns: minmax(0, 1fr) auto auto; gap: 10px; align-items: center; padding: 6px 0; }
+/* Aircons tab: "Set by ..." and Edit aircons, then one bordered list */
+.ac-acs { padding: 0 0 4px; font-size: 14px; }
+.ac-acs-head { display: flex; align-items: center; gap: 10px; margin-bottom: 8px; min-height: 30px; }
+.ac-acs-note, .ac-ac-dates, .ac-tick-note { color: var(--text-2); }
+.ac-list { border: 1px solid var(--border); border-radius: 10px; overflow: hidden; }
+.ac-ac { display: grid; grid-template-columns: auto minmax(0, 1fr) auto 7.25rem; gap: 14px; align-items: center; padding: 10px 12px; border-bottom: 1px solid var(--border); }
+.ac-ac:last-child { border-bottom: 0; }
+.ac-ac-ico { display: inline-flex; align-items: center; justify-content: center; width: 32px; height: 32px; border-radius: 8px; background: var(--accent-soft); color: var(--accent); }
+.ac-ac-txt { display: flex; flex-direction: column; gap: 3px; min-width: 0; }
+/* Under the name: "[tick] Serviced 02/12/2026", small and quiet */
+.ac-dt { display: inline-flex; align-items: center; gap: 5px; font-size: 12.5px; color: var(--text-2); font-variant-numeric: tabular-nums; white-space: nowrap; }
+.ac-dt svg { flex: none; opacity: .8; }
+/* Right side: NEXT SERVICE / "In 6 months" (bold) / 02/06/2027 */
+.ac-ac > .pill { justify-self: end; }   /* pills sit at the right edge, not stretched; the column fits the widest one */
+.ac-due { display: flex; flex-direction: column; align-items: flex-end; min-width: 6.5rem; text-align: right; line-height: 1.25; }
+.ac-due-lbl { font-size: 10.5px; font-weight: 600; letter-spacing: .03em; text-transform: uppercase; color: var(--text-2); }
+.ac-due b { font-size: 14.5px; color: var(--text); }
+.ac-due-date { font-size: 12px; color: var(--text-2); font-variant-numeric: tabular-nums; }
+.ac-due.soon b { color: var(--amber); }
+.ac-due.late b { color: var(--red); }
+.ac-due.none b { color: var(--muted); font-weight: 400; }
 .ac-ac-name { font-weight: 600; overflow-wrap: anywhere; }
-.ac-ac-ed { display: flex; gap: 8px; margin-bottom: 8px; }
+/* Edit: number, name box, small x */
+.ac-list-ed { padding: 6px 10px; }
+.ac-ac-ed { display: flex; align-items: center; gap: 8px; padding: 4px 0; }
 .ac-ac-ed .input { flex: 1; min-width: 0; }
-.ac-acs-foot { display: flex; justify-content: flex-end; gap: 8px; }
-.ac-rec-acs { margin-top: 2px; }
+.ac-ed-no { flex: 0 0 22px; text-align: center; font-size: 12.5px; font-weight: 600; color: var(--text-2); font-variant-numeric: tabular-nums; }
+.ac-x { flex: none; display: inline-flex; align-items: center; justify-content: center; width: 34px; height: 34px; border: 1px solid var(--border); border-radius: 8px;
+  background: var(--surface); color: var(--text-2); cursor: pointer; }
+.ac-x:hover:not(:disabled) { color: var(--red); border-color: var(--red); background: var(--red-soft); }
+.ac-x:disabled { opacity: .4; cursor: not-allowed; }
+.ac-add { display: flex; gap: 8px; margin-top: 10px; padding: 8px 10px 8px 40px; border: 1px dashed var(--border); border-radius: 10px; }
+.ac-add .input { flex: 1; min-width: 0; }
+/* Service history: one card per record */
+.ac-empty-box { padding: 18px; border: 1px dashed var(--border); border-radius: 10px; text-align: center; color: var(--text-2); font-size: 14px; }
+.ac-rec { padding: 8px 10px 8px 6px; border: 1px solid var(--border); border-radius: 10px; margin-bottom: 8px; }
+.ac-rec:last-of-type { margin-bottom: 0; }
+.ac-rec-top { display: flex; align-items: center; gap: 8px; }
+/* The fold button: chevron, date, staff, "All 5 aircons" (the Edit button sits beside it, not inside) */
+.ac-rec-tog { display: flex; align-items: center; gap: 10px; flex: 1; min-width: 0; padding: 4px 6px; border: 0; border-radius: 8px;
+  background: transparent; color: var(--text); font: inherit; text-align: left; cursor: pointer; transition: background var(--fast) var(--ease); }
+.ac-rec-tog:hover { background: var(--accent-soft); }
+.ac-rec.open .ac-chev { transform: rotate(90deg); }
+.ac-rec-count { margin-left: auto; white-space: nowrap; padding-left: 8px; }
+.ac-rec-body { padding: 0 6px 4px 34px; }
+.ac-rec-date { font-size: 15px; font-variant-numeric: tabular-nums; }
+.ac-edit { margin-left: auto; }
+/* Opened record: AIRCONS checklist, two columns (one on phones); done = green tick circle, not done = grey dash and grey text */
+.ac-rec-sec { margin-top: 6px; }
+.ac-rec-sec .ac-h-lbl { margin-bottom: 6px; }
+.ac-cl { list-style: none; margin: 0; padding: 0; display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 6px 16px; }
+.ac-cl li { display: flex; align-items: center; gap: 8px; font-size: 13.5px; color: var(--text); min-width: 0; }
+.ac-cl li > span:nth-child(2) { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.ac-cl-ico { flex: none; display: inline-flex; align-items: center; justify-content: center; width: 18px; height: 18px; border-radius: 50%; background: var(--green); color: #fff; }
+.ac-cl li.off { color: var(--text-2); }
+.ac-cl li.off .ac-cl-ico { background: var(--chip); color: var(--muted); }
+.ac-rec-notes { margin-top: 8px; padding: 8px 10px; border-radius: 8px; background: var(--chip); font-size: 14px; color: var(--text); white-space: pre-line; overflow-wrap: anywhere; }
+.ac-rec-notes .ac-h-lbl { margin-bottom: 2px; }
+.ac-rec-by { margin-top: 6px; text-align: right; font-size: 11.5px; }   /* small, bottom right (2 Dec 2026) */
 /* Service form: one tick per aircon */
-.ac-ticks { display: flex; flex-wrap: wrap; gap: 8px; }
-.ac-tick { display: inline-flex; align-items: center; gap: 6px; padding: 6px 10px; border: 1px solid var(--border); border-radius: 8px; cursor: pointer; font-size: 14px; }
-.ac-tick:has(input:checked) { border-color: var(--accent); background: var(--accent-soft); }
+/* Label, "3 of 5 ticked", All / None on one line */
+.ac-tick-head { display: flex; align-items: baseline; gap: 10px; margin-bottom: 8px; }
+.ac-tick-head label { margin: 0; }
+.ac-tick-all { margin-left: auto; display: inline-flex; gap: 12px; }
+.ac-link { border: 0; background: none; padding: 0; font: inherit; font-size: 13px; font-weight: 600; color: var(--accent); cursor: pointer; }
+.ac-link:disabled { color: var(--muted); cursor: default; }
+/* Tiles, two or three per row; ticked = accent border, soft fill and a filled tick box */
+.ac-ticks { display: grid; grid-template-columns: repeat(auto-fill, minmax(11rem, 1fr)); gap: 8px; }
+.ac-tick { position: relative; display: flex; align-items: center; gap: 10px; padding: 10px 12px; border: 1.5px solid var(--border); border-radius: 10px;
+  background: var(--surface); color: var(--text-2); cursor: pointer; font-size: 14px; user-select: none;
+  transition: border-color var(--fast) var(--ease), background var(--fast) var(--ease), color var(--fast) var(--ease); }
+.ac-tick:hover { border-color: var(--accent); }
+.ac-tick-in { position: absolute; opacity: 0; width: 1px; height: 1px; pointer-events: none; }
+.ac-box { flex: none; display: inline-flex; align-items: center; justify-content: center; width: 20px; height: 20px; border: 1.5px solid var(--border);
+  border-radius: 6px; background: var(--surface); color: transparent; transition: background var(--fast) var(--ease), border-color var(--fast) var(--ease); }
+.ac-tick-name { min-width: 0; overflow-wrap: anywhere; line-height: 1.3; }
+.ac-tick:has(.ac-tick-in:checked) { border-color: var(--accent); background: var(--accent-soft); color: var(--text); font-weight: 600; }
+.ac-tick:has(.ac-tick-in:checked) .ac-box { background: var(--accent); border-color: var(--accent); color: #fff; }
+.ac-tick:has(.ac-tick-in:focus-visible) { outline: 2px solid var(--accent); outline-offset: 2px; }
 .ac-tick-note { margin-top: 6px; }
 .ac-part { display: block; margin-top: 2px; font-size: 12.5px; color: var(--text-2); }
-.ac-qty { font-weight: 400; color: var(--text-2); font-size: 13px; }
-.ac-rec { padding: 10px 0; border-bottom: 1px solid var(--border); }
-.ac-rec:last-of-type { border-bottom: 0; }
-.ac-rec-top { display: flex; align-items: center; gap: 10px; }
-.ac-edit { margin-left: auto; }
-.ac-rec-notes { margin: 4px 0; font-size: 14px; color: var(--text); white-space: pre-line; overflow-wrap: anywhere; }
 
 /* Phones (app.css puts the boxes two per row at 600px): the third box takes the full width */
 @media (max-width: 600px) {
@@ -547,21 +752,39 @@ button.ac-row:hover { background: var(--accent-soft); }
 /* Phones: property header on two lines (chevron + name, then summary + pills); each unit a small card:
    unit code and status on top, then "Label  value" lines */
 @media (max-width: 640px) {
-  .ac-prop-head { flex-wrap: wrap; row-gap: 6px; }
-  .ac-prop-name { flex: 1 1 calc(100% - 28px); }
-  .ac-sum { white-space: normal; margin-left: 28px; }
-  .ac-pills { flex-wrap: wrap; justify-content: flex-end; }
+  /* Phones: chevron + name / units line on top; pills and the bar on a second line under the name */
+  .ac-prop-head { flex-wrap: wrap; row-gap: 8px; }
+  .ac-prop-main { flex: 1 1 calc(100% - 28px); }
+  .ac-sum { white-space: normal; }
+  .ac-pills { flex-wrap: wrap; margin-left: 28px; }
+  .ac-prog { flex: 1 1 8rem; margin-left: auto; }
   .ac-row-head { display: none; }
-  .ac-row { grid-template-columns: minmax(0, 1fr) auto; grid-template-areas: 'u s' 'l l' 'b b' 'n n'; gap: 4px 12px; padding: 10px 14px; }
-  .ac-u { grid-area: u; } .ac-s { grid-area: s; } .ac-l { grid-area: l; } .ac-b { grid-area: b; } .ac-n { grid-area: n; }
-  .ac-row > .ac-l, .ac-row > .ac-b, .ac-row > .ac-n { display: flex; justify-content: space-between; gap: 12px; }
-  .ac-row > .ac-l::before, .ac-row > .ac-b::before, .ac-row > .ac-n::before { content: attr(data-l); color: var(--text-2); font-size: 12.5px; font-weight: 500; }
+  .ac-row { grid-template-columns: minmax(0, 1fr) auto; grid-template-areas: 'u s' 'c c' 'b b' 'l l' 'n n'; gap: 4px 12px; padding: 10px 14px; }
+  .ac-u { grid-area: u; } .ac-s { grid-area: s; } .ac-c { grid-area: c; } .ac-l { grid-area: l; } .ac-b { grid-area: b; } .ac-n { grid-area: n; }
+  .ac-row > .ac-c, .ac-row > .ac-l, .ac-row > .ac-b, .ac-row > .ac-n { display: flex; justify-content: space-between; align-items: center; gap: 12px; text-align: left; }
+  .ac-row > .ac-c::before, .ac-row > .ac-l::before, .ac-row > .ac-b::before, .ac-row > .ac-n::before { content: attr(data-l); color: var(--text-2); font-size: 12.5px; font-weight: 500; }
+  .ac-row .ac-people { justify-content: flex-end; }
   .ac-u { font-size: 15px; }
   .ac-s { text-align: right; }
-  .ac-ac { grid-template-columns: minmax(0, 1fr) auto; }
-  .ac-ac-dates { grid-column: 1 / -1; grid-row: 2; }
-  .ac-ed-btn { flex-basis: 6.5rem; }
-  .ac-rec-top { flex-wrap: wrap; }
+  /* Popup on phones (2 Dec 2026): the three boxes stay on one row, smaller; the add row not indented */
+  .ac-h-stats { gap: 6px; }
+  .ac-h-stat { padding: 8px 9px; border-radius: 9px; }
+  .ac-h-stat b { font-size: 13.5px; }
+  .ac-h-lbl { font-size: 10.5px; }
+  .ac-h-hint { font-size: 11.5px; }
+  /* A record's line: date and staff on top, "2 of 5 aircons" under the date; Edit stays at the right, never covering it */
+  .ac-rec-tog { flex-wrap: wrap; row-gap: 2px; }
+  .ac-rec-tog .ac-people { flex: 1 1 auto; min-width: 0; }
+  .ac-rec-tog .ac-pname { max-width: 9rem; }
+  .ac-rec-count { flex-basis: 100%; margin-left: 0; padding-left: 26px; }
+  .ac-rec-top .btn { flex: none; align-self: center; }
+  .ac-rec-body { padding-left: 32px; }
+  .ac-add { padding-left: 10px; }
+  /* Aircon rows: icon · name · next service; the pill goes under the name */
+  .ac-ac { grid-template-columns: auto minmax(0, 1fr) auto; row-gap: 6px; }
+  .ac-ac > .pill { grid-column: 2; grid-row: 2; justify-self: start; }
+  .ac-due { grid-row: 1 / span 2; grid-column: 3; }
+  .ac-cl { grid-template-columns: minmax(0, 1fr); }
 }
 /* Animations (app.css timing: --fast .15s, --med .22s, --ease). Hover colours ease in. */
 .ac-prop-head, .ac-row { transition: background var(--fast) var(--ease); }

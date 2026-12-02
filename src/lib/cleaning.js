@@ -286,10 +286,12 @@ export async function closeRequest(r, status, reason, me) {
   });
 }
 // Done: by the housekeeper it was assigned to, or by Operations for them. The points go to the assigned housekeeper.
-export async function markDone(r, note, me) {
+// cashPhoto (2 Dec 2026): the Drive folder of the housekeeper's photo of a cash payment (rules Draft 1.33)
+export async function markDone(r, note, me, cashPhoto = '') {
   if (r.status !== 'assigned') throw new Error('Only an assigned cleaning can be marked done.');
   await updateDoc(doc(db, 'cleaningRequests', r.id), {
-    status: 'done', doneBy: me.user.uid, doneByName: (me.name || '').slice(0, 120), doneAt: serverTimestamp(), doneNote: String(note || '').trim().slice(0, 300), ...by(me)
+    status: 'done', doneBy: me.user.uid, doneByName: (me.name || '').slice(0, 120), doneAt: serverTimestamp(), doneNote: String(note || '').trim().slice(0, 300),
+    ...(cashPhoto ? { cashPhoto: String(cashPhoto).slice(0, 300) } : {}), ...by(me)
   });
 }
 

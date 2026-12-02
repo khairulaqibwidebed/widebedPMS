@@ -39,10 +39,11 @@
         </div>
         <div class="hk-task-unit">{{ r.unitCode + ' · ' + r.propertyName }}</div>
         <div class="small">{{ r.typeLabel + ' · ' + (r.points || 0) + ' points' }}</div>
+        <div class="small" v-if="r.payMethod"><b>{{ r.payMethod === 'qr' ? 'Payment: QR (already paid)' : `Collect ${money(r.amount)} cash after cleaning` }}</b></div>
         <div class="small hk-soft">{{ 'Tenant: ' + r.tenantName }}<template v-if="r.phone"> · <a :href="'tel:' + r.phone">{{ r.phone }}</a></template></div>
         <div class="small hk-notes" v-if="r.notes">{{ r.notes }}</div>
         <div class="hk-task-act">
-          <button type="button" class="btn btn-primary btn-sm" @click="doneFor = { r, note: '', error: '' }">Mark done</button>
+          <button type="button" class="btn btn-primary btn-sm" @click="doneFor = { r, note: '', error: '', photos: 0, photoLink: '' }">Mark done</button>
         </div>
       </div>
     </section>
@@ -57,6 +58,12 @@
       <form class="modal" v-if="doneFor" role="dialog" aria-modal="true" aria-labelledby="hkDoneTitle" @submit.prevent="markIt()">
         <h2 id="hkDoneTitle">{{ 'Done: ' + doneFor.r.unitCode }}</h2>
         <div class="notice error" v-show="doneFor.error">{{ doneFor.error }}</div>
+        <!-- 2 Dec 2026 (Khairul): Cash: a photo confirming the payment is required (Drive: Cleaning Cash Payments). The cash then goes
+             to an Operations member, who banks it at the CDM and adds the offline payment himself. -->
+        <div class="field" v-if="doneFor.r.payMethod === 'cash'"><label class="req">{{ `Photo of the cash payment (${money(doneFor.r.amount)})` }}</label>
+          <p class="small hk-soft hk-photo-help">Take a photo of the cash received (or the tenant handing it over).</p>
+          <DriveFiles kind="cleaning-cash" :record-id="doneFor.r.id" :label="`${doneFor.r.unitCode} ${doneFor.r.date}`"
+            @loaded="(n, link) => { doneFor.photos = n; if (link) doneFor.photoLink = link; }" @folder="l => { doneFor.photoLink = l; doneFor.photos = Math.max(1, doneFor.photos); }" /></div>
         <div class="field"><label for="hkDoneNote">Note (optional)</label>
           <input class="input" id="hkDoneNote" v-model="doneFor.note" maxlength="300" placeholder="e.g. Tenant not home, left key with guard"></div>
         <div class="modal-foot">
@@ -78,11 +85,13 @@ import { liveMixin } from '@/lib/use-live.js';
 import { friendlyError } from '@/lib/finance-data.js';
 import { toast } from '@/lib/toast.js';
 import { loadHkConfig, loadRoster, markDone, pointsByPerson, myDay, addDays, dayLabel } from '@/lib/cleaning.js';
+import DriveFiles from '@/components/DriveFiles.vue';
 
 const me = useSession();
 const prevMonth = ym => { const [y, m] = ym.split('-').map(Number); return m === 1 ? `${y - 1}-12` : `${y}-${String(m - 1).padStart(2, '0')}`; };
 
 export default {
+  components: { DriveFiles },
   mixins: [liveMixin],
   data() {
     const today = myDay();
@@ -105,12 +114,15 @@ export default {
   },
   methods: {
     dayLabel,
+    money(a) { return Number.isFinite(a) ? 'RM ' + a.toFixed(2) : 'the amount'; },
     dutyOn(d) { return (this.roster[d] || []).filter(e => e.uid === me.user?.uid); },
     shiftLabel(s) { return s === 'full' ? 'Full day' : this.cfg?.slots.find(x => x.id === s)?.label || s; },
     async markIt() {
       const f = this.doneFor; f.error = '';
+      const cash = f.r.payMethod === 'cash';
+      if (cash && (!f.photos || !f.photoLink)) { f.error = 'Upload a photo of the cash payment first.'; return; }
       this.busy = true;
-      try { await markDone(f.r, f.note, me); toast(`Done. +${f.r.points || 0} points`); this.doneFor = null; }
+      try { await markDone(f.r, f.note, me, cash ? f.photoLink : ''); toast(`Done. +${f.r.points || 0} points`); this.doneFor = null; }
       catch (e) { f.error = e.message && !e.code ? e.message : friendlyError(e, 'mark it done'); }
       this.busy = false;
     }
@@ -134,6 +146,7 @@ export default {
 .hk-task-unit { font-size: 15px; font-weight: 600; margin: 4px 0 2px; }
 .hk-notes { margin-top: 4px; white-space: pre-line; overflow-wrap: anywhere; }
 .hk-task-act { margin-top: 10px; }
+.hk-photo-help { margin: 0 0 6px; }
 .hk-done { display: flex; justify-content: space-between; gap: 10px; padding: 6px 0; border-bottom: 1px solid var(--line); }
 .hk-done b { color: var(--green); }
 @media (max-width: 700px) { .hk-days { grid-template-columns: repeat(2, minmax(0, 1fr)); } }

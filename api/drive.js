@@ -24,7 +24,7 @@ const KINDS = { 'offline-payments': 'Offline Payments', 'utility-bills': 'Utilit
   expenses: 'Expenses', issues: 'Issues', listings: 'New Owner Listings', sops: 'HR SOPs', 'owner-payments': 'Owner Payments',
   announcements: 'HR Announcements', complaints: 'Staff Complaints', dcomplaints: 'Director Complaints',
   agents: 'Agent Business Cards', terminations: 'Tenancy Notices', 'agent-commissions': 'Agent Commission Payments',
-  claims: 'Claims', 'claim-slips': 'Claims' };   // 30 Nov 2026: staff claim receipts, and Finance's proof of payment slips   // agent-commissions: 24 Nov 2026 (pay slips of agent commissions)   // agents: 20 Nov 2026 (Marketing > Agent Database); terminations: 20 Nov 2026 (the tenant's notice on an early termination)
+  claims: 'Claims', 'claim-slips': 'Claims', 'cleaning-cash': 'Cleaning Cash Payments' };   // cleaning-cash: 2 Dec 2026 (the housekeeper's photo of a cash payment, on Mark done)   // 30 Nov 2026: staff claim receipts, and Finance's proof of payment slips   // agent-commissions: 24 Nov 2026 (pay slips of agent commissions)   // agents: 20 Nov 2026 (Marketing > Agent Database); terminations: 20 Nov 2026 (the tenant's notice on an early termination)
 // Which Google account an area uses: 'hr' = HR's own Drive (DRIVE_HR_SCRIPT_*), everything else the company Drive.
 const ACCOUNT = { complaints: 'hr', dcomplaints: 'hr' };
 // 11 Nov 2026: which complaint kind each area holds, and its ref format
@@ -409,6 +409,27 @@ async function checkComplaint(user, recordId, action, area) {
   if (action === 'session' && f.status?.stringValue === 'closed' && !(kind === 'staff' ? ['hr'] : ['director', 'branchDirector']).includes(await roleOf(user)))
     throw new HttpError(403, 'This complaint is closed.');
   return f;
+}
+
+// ---- For other server functions (2 Dec 2026): api/cleaning.js, the tenant cleaning link, which has no PMS sign-in. ----
+// The caller checks who may upload (there: a valid tenant link). Company Drive only.
+// Opens an upload into <kind>/<month>/"<label> (<last 5 of recordId>)"; the browser PUTs the file to uploadUrl.
+export async function serverUploadSession({ kind, recordId, label = '', name = 'file', mimeType = 'application/octet-stream', origin = '' }) {
+  if (acctOf(kind) !== 'main') throw new HttpError(400, 'Not allowed here.');
+  const tok = await driveToken('main');
+  const folderId = await recordFolder(tok, kind, recordId, label);
+  const r = await g(`${UPLOAD}/files?uploadType=resumable&supportsAllDrives=true&fields=id,name,mimeType,size,webViewLink`, tok, { method: 'POST',
+    headers: { 'Content-Type': 'application/json; charset=UTF-8', 'X-Upload-Content-Type': mimeType, ...(origin ? { Origin: origin } : {}) },
+    body: JSON.stringify({ name: String(name).replace(/[\\/]/g, '_').slice(0, 200), parents: [folderId], appProperties: { pms: kind } }) });
+  return { uploadUrl: r.headers.get('location'), folderLink: `https://drive.google.com/drive/folders/${folderId}` };
+}
+// How many files a record folder holds (0 when it was never made), and its link
+export async function serverFileCount({ kind, recordId, label = '' }) {
+  const tok = await driveToken('main');
+  const folderId = await recordFolder(tok, kind, recordId, label);
+  const url = `${API}/files?q=${encodeURIComponent(`'${folderId}' in parents and trashed=false`)}&fields=files(id)&pageSize=10&supportsAllDrives=true&includeItemsFromAllDrives=true`;
+  const files = (await (await g(url, tok)).json()).files || [];
+  return { count: files.length, folderLink: `https://drive.google.com/drive/folders/${folderId}` };
 }
 
 export default async function handler(req, res) {
