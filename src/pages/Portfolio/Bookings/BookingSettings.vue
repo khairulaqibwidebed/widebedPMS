@@ -12,7 +12,7 @@
 
     <div class="bs-layout">
       <nav class="bs-tabs" role="tablist" aria-label="Booking settings" aria-orientation="vertical">
-        <button v-for="t in TABS" :key="t.key" type="button" role="tab" class="bs-tab" :class="{ on: tab === t.key }"
+        <button v-for="t in tabs" :key="t.key" type="button" role="tab" class="bs-tab" :class="{ on: tab === t.key }"
           :aria-selected="String(tab === t.key)" :aria-controls="`bs-${t.key}`" @click="open(t.key)">
           <span>{{ t.label }}</span>
         </button>
@@ -21,6 +21,7 @@
         <InvoiceSettings v-if="tab === 'invoice'" @dirty="v => dirty = v" />
         <SourcesSettings v-else-if="tab === 'sources'" @dirty="v => dirty = v" />
         <FeesSettings v-else-if="tab === 'fees'" @dirty="v => dirty = v" />
+        <TenantPortalSettings v-else-if="tab === 'portal'" @dirty="v => dirty = v" />
       </section>
     </div>
   </main>
@@ -35,24 +36,32 @@ import { askConfirm } from '@/lib/confirm.js';
 import InvoiceSettings from './InvoiceSettings.vue';
 import SourcesSettings from './SourcesSettings.vue';
 import FeesSettings from './FeesSettings.vue';
+import TenantPortalSettings from './TenantPortalSettings.vue';
+import { can } from '@/lib/access.js';
+import { useSession } from '@/stores/session.js';
 
 // 23 Nov 2026 (Khairul): Booking sources and Other fees built (were "Soon"); config/bookingSources and config/bookingFees
 const TABS = [
   { key: 'invoice', label: 'Invoice & T&Cs' },
   { key: 'sources', label: 'Booking sources' },
-  { key: 'fees', label: 'Other fees' }
+  { key: 'fees', label: 'Other fees' },
+  // 2 Dec 2026: days after check-out a tenant can still sign in to the tenant portal (saved by the Owner Portal, api/tenant.js).
+  // Everyone who opens Booking settings sees it; changing it needs a Director or the Tenant portal settings tick.
+  { key: 'portal', label: 'Tenant portal' }
 ];
+// Without the Booking settings tick (only Tenant portal settings) the page shows just the Tenant portal tab
+const tabsFor = me => (can(me, 'bookingSettings.edit') ? TABS : TABS.filter(t => t.key === 'portal'));
 const BASE = '/Portfolio/bookings/settings';
-const tabOf = route => (TABS.some(t => t.key === route.params.tab) ? route.params.tab : TABS[0].key);
+const tabOf = route => { const list = tabsFor(useSession()); return list.some(t => t.key === route.params.tab) ? route.params.tab : list[0].key; };
 const leaveMsg = { title: 'Leave without saving?', message: 'Your changes to the booking settings will be lost.', confirmText: 'Leave', danger: true };
 
 export default {
-  components: { InvoiceSettings, SourcesSettings, FeesSettings },
-  data() { return { TABS, tab: tabOf(this.$route), dirty: false }; },
-  computed: { current() { return TABS.find(t => t.key === this.tab) || TABS[0]; } },
+  components: { InvoiceSettings, SourcesSettings, FeesSettings, TenantPortalSettings },
+  data() { return { tabs: tabsFor(useSession()), tab: tabOf(this.$route), dirty: false }; },
+  computed: { current() { return this.tabs.find(t => t.key === this.tab) || this.tabs[0]; } },
   created() {
-    // /Portfolio/bookings/settings (no tab) opens the first tab
-    if (!this.$route.params.tab) this.$router.replace({ path: `${BASE}/${this.tab}`, query: this.$route.query });
+    // /Portfolio/bookings/settings (no tab, or a tab they can't open) opens the first tab they can
+    if (this.$route.params.tab !== this.tab) this.$router.replace({ path: `${BASE}/${this.tab}`, query: this.$route.query });
   },
   mounted() { window.addEventListener('beforeunload', this.warn); },
   unmounted() { window.removeEventListener('beforeunload', this.warn); },

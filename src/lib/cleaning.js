@@ -1,26 +1,29 @@
-// lib/cleaning.js (30 Nov 2026, Khairul): Housekeeping. Operations > Housekeeping (roster, requests, links, points, settings)
-// and the housekeepers' own page (My Cleaning Tasks). Tenants ask for a cleaning on a link (/clean/<token>, api/cleaning.js).
+// lib/cleaning.js (30 Nov 2026, Khairul): Housekeeping. Operations > Housekeeping (roster, requests, points, settings)
+// and the housekeepers' own page (My Cleaning Tasks).
+// 2 Dec 2026: tenants ask for a cleaning on the tenant portal (PMS-Assist, OwnerPortal api/_cleaning.js), not on links any more.
+// The old cleaning links (/clean/<token>, cleaningLinks) were removed; their old requests stay.
 //
 // Who: Directors, Branch Directors and Operations run it (canHousekeeping, a fixed list like Aircon, not a tick).
 // Housekeepers (role 'housekeeping') see the roster and their own tasks, and mark them done.
 //
-// Data (rules Draft 1.25, KEEP IN STEP WITH firebase/firestore.rules "Housekeeping"):
+// Data (rules Draft 1.36, KEEP IN STEP WITH firebase/firestore.rules "Housekeeping"):
 //   config/housekeeping       { slots [{ id, label, time }], days [ISO weekday 1..7], noticeDays, aheadDays,
 //                               types [{ id, label, points }], placeMap { attendancePlaceName: propertyId }, note, updatedBy, updatedByName, updatedAt }
 //   housekeepingRoster/{YYYY-MM-DD}  { date, entries [{ uid, name, propertyId, propertyName, shift, units }], updatedBy, updatedByName, updatedAt }
 //     units (1 Dec 2026): unit ids of that property the person is assigned to; empty = the whole property
 //                               shift = 'full' or a slot id. Who is planned where; the clock-in (attendance) shows where they really were.
-//   cleaningLinks/{token}     { propertyId, propertyName, unitId, unitCode, tenantName, phone, bookingRef, validFrom, validUntil, active,
-//                               lastRequestId (set by the server only), createdBy, createdByName, createdAt, updatedBy, updatedByName, updatedAt }
-//   cleaningRequests/{id}     { linkId, source 'link' | 'staff', status, propertyId, propertyName, unitId, unitCode, tenantName, phone, bookingRef,
-//                               date, slotId, slotLabel, slotTime, typeId, typeLabel, points, notes,
+//   hkCapacity/{propertyId}   (2 Dec 2026) how many cleanings one session takes: { mode 'hard' | 'soft', hard, offset,
+//                               days { 'YYYY-MM-DD': { mode, hard, offset } } (that day only), updatedBy, updatedByName, updatedAt }
+//                               KEEP IN STEP WITH capOf / slotCap in OwnerPortal api/_cleaning.js.
+//   cleaningRequests/{id}     { linkId, source 'link' (old) | 'staff' | 'portal', status, propertyId, propertyName, unitId, unitCode, tenantName, phone, bookingRef,
+//                               date, slotId, slotLabel, slotTime, typeId, typeLabel, points, notes, payMethod 'cash' | 'qr', amount, offlinePaymentId,
 //                               assignedUid, assignedName, assignedBy, assignedByName, assignedAt,
 //                               rejectReason, closedBy, closedByName, closedAt, doneBy, doneByName, doneAt, doneNote,
 //                               createdBy, createdByName, createdAt, updatedBy, updatedByName, updatedAt }
+//     Portal requests: linkId 'bk_<bookingId>', source 'portal'. QR is paid only after a housekeeper is assigned (offlinePaymentId set by the portal server).
 //   status: pending (waiting for Operations) -> assigned (a housekeeper picked) -> done (housekeeper or Operations).
-//           pending/assigned -> rejected (with a reason) or cancelled. A link sends one request at a time (api/cleaning.js).
+//           pending/assigned -> rejected (with a reason) or cancelled. A tenant changing the day puts it back to pending.
 // Points: a request carries its type's points (fixed when it is made or assigned); the housekeeper earns them when it is done.
-// Charges to the tenant are NOT built yet (Khairul 30 Nov 2026).
 import { collection, doc, getDoc, getDocs, setDoc, updateDoc, addDoc, query, where, documentId, serverTimestamp, writeBatch } from 'firebase/firestore';
 import { db } from '@/lib/firebase.js';
 import { audit } from '@/lib/finance-data.js';
@@ -54,17 +57,6 @@ export const weekOf = monday => Array.from({ length: 7 }, (_, i) => addDays(mond
 export const dayLabel = ymd => (ymd ? `${DAY_SHORT[isoDow(ymd)]} ${+ymd.slice(8, 10)} ${MON[+ymd.slice(5, 7) - 1]}` : '');
 // "1 Dec to 7 Dec 2026"
 export const weekLabel = monday => { const s = addDays(monday, 6); return `${+monday.slice(8, 10)} ${MON[+monday.slice(5, 7) - 1]} to ${+s.slice(8, 10)} ${MON[+s.slice(5, 7) - 1]} ${s.slice(0, 4)}`; };
-// The days a tenant may pick. KEEP IN STEP WITH allowedDays() in api/cleaning.js.
-export function allowedDays(cfg, link, now = myDay()) {
-  const out = [];
-  const from = addDays(now, cfg.noticeDays), last = addDays(now, cfg.aheadDays);
-  for (let d = from; d <= last; d = addDays(d, 1)) {
-    if (link?.validUntil && d > link.validUntil) break;
-    if (link?.validFrom && d < link.validFrom) continue;
-    if (cfg.days.includes(isoDow(d))) out.push(d);
-  }
-  return out;
-}
 
 // ---------- Settings ----------
 const slug = s => String(s || '').trim().toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-|-$/g, '').slice(0, 20);
@@ -203,48 +195,6 @@ export function propertyOfPlace(place, placeMap, props) {
   return n ? (props.find(p => norm(p.name) === n || norm(p.code) === n)?.id || '') : '';
 }
 
-// ---------- Links ----------
-const ALPHA = 'ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789';
-export function newToken() {
-  const a = new Uint8Array(24); crypto.getRandomValues(a);
-  return [...a].map(b => ALPHA[b % 62]).join('');
-}
-export const linkUrl = token => `${location.origin}/clean/${token}`;
-export const linkOpen = (l, today = myDay()) => l.active !== false && (!l.validUntil || l.validUntil >= today);
-export function whatsappUrl(l) {
-  const text = `Hi ${String(l.tenantName || '').split(/\s+/)[0] || 'there'}, you can request a cleaning for ${l.unitCode} here: ${linkUrl(l.id)}`;
-  const phone = String(l.phone || '').replace(/[^0-9]/g, '').replace(/^0/, '60');
-  return `https://wa.me/${phone}?text=${encodeURIComponent(text)}`;
-}
-export async function createLink(f, me) {
-  if (!f.propertyId || !f.unitId) throw new Error('Choose the property and unit.');
-  if (!String(f.tenantName || '').trim()) throw new Error("Enter the tenant's name.");
-  if (!/^\d{4}-\d{2}-\d{2}$/.test(f.validUntil || '')) throw new Error('Enter the last day of the stay (the link stops after it).');
-  if (f.validUntil < myDay()) throw new Error('The last day of the stay is already past.');
-  if (f.validFrom && f.validFrom > f.validUntil) throw new Error('The first day must be before the last day.');
-  const token = newToken();
-  const data = {
-    propertyId: f.propertyId, propertyName: String(f.propertyName || '').slice(0, 120), unitId: f.unitId, unitCode: String(f.unitCode || '').slice(0, 60),
-    tenantName: f.tenantName.trim().slice(0, 120), phone: String(f.phone || '').trim().slice(0, 30), bookingRef: String(f.bookingRef || '').trim().slice(0, 60),
-    validFrom: f.validFrom || '', validUntil: f.validUntil, active: true, lastRequestId: '',
-    createdBy: me.user.uid, createdByName: (me.name || '').slice(0, 120), createdAt: serverTimestamp(),
-    updatedBy: me.user.uid, updatedByName: (me.name || '').slice(0, 120), updatedAt: serverTimestamp()
-  };
-  await setDoc(doc(db, 'cleaningLinks', token), data);
-  return { id: token, ...data };
-}
-// Change the tenant's name, phone, dates, or switch the link off / on
-export async function updateLink(id, f, me) {
-  const data = { updatedBy: me.user.uid, updatedByName: (me.name || '').slice(0, 120), updatedAt: serverTimestamp() };
-  if ('tenantName' in f) { if (!String(f.tenantName).trim()) throw new Error("Enter the tenant's name."); data.tenantName = String(f.tenantName).trim().slice(0, 120); }
-  if ('phone' in f) data.phone = String(f.phone || '').trim().slice(0, 30);
-  if ('bookingRef' in f) data.bookingRef = String(f.bookingRef || '').trim().slice(0, 60);
-  if ('validFrom' in f) data.validFrom = f.validFrom || '';
-  if ('validUntil' in f) { if (!/^\d{4}-\d{2}-\d{2}$/.test(f.validUntil || '')) throw new Error('Enter the last day of the stay.'); data.validUntil = f.validUntil; }
-  if ('active' in f) data.active = !!f.active;
-  await updateDoc(doc(db, 'cleaningLinks', id), data);
-}
-
 // ---------- Requests ----------
 const by = me => ({ updatedBy: me.user.uid, updatedByName: (me.name || '').slice(0, 120), updatedAt: serverTimestamp() });
 // Operations add one by hand (a tenant who called or messaged)
@@ -293,6 +243,63 @@ export async function markDone(r, note, me, cashPhoto = '') {
     status: 'done', doneBy: me.user.uid, doneByName: (me.name || '').slice(0, 120), doneAt: serverTimestamp(), doneNote: String(note || '').trim().slice(0, 300),
     ...(cashPhoto ? { cashPhoto: String(cashPhoto).slice(0, 300) } : {}), ...by(me)
   });
+}
+
+// ---------- Sessions per property (hkCapacity) ----------
+// Hard: a fixed number per session. Soft: the housekeepers on the roster for that session, plus the offset (no roster = 0).
+// KEEP IN STEP WITH OwnerPortal api/_cleaning.js (DEFAULT_CAP, capOf, slotCap).
+export const DEFAULT_CAP = Object.freeze({ mode: 'hard', hard: 2, offset: 0 });
+const int = (v, lo, hi, d) => (Number.isInteger(v) && v >= lo && v <= hi ? v : d);
+const capRule = c => (c && (c.mode === 'hard' || c.mode === 'soft') ? { mode: c.mode, hard: int(c.hard, 0, 50, 2), offset: int(c.offset, -50, 50, 0) } : null);
+export const propRule = capDoc => capRule(capDoc) || { ...DEFAULT_CAP };
+// The rule for one property on one day: the day's override, else the property's, else hard 2
+export function capOf(capDoc, date) {
+  const o = capRule(capDoc?.days?.[date]);
+  return o ? { ...o, override: true } : { ...propRule(capDoc), override: false };
+}
+// How many cleanings one session can take. hk = Set of housekeeper uids (the roster can also hold Maintenance staff).
+export function slotCap(rule, entries, hk, propertyId, slotId) {
+  if (rule.mode === 'hard') return rule.hard;
+  const ids = new Set();
+  for (const e of entries || []) if (e && e.propertyId === propertyId && hk.has(e.uid) && ((e.shift || 'full') === 'full' || e.shift === slotId)) ids.add(e.uid);
+  return ids.size ? Math.max(0, ids.size + rule.offset) : 0;
+}
+// Waiting and accepted requests in one session (skip = the request being looked at, so it does not count itself)
+export const usedFor = (requests, propertyId, date, slotId, skip = '') =>
+  requests.filter(r => r.id !== skip && OPEN.includes(r.status) && r.propertyId === propertyId && r.date === date && r.slotId === slotId).length;
+export const ruleText = r => (r.mode === 'hard' ? `Hard: ${r.hard} per session` : `Soft: housekeepers on duty ${r.offset >= 0 ? '+' : '-'} ${Math.abs(r.offset)}`);
+// { propertyId: capDoc } (missing = default)
+export async function loadCapacity(propertyIds) {
+  const out = {};
+  for (const part of chunks([...new Set(propertyIds)].filter(Boolean), 30)) {
+    const snap = await getDocs(query(collection(db, 'hkCapacity'), where(documentId(), 'in', part)));
+    snap.docs.forEach(d => { out[d.id] = d.data(); });
+  }
+  return out;
+}
+function checkRule(r) {
+  const mode = r.mode === 'soft' ? 'soft' : 'hard', hard = Number(r.hard), offset = Number(r.offset);
+  if (mode === 'hard' && (!Number.isInteger(hard) || hard < 0 || hard > 50)) throw new Error('The hard limit must be a whole number from 0 to 50.');
+  if (mode === 'soft' && (!Number.isInteger(offset) || offset < -50 || offset > 50)) throw new Error('The soft adjustment must be a whole number from -50 to 50.');
+  return { mode, hard: mode === 'hard' ? hard : int(hard, 0, 50, 2), offset: mode === 'soft' ? offset : int(offset, -50, 50, 0) };
+}
+// The property's default. Keeps the day overrides (drops past ones).
+export async function saveCapacity(propertyId, rule, old, me) {
+  const r = checkRule(rule), today = myDay();
+  const days = Object.fromEntries(Object.entries(old?.days || {}).filter(([d]) => d >= today).slice(0, 120));
+  const data = { ...r, days, ...by(me) };
+  await setDoc(doc(db, 'hkCapacity', propertyId), data);
+  return { ...data, updatedByName: (me.name || '').slice(0, 120) };
+}
+// That day only (rule null = back to the property default)
+export async function setDayCapacity(propertyId, date, rule, old, me) {
+  const today = myDay();
+  const days = Object.fromEntries(Object.entries(old?.days || {}).filter(([d]) => d >= today && d !== date));
+  if (rule) days[date] = checkRule(rule);
+  if (Object.keys(days).length > 120) throw new Error('Too many one-day settings for this property (120 at most). Clear some first.');
+  const data = { ...propRule(old), days, ...by(me) };
+  await setDoc(doc(db, 'hkCapacity', propertyId), data);
+  return { ...data, updatedByName: (me.name || '').slice(0, 120) };
 }
 
 // ---------- Points ----------

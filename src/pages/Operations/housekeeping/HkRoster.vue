@@ -207,6 +207,26 @@
                       <button type="button" class="btn hk-sm" v-else-if="unitStaffed(selRow).length < unitsOf(selRow.id).length" @click="unitAll = true">{{ 'Show all ' + unitsOf(selRow.id).length + ' units' }}</button>
                     </div>
                   </div>
+                  <!-- 2 Dec 2026: cleanings per session at this property on this day (tenant portal). Set this day only, or use the
+                       property's setting (Settings > Cleanings per session). -->
+                  <div class="hk-pd-cap">
+                    <div class="hk-cap-slots">
+                      <span class="hk-cap-lbl">Cleaning sessions</span>
+                      <span class="pill" :class="s.used >= s.cap ? 'red' : 'green'" v-for="s in capSlots" :key="s.id">{{ s.label + ': ' + s.used + ' of ' + s.cap + ' booked' }}</span>
+                      <span class="hk-none">{{ (capNow.override ? 'This day: ' : 'Property setting: ') + ruleText(capNow) }}</span>
+                    </div>
+                    <div class="hk-cap-edit">
+                      <label class="hk-cap-lbl" :for="'hkCapM' + selRow.id">This day</label>
+                      <select class="input hk-cap-sel" :id="'hkCapM' + selRow.id" v-model="capF.mode">
+                        <option value="">Property setting</option><option value="hard">Hard</option><option value="soft">Soft</option>
+                      </select>
+                      <input v-if="capF.mode === 'hard'" class="input hk-cap-num" type="number" min="0" max="50" v-model.number="capF.hard" aria-label="Cleanings per session this day">
+                      <input v-if="capF.mode === 'soft'" class="input hk-cap-num" type="number" min="-50" max="50" v-model.number="capF.offset" aria-label="Plus or minus housekeepers this day">
+                      <span class="hk-none" v-if="capF.mode">{{ capF.mode === 'hard' ? 'per session' : 'on duty ' + (Number(capF.offset) >= 0 ? '+' : '-') + ' ' + Math.abs(Number(capF.offset) || 0) }}</span>
+                      <button type="button" class="btn hk-sm" :disabled="capBusy || !capChanged" @click="saveDayCap">{{ capBusy ? 'Saving…' : 'Save' }}</button>
+                    </div>
+                    <div class="notice error" v-if="capErr">{{ capErr }}</div>
+                  </div>
                   <div class="hk-pd-bar">
                     <span class="hk-pu-leg"></span>
                     <span class="hk-cl-pills">
@@ -455,7 +475,7 @@ import { clock, loadConfig as loadAttendanceCfg, DEFAULT_CFG as ATT_DEFAULT } fr
 
 // Minutes since midnight now, Malaysia time
 const nowMinMY = () => { const [h, m] = new Intl.DateTimeFormat('en-GB', { timeZone: 'Asia/Kuala_Lumpur', hour: '2-digit', minute: '2-digit', hourCycle: 'h23' }).format(new Date()).split(':').map(Number); return h * 60 + m; };
-import { loadRoster, saveRosterDay, copyWeek, loadActual, loadRoleStaff, propertyOfPlace, HK_PATH, myDay, mondayOf, weekOf, addDays, isoDow, dayLabel, weekLabel } from '@/lib/cleaning.js';
+import { loadRoster, saveRosterDay, copyWeek, loadActual, loadRoleStaff, propertyOfPlace, HK_PATH, myDay, mondayOf, weekOf, addDays, isoDow, dayLabel, weekLabel, capOf, slotCap, usedFor, ruleText, setDayCapacity } from '@/lib/cleaning.js';
 import { maintenanceRoleId } from '@/lib/maintenance.js';
 
 // 1 Dec 2026: month calendars start on Sunday (week view stays Monday to Sunday)
@@ -476,14 +496,29 @@ const me = useSession();
 
 export default {
   components: { OptionPicker, Avatar, MonthPicker },
-  props: { mode: { type: String, default: 'today' }, cfg: { type: Object, required: true }, properties: { type: Array, required: true }, units: { type: Array, default: () => [] }, housekeepers: { type: Array, required: true }, requests: { type: Array, required: true } },
+  props: { mode: { type: String, default: 'today' }, cfg: { type: Object, required: true }, properties: { type: Array, required: true }, units: { type: Array, default: () => [] }, housekeepers: { type: Array, required: true }, requests: { type: Array, required: true }, cap: { type: Object, default: () => ({}) } },
+  emits: ['cap'],
   data() {
     const today = myDay();
     let view = 'week';
     try { if (localStorage.getItem('hkRosterView') === 'month') view = 'month'; } catch { /* storage blocked */ }
-    return { today, view, monday: mondayOf(today), month: today.slice(0, 7), openDay: '', dayView: '', dayTab: 'property', staffPop: null, daySel: '', dayExtra: [], dayBusy: false, dayErr: '', daySaved: '', roster: {}, actualMap: {}, error: '', actualError: '', busy: false, edit: null, add: null, maint: [], loading: false, spAll: false, dayQ: '', dayFilter: 'all', rowAll: {}, selCard: '', tileCols: 1, unitAll: false, lateAfter: ATT_DEFAULT.lateAfterMin, nowMin: nowMinMY(), maintRole: '', maintTracked: false };
+    return { today, view, monday: mondayOf(today), month: today.slice(0, 7), openDay: '', dayView: '', dayTab: 'property', staffPop: null, daySel: '', dayExtra: [], dayBusy: false, dayErr: '', daySaved: '', roster: {}, actualMap: {}, error: '', actualError: '', busy: false, edit: null, add: null, maint: [], loading: false, spAll: false, dayQ: '', dayFilter: 'all', rowAll: {}, selCard: '', tileCols: 1, unitAll: false, lateAfter: ATT_DEFAULT.lateAfterMin, nowMin: nowMinMY(), maintRole: '', maintTracked: false,
+      capF: { mode: '', hard: 2, offset: 0 }, capBusy: false, capErr: '' };
   },
   computed: {
+    // 2 Dec 2026: the selected property's session limit on the day shown, and how full each session is
+    capNow() { return this.selRow && this.dayView ? capOf(this.cap[this.selRow.id], this.dayView) : capOf(null, ''); },
+    capSlots() {
+      if (!this.selRow || !this.dayView) return [];
+      const pid = this.selRow.id, d = this.dayView, hk = new Set(this.housekeepers.map(p => p.uid));
+      return this.cfg.slots.map(s => ({ id: s.id, label: s.label, cap: slotCap(this.capNow, this.roster[d] || [], hk, pid, s.id), used: usedFor(this.requests, pid, d, s.id) }));
+    },
+    capKey() { return (this.selRow?.id || '') + '|' + this.dayView + '|' + JSON.stringify(this.selRow ? this.cap[this.selRow.id]?.days?.[this.dayView] || null : null); },
+    capChanged() {
+      const n = this.capNow, f = this.capF;
+      if (!f.mode) return n.override;
+      return !n.override || f.mode !== n.mode || (f.mode === 'hard' ? f.hard !== n.hard : f.offset !== n.offset);
+    },
     // Week: Mon to Sun. Month: whole weeks around the month (days outside it are shown empty).
     days() { return this.mode === 'plan' && this.view === 'month' ? monthGrid(this.month) : weekOf(this.monday); },
     monthLabel() { return monthName(this.month); },
@@ -631,6 +666,7 @@ export default {
     shiftOptions() { return [{ value: 'full', label: 'Full day' }, ...this.cfg.slots.map(s => ({ value: s.id, label: s.label }))]; }
   },
   watch: {
+    capKey: { handler() { const n = this.capNow; this.capF = { mode: n.override ? n.mode : '', hard: n.hard, offset: n.offset }; this.capErr = ''; }, immediate: true },
     loadKey: { handler() { this.openDay = ''; this.load(); }, immediate: true },
     '$route.query.day': { handler(d) { this.showDay(d); }, immediate: true },
     // Add duty: a property taken off also takes off its units
@@ -655,6 +691,19 @@ export default {
   },
   beforeUnmount() { clearInterval(this._tick); document.removeEventListener('click', this._outside); window.removeEventListener('resize', this._resize); },
   methods: {
+    ruleText,
+    // This day only, for the selected property ('' = back to the property setting)
+    async saveDayCap() {
+      const row = this.selRow, d = this.dayView; if (!row || !d) return;
+      if (d < this.today) { this.capErr = 'This day is already past.'; return; }
+      this.capErr = ''; this.capBusy = true;
+      try {
+        const f = this.capF, data = await setDayCapacity(row.id, d, f.mode ? { mode: f.mode, hard: f.hard, offset: f.offset } : null, this.cap[row.id], me);
+        this.$emit('cap', row.id, data);
+        toast(f.mode ? `${row.name}: set for ${dayLabel(d)}` : `${row.name}: back to the property setting`);
+      } catch (e) { this.capErr = e.message && !e.code ? e.message : friendlyError(e, 'save the session limit'); }
+      this.capBusy = false;
+    },
     dayLabel, weekLabel, mondayOf, weekOf, monthGrid, shiftMonth, monthName,
     move(n) { this.monday = addDays(this.monday, n); },
     thisWeek() { this.monday = mondayOf(this.today); },
@@ -1443,6 +1492,11 @@ thead .hk-name { background: var(--head); }
 .hk-pd-head b { font-size: 16px; }
 .hk-pd-ppl { padding: 0 1rem 0.75rem; }
 .hk-pd .hk-pc-units { margin: 0; }
+.hk-pd-cap { display: grid; gap: 8px; padding: 0.75rem 1rem; border-top: 1px solid var(--border); }
+.hk-cap-slots, .hk-cap-edit { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
+.hk-cap-lbl { font-size: 13px; font-weight: 600; color: var(--text-2); }
+.hk-cap-sel { width: 150px; height: 2rem; padding-top: 0; padding-bottom: 0; }
+.hk-cap-num { width: 80px; height: 2rem; }
 .hk-pd-bar { display: flex; align-items: center; gap: 12px; flex-wrap: wrap; padding: 0.75rem 1rem; border-top: 1px solid var(--border); background: var(--head); }
 .hk-pd-bar .hk-pu-leg { padding: 0; margin-right: auto; }
 .hk-pd-bar .btn { height: 2rem; }

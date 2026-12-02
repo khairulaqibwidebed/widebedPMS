@@ -411,7 +411,7 @@ async function checkComplaint(user, recordId, action, area) {
   return f;
 }
 
-// ---- For other server functions (2 Dec 2026): api/cleaning.js, the tenant cleaning link, which has no PMS sign-in. ----
+// ---- For other server functions (2 Dec 2026). Was used by api/cleaning.js (the old tenant cleaning link, removed 2 Dec 2026); no caller now. ----
 // The caller checks who may upload (there: a valid tenant link). Company Drive only.
 // Opens an upload into <kind>/<month>/"<label> (<last 5 of recordId>)"; the browser PUTs the file to uploadUrl.
 export async function serverUploadSession({ kind, recordId, label = '', name = 'file', mimeType = 'application/octet-stream', origin = '' }) {

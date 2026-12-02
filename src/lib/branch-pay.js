@@ -1,5 +1,5 @@
 // Branch payment settings (2 Dec 2026, Khairul): each branch's company QR, account name and cleaning price per unit type.
-// Set on Settings > Branch Management > a branch > Payment. Used by the tenant cleaning link (api/cleaning.js reads them
+// Set on Settings > Branch Management > a branch > Payment. Used by the tenant portal cleaning (OwnerPortal api/_cleaning.js reads them
 // with the server key). Stored apart from the branch record, which is read on every page load:
 //   branchPay/{branchId}           { accountName, prices: [{ type, amount }], hasQr, updatedBy, updatedByName, updatedAt }
 //   branchPay/{branchId}/files/qr  { data: 'data:image/png;base64,...', updatedBy, updatedAt }   (the QR picture, shrunk here first)
@@ -7,7 +7,7 @@
 // "Type not set". A type with no saved price uses the starting price: Studio, 1 and 2 bedrooms RM 100; 3+ bedrooms, Dual key
 // and Penthouse RM 150; anything else RM 100.
 // Rules: Draft 1.33 (same people who edit branches; Branch Directors their own branches only).
-// KEEP IN STEP with api/cleaning.js (typeKey, startPrice, NO_TYPE).
+// KEEP IN STEP with OwnerPortal api/_cleaning.js (typeKey, startPrice, NO_TYPE).
 import { doc, getDoc, getDocs, collection, writeBatch, serverTimestamp } from 'firebase/firestore';
 import { db } from '@/lib/firebase.js';
 import { UNIT_TYPES, loadUnitTypes } from '@/lib/portfolio-data.js';

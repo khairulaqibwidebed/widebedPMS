@@ -5,7 +5,7 @@
 
     <section class="card hk-card">
       <div class="card-head"><h2>Time slots</h2></div>
-      <p class="hk-soft">What tenants pick on their link, and the shifts on the duty calendar.</p>
+      <p class="hk-soft">What tenants pick on the tenant portal, and the shifts on the duty calendar.</p>
       <div class="hk-slot" v-for="(s, i) in f.slots" :key="'s' + i">
         <div class="field"><label :for="'hkSlotN' + i">Name</label>
           <input class="input" :id="'hkSlotN' + i" v-model="s.label" maxlength="40" placeholder="e.g. AM"></div>
@@ -36,9 +36,13 @@
           <input class="input" id="hkAhead" type="number" min="1" max="60" v-model.number="f.aheadDays" aria-describedby="hkAheadHint">
           <span class="hk-hint" id="hkAheadHint">The latest day a tenant can pick, counted from today.</span></div>
       </div>
+      <span class="hk-hint">Tenants can only pick days during their stay (check-in day to check-out day), and can change or cancel up to 24 hours before the session starts.</span>
       <div class="field"><label for="hkNote">Note on the tenant's page (optional)</label>
         <textarea class="input hk-note" id="hkNote" v-model="f.note" maxlength="500" placeholder="e.g. Please keep valuables away. Our housekeeper will WhatsApp you before arriving."></textarea></div>
     </section>
+
+    <!-- 2 Dec 2026: saves by itself (not with Save settings) -->
+    <HkCapacity :properties="properties" :cap="cap" @cap="(id, d) => $emit('cap', id, d)" />
 
     <section class="card hk-card">
       <div class="card-head"><h2>Cleaning types and points</h2></div>
@@ -84,14 +88,15 @@ import { askConfirm } from '@/lib/confirm.js';
 import { loadConfig as loadAttendanceConfig } from '@/pages/HR/attendance.js';
 import { saveHkConfig, propertyOfPlace, DAY_SHORT } from '@/lib/cleaning.js';
 import OptionPicker from '@/components/OptionPicker.vue';
+import HkCapacity from './HkCapacity.vue';
 
 const me = useSession();
 const copy = c => JSON.parse(JSON.stringify(c));
 
 export default {
-  components: { OptionPicker },
-  props: { cfg: { type: Object, required: true }, properties: { type: Array, required: true } },
-  emits: ['saved'],
+  components: { OptionPicker, HkCapacity },
+  props: { cfg: { type: Object, required: true }, properties: { type: Array, required: true }, cap: { type: Object, default: () => ({}) } },
+  emits: ['saved', 'cap'],
   data() { return { DAY_SHORT, f: copy(this.cfg), places: [], placesLoading: true, busy: false, error: '' }; },
   computed: {
     // Anything changed since the last save (or since the page opened)

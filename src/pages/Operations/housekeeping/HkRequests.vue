@@ -1,7 +1,9 @@
 <template>
   <section>
     <!-- Tenant cleaning requests. Operations review each one, then assign a housekeeper (people on duty at that property that
-         day are listed first), or reject it with a reason the tenant sees on their link. -->
+         day are listed first), or reject it with a reason the tenant sees on the tenant portal.
+         2 Dec 2026: requests from the tenant portal (source 'portal'). Adding or moving one into a full session asks first
+         (sessions per property: Settings > Cleanings per session, one day: Today). -->
     <div class="hk-bar">
       <div class="pills" role="group" aria-label="Show">
         <button v-for="f in FILTERS" :key="f.key" type="button" class="pill-btn" :class="{ on: filter === f.key }" @click="filter = f.key">
@@ -25,7 +27,7 @@
             <td>{{ r.tenantName }}<div class="small hk-soft" v-if="r.phone">{{ r.phone }}</div></td>
             <td>{{ r.typeLabel }}<div class="small hk-soft" v-if="r.payMethod">{{ payLine(r) }}</div><div class="small hk-soft hk-notes" v-if="r.notes">{{ r.notes }}</div></td>
             <td><span class="pill" :class="STATUS[r.status]?.color">{{ STATUS[r.status]?.short || r.status }}</span>
-              <div class="small hk-soft" v-if="r.source === 'staff'">Added by {{ r.createdByName }}</div></td>
+              <div class="small hk-soft">{{ sourceText(r) }}</div></td>
             <td>{{ r.assignedName || '—' }}</td>
             <td><button type="button" class="btn btn-sm" @click="openReview(r)">{{ OPEN.includes(r.status) ? 'Review' : 'View' }}</button></td>
           </tr>
@@ -39,11 +41,12 @@
         <h2 id="hkRvTitle">{{ rv.r.unitCode + ' · ' + rv.r.propertyName }}</h2>
         <div class="notice error" v-show="rv.error">{{ rv.error }}</div>
         <dl class="hk-dl">
-          <dt>Tenant</dt><dd>{{ rv.r.tenantName + (rv.r.phone ? ' · ' + rv.r.phone : '') }}</dd>
+          <dt>Tenant</dt><dd>{{ rv.r.tenantName + (rv.r.phone ? ' · ' + rv.r.phone : '') + (rv.r.bookingRef ? ' · booking ' + rv.r.bookingRef : '') }}</dd>
+          <dt>From</dt><dd>{{ sourceText(rv.r) }}</dd>
           <dt>Asked for</dt><dd>{{ dayLabel(rv.r.date) + ', ' + rv.r.slotLabel + (rv.r.slotTime ? ' (' + rv.r.slotTime + ')' : '') + ' · ' + rv.r.typeLabel }}</dd>
           <!-- 2 Dec 2026 (Khairul): QR = the Offline Payments record from the tenant's screenshot; Cash = the housekeeper's photo on Mark done -->
           <template v-if="rv.r.payMethod"><dt>Payment</dt><dd>{{ payLine(rv.r) }}
-            <template v-if="rv.r.payMethod === 'qr'"> · <span class="pill" :class="rv.payStatus === 'Checked' ? 'green' : 'amber'">{{ rv.payStatus || 'Sent to Offline Payments' }}</span>
+            <template v-if="rv.r.payMethod === 'qr' && rv.r.offlinePaymentId"> · <span class="pill" :class="rv.payStatus === 'Checked' ? 'green' : 'amber'">{{ rv.payStatus || 'Sent to Offline Payments' }}</span>
               <RouterLink v-if="rv.payOpen" class="hk-paylink" :to="{ path: '/Finance/offline-payments' }">Offline Payments</RouterLink></template>
             <template v-else-if="rv.r.cashPhoto"> · <a :href="rv.r.cashPhoto" target="_blank" rel="noopener">Cash photo</a></template>
             <template v-else-if="rv.r.status === 'done'"> · <span class="hk-soft">no cash photo</span></template></dd></template>
@@ -57,6 +60,8 @@
 
         <template v-if="OPEN.includes(rv.r.status) && !rv.rejecting">
           <div class="notice warn" v-if="rv.r.payMethod === 'qr' && rv.payStatus && rv.payStatus !== 'Checked'">Finance has not checked this QR payment yet. You can still assign the cleaning.</div>
+          <div class="notice warn" v-if="rv.r.source === 'portal' && rv.r.payMethod === 'qr' && !rv.r.offlinePaymentId">The tenant pays by QR on the tenant portal after you assign a housekeeper.</div>
+          <div class="notice warn" v-if="rv.full">{{ rv.full }}</div>
           <div class="hk-form">
             <FormField id="hkRvDate" label="Day" type="date" v-model="rv.date" req />
             <div class="field"><label id="hkRvSlot">Time slot</label><OptionPicker v-model="rv.slotId" :options="slotOptions" label="Time slot" aria-labelledby="hkRvSlot" /></div>
@@ -67,7 +72,8 @@
           </div>
         </template>
         <div class="field" v-if="rv.rejecting"><label class="req" for="hkRvWhy">Reason (the tenant sees it)</label>
-          <textarea class="input" id="hkRvWhy" v-model="rv.reason" maxlength="300" style="height:80px" placeholder="e.g. No housekeeper free that day, please pick another day"></textarea></div>
+          <textarea class="input" id="hkRvWhy" v-model="rv.reason" maxlength="300" style="height:80px" placeholder="e.g. No housekeeper free that day, please pick another day"></textarea>
+          <div class="small hk-soft" v-if="paidQr(rv.r)">The tenant already paid by QR, so they will be asked to pick another day.</div></div>
         <div class="field" v-if="rv.doneMode"><label for="hkRvDone">Note (optional)</label>
           <input class="input" id="hkRvDone" v-model="rv.doneNote" maxlength="300" placeholder="e.g. Done by Siti, tenant not home"></div>
 
@@ -120,7 +126,8 @@ import { db } from '@/lib/firebase.js';
 import { friendlyError } from '@/lib/finance-data.js';
 import { toast } from '@/lib/toast.js';
 import { notifyUser } from '@/services/notificationService.js';
-import { STATUS, OPEN, dayLabel, myDay, loadRoster, addRequest, assignRequest, closeRequest, markDone, MY_TASKS_PATH } from '@/lib/cleaning.js';
+import { askConfirm } from '@/lib/confirm.js';
+import { STATUS, OPEN, dayLabel, myDay, loadRoster, addRequest, assignRequest, closeRequest, markDone, MY_TASKS_PATH, capOf, slotCap, usedFor } from '@/lib/cleaning.js';
 import FormField from '@/components/FormField.vue';
 import OptionPicker from '@/components/OptionPicker.vue';
 
@@ -131,7 +138,7 @@ const inFilter = (r, f) => f === 'all' || (f === 'closed' ? ['rejected', 'cancel
 export default {
   components: { FormField, OptionPicker },
   props: { cfg: { type: Object, required: true }, properties: { type: Array, required: true }, units: { type: Array, required: true },
-    housekeepers: { type: Array, required: true }, requests: { type: Array, required: true } },
+    housekeepers: { type: Array, required: true }, requests: { type: Array, required: true }, cap: { type: Object, default: () => ({}) } },
   data() { return { STATUS, OPEN, FILTERS, filter: 'pending', search: '', rv: null, add: null, busy: false, today: myDay(), rosterCache: {} }; },
   computed: {
     shown() {
@@ -169,9 +176,31 @@ export default {
       return n ? `${n} ${n === 1 ? 'housekeeper is' : 'housekeepers are'} on duty at this property that day (listed first).` : 'Nobody is on the roster at this property that day.';
     }
   },
-  watch: { 'rv.date'(d) { if (d) this.loadDay(d); } },
+  watch: {
+    'rv.date'(d) { if (d) this.loadDay(d); this.checkFull(); },
+    // Show when the chosen session is already full
+    'rv.slotId'() { this.checkFull(); }, rosterCache() { this.checkFull(); }, requests() { this.checkFull(); }
+  },
   methods: {
     dayLabel,
+    paidQr: r => r.payMethod === 'qr' && !!r.offlinePaymentId,
+    sourceText(r) { return r.source === 'portal' ? 'Tenant portal' : r.source === 'staff' ? 'Added by ' + (r.createdByName || 'staff') : 'Tenant link (old)'; },
+    // Free places in a session: { cap, used } (roster of that day must be loaded)
+    room(pid, date, slotId, skip) {
+      const hk = new Set(this.housekeepers.map(p => p.uid));
+      return { cap: slotCap(capOf(this.cap[pid], date), this.rosterCache[date] || [], hk, pid, slotId), used: usedFor(this.requests, pid, date, slotId, skip) };
+    },
+    fullText(pid, date, slotId, skip) {
+      const { cap, used } = this.room(pid, date, slotId, skip);
+      if (used < cap) return '';
+      const slot = this.cfg.slots.find(s => s.id === slotId)?.label || 'This session';
+      return cap ? `${slot} on ${dayLabel(date)} is full at this property (${used} of ${cap} booked).` : `${slot} on ${dayLabel(date)} has no places at this property (nobody on the duty calendar, or the limit is 0).`;
+    },
+    // Only when the day or time is being changed: a request already in its session keeps its place
+    checkFull() {
+      const v = this.rv; if (!v) return;
+      v.full = v.date && v.slotId && OPEN.includes(v.r.status) && (v.date !== v.r.date || v.slotId !== v.r.slotId) && this.rosterCache[v.date] ? this.fullText(v.r.propertyId, v.date, v.slotId, v.r.id) : '';
+    },
     countOf(f) { return this.requests.filter(r => inFilter(r, f)).length; },
     shiftLabel(s) { return s === 'full' ? 'Full day' : this.cfg.slots.find(x => x.id === s)?.label || s; },
     async loadDay(d) {
@@ -182,14 +211,14 @@ export default {
       if (this.rv) this.rv.rosterLoading = false;
     },
     openReview(r) {
-      this.rv = { r, date: r.date, slotId: r.slotId, typeId: r.typeId, uid: r.assignedUid || '', rejecting: false, reason: '', doneMode: false, doneNote: '', error: '', rosterLoading: false, payStatus: '', payOpen: false };
+      this.rv = { r, date: r.date, slotId: r.slotId, typeId: r.typeId, uid: r.assignedUid || '', rejecting: false, reason: '', doneMode: false, doneNote: '', error: '', rosterLoading: false, payStatus: '', payOpen: false, full: '' };
       this.loadDay(r.date);
       this.loadPayStatus(r);
     },
     // "QR · RM 100.00" / "Cash after cleaning · RM 100.00"
     payLine(r) {
       const amt = Number.isFinite(r.amount) ? ' · RM ' + r.amount.toFixed(2) : '';
-      return (r.payMethod === 'qr' ? 'QR, paid' : 'Cash after cleaning') + amt;
+      return (r.payMethod === 'qr' ? (r.offlinePaymentId ? 'QR, paid (to check)' : r.status === 'assigned' ? 'QR, waiting for the tenant to pay' : 'QR, pays after you assign') : 'Cash after cleaning') + amt;
     },
     // The QR payment's status on Offline Payments (Pending / Checked). Not everyone may read Offline Payments: then it stays blank.
     async loadPayStatus(r) {
@@ -203,6 +232,7 @@ export default {
       const v = this.rv; v.error = '';
       const name = this.housekeepers.find(p => p.uid === v.uid)?.name || (v.uid === v.r.assignedUid ? v.r.assignedName : '');
       const changedPerson = v.uid !== v.r.assignedUid;
+      if (v.full && !(await askConfirm({ title: 'This session is full', message: v.full + ' Assign it anyway?', confirmText: 'Assign anyway' }))) return;
       this.busy = true;
       try {
         await assignRequest(v.r, { uid: v.uid, name, date: v.date, slotId: v.slotId, typeId: v.typeId }, this.cfg, me);
@@ -215,6 +245,7 @@ export default {
     },
     async close(status) {
       const v = this.rv; v.error = '';
+      if (status === 'cancelled' && this.paidQr(v.r) && !(await askConfirm({ title: 'Cancel a paid cleaning?', message: 'The tenant already paid by QR. Tenants cannot get a refund on the portal, so sort out the refund with Finance yourself.', confirmText: 'Cancel cleaning', danger: true }))) return;
       this.busy = true;
       try { await closeRequest(v.r, status, v.reason, me); toast(status === 'rejected' ? 'Request rejected' : 'Cleaning cancelled'); this.rv = null; }
       catch (e) { v.error = e.message && !e.code ? e.message : friendlyError(e, 'update the request'); }
@@ -234,7 +265,14 @@ export default {
       const f = this.add; f.error = '';
       const p = this.properties.find(x => x.id === f.propertyId), u = this.units.find(x => x.id === f.unitId);
       this.busy = true;
-      try { await addRequest({ ...f, propertyName: p?.name, unitCode: u?.unitCode }, this.cfg, me); toast('Request added'); this.add = null; this.filter = 'pending'; }
+      try {
+        // A full session: ask first (option A, 2 Dec 2026)
+        if (f.propertyId && f.date && f.slotId) {
+          if (!this.rosterCache[f.date]) { const r = await loadRoster([f.date]); this.rosterCache = { ...this.rosterCache, [f.date]: r[f.date] || [] }; }
+          const full = this.fullText(f.propertyId, f.date, f.slotId);
+          if (full && !(await askConfirm({ title: 'This session is full', message: full + ' Add the request anyway?', confirmText: 'Add anyway' }))) { this.busy = false; return; }
+        }
+        await addRequest({ ...f, propertyName: p?.name, unitCode: u?.unitCode }, this.cfg, me); toast('Request added'); this.add = null; this.filter = 'pending'; }
       catch (e) { f.error = e.message && !e.code ? e.message : friendlyError(e, 'add the request'); }
       this.busy = false;
     }

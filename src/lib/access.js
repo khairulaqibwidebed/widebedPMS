@@ -31,6 +31,10 @@ export const PAGES = [
   // 23 Nov 2026 (Khairul): Portfolio > Bookings > gear > Booking settings (invoice header, T&Cs, bank details). Opens with Edit only.
   // KEEP IN STEP WITH config/invoiceDefaults in firestore.rules (Draft 1.01).
   { key: 'bookingSettings',  label: 'Booking settings (invoice, sources, fees)', group: 'Portfolio', to: [], editOnly: true },
+  // 2 Dec 2026 (Khairul): Booking settings > Tenant portal: how many days after check-out a tenant can still sign in to the
+  // tenant portal (PMS-Assist). Directors only to start; no role has it in its preset. Saved by the Owner Portal server
+  // (api/tenant.js canSettings), not Firestore rules: KEEP IN STEP there.
+  { key: 'tenantPortal',     label: 'Tenant portal settings (days after check-out)', group: 'Portfolio', to: [], editOnly: true },
   { key: 'newOwnerListings', label: 'Owner Leads',                   group: 'Leads & Agreements', to: ['/Procurement/listing-flow', '/Procurement/owner-leads'] },
   { key: 'offlineInquiries', label: 'Tenant Leads',                  group: 'Leads & Agreements', to: ['/Operations/offline-inquiries'] },
   // 25 Nov 2026 (Khairul): Agreements and Renewals get their own ticks (were open to every role with this group). Base: see the
@@ -116,7 +120,7 @@ export const rowPerms = row => row.keys.flatMap(k => { const p = PAGES.find(x =>
 // One line under some groups in the access table, so it's clear what a level really gives.
 export const GROUP_NOTES = {
   Accounting: 'Any Accounting page lets them read the finance data. Any Accounting Full lets them change it.',
-  Portfolio: 'Owners Base: names and contact only. Owners Full: can add and edit owners. Owners · Credentials: see (and with Full, change) IC, date of birth, address and bank details. Owners · Units & payouts: the owner\'s units, carried forward and payout history. Bookings Base: stay dates, deposit and payments; Full: can change them and see guest details. Offline Payments Full also lets them change the finance data. Offline Payments · Delete payments: remove a payment for good (needs Offline Payments Full too). Early termination: end a booking early (move-out date, reason, the notice from the tenant) and record the deposit refund; they also need Bookings to open the booking. Only Directors can undo it. Booking settings: the gear on Bookings (invoice header, the default T&Cs and bank details).',
+  Portfolio: 'Owners Base: names and contact only. Owners Full: can add and edit owners. Owners · Credentials: see (and with Full, change) IC, date of birth, address and bank details. Owners · Units & payouts: the owner\'s units, carried forward and payout history. Bookings Base: stay dates, deposit and payments; Full: can change them and see guest details. Offline Payments Full also lets them change the finance data. Offline Payments · Delete payments: remove a payment for good (needs Offline Payments Full too). Early termination: end a booking early (move-out date, reason, the notice from the tenant) and record the deposit refund; they also need Bookings to open the booking. Only Directors can undo it. Booking settings: the gear on Bookings (invoice header, the default T&Cs and bank details). Tenant portal settings: change how many days after check-out tenants can still sign in to the tenant portal.',
   Content: 'Everyone can read these. Full lets them change the text (What\'s New: post, edit and delete updates).',
   'Leads & Agreements': 'Agreements Base: see the records. Full: fill in, edit, generate and send agreements. Renewals Base: see the renewals list. Full: start renewals, renew, mark not renewing and set who is in charge. Agreement Setup lets them change forms, formulas, templates and where fields print.',
   'Company Settings': 'Branch Management Base: see the branches, their properties, links and staff, and each state\'s Drive folder. Full: add and edit branches, set a state\'s folder, create unit folders and change a property\'s units folder.',
@@ -206,7 +210,7 @@ export function permsOf(me) {
 // Directors (view only for Branch Directors, may change later). KEEP IN STEP WITH bdDenied() in firestore.rules.
 export const BRANCH_DIRECTOR = 'branchDirector';
 export const DIRECTOR_ROLES = ['director', BRANCH_DIRECTOR];
-export const BD_DENIED = ['bookingSettings.edit', 'agreementSetup.view', 'whatsNew.edit', 'playbook.edit', 'sops.edit'];
+export const BD_DENIED = ['bookingSettings.edit', 'agreementSetup.view', 'whatsNew.edit', 'playbook.edit', 'sops.edit', 'tenantPortal.edit'];   // tenantPortal: 2 Dec 2026 (screen and Owner Portal server only, not in bdDenied() in the rules)
 // dirLike: Director or Branch Director (Director powers; what they see is limited by lib/property-scope.js).
 // isTopDirector: the real Director only (Roles, company-wide settings, making Directors, every branch).
 export const dirLike = me => !!me && DIRECTOR_ROLES.includes(me.role);
