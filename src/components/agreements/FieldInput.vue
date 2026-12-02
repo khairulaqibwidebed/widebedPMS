@@ -29,6 +29,16 @@
     <textarea v-else-if="field.type === 'textarea'" class="input" :id="id" rows="3" :value="modelValue ?? ''" :placeholder="field.placeholder" :disabled="disabled"
       @input="set($event.target.value)"></textarea>
 
+    <!-- List: one box per item, "+ Add" makes another. Empty boxes are left out of the agreement. -->
+    <div v-else-if="field.type === 'list'" class="ag-listin" :id="id" ref="listBox">
+      <div v-for="(item, i) in items" :key="i" class="ag-listin-row">
+        <textarea class="input" rows="2" :value="item" :placeholder="field.placeholder" :disabled="disabled"
+          :aria-label="`${field.label} ${i + 1}`" @input="setItem(i, $event.target.value)"></textarea>
+        <button type="button" class="btn btn-sm ag-listin-del" :disabled="disabled" :aria-label="`Remove ${field.label} ${i + 1}`" title="Remove" @click="removeItem(i)">✕</button>
+      </div>
+      <button type="button" class="btn btn-sm ag-listin-add" :disabled="disabled" @click="addItem">+ {{ addText }}</button>
+    </div>
+
     <div v-else-if="field.type === 'number' || field.type === 'currency'" class="ag-num">
       <span v-if="field.type === 'currency'" class="ag-prefix">{{ (field.format?.prefix ?? 'RM ').trim() || 'RM' }}</span>
       <input class="input" :id="id" type="number" step="any" inputmode="decimal" :value="modelValue ?? ''" :placeholder="field.placeholder" :disabled="disabled"
@@ -64,15 +74,29 @@
 
     <SignaturePad v-else-if="field.type === 'signature'" :model-value="modelValue || ''" :label="field.label" :disabled="disabled" @update:model-value="set" />
 
-    <div v-else-if="field.type === 'image' || field.type === 'file'" class="ag-upload">
+    <!-- Attachments: several files (e.g. IC front and back). Each one can be opened or removed. -->
+    <div v-else-if="field.type === 'file'" class="ag-upload ag-files" :id="id">
+      <div v-for="(f, i) in files" :key="f.id" class="ag-files-row">
+        <button v-if="!uploader" type="button" class="link" @click="download(f)">{{ f.name }}</button>
+        <span v-else class="ag-file"><Icon name="clip" /> {{ f.name }}</span>
+        <button type="button" class="btn btn-sm" :disabled="disabled || busy" :aria-label="`Remove ${f.name}`" @click="removeFile(i)">Remove</button>
+      </div>
+      <label v-if="files.length < MAX_FILES" class="filedrop" :class="{ off: disabled || busy }">
+        <input type="file" hidden multiple accept="application/pdf,image/*" :disabled="disabled || busy" @change="uploadMany">
+        <b>{{ busy ? `Uploading ${progress}…` : files.length ? '+ Add another file' : 'Choose PDFs or photos' }}</b>
+        <span>You can pick several at once · up to 15 MB each · {{ MAX_FILES }} files max</span>
+      </label>
+    </div>
+
+    <div v-else-if="field.type === 'image'" class="ag-upload">
       <template v-if="modelValue && modelValue.id">
-        <button v-if="!uploader" type="button" class="link" @click="download">{{ modelValue.name }}</button>
+        <button v-if="!uploader" type="button" class="link" @click="download()">{{ modelValue.name }}</button>
         <span v-else class="ag-file"><Icon name="clip" /> {{ modelValue.name }}</span>
         <button type="button" class="btn btn-sm" :disabled="disabled" @click="set('')">Remove</button>
       </template>
       <label v-else class="filedrop" :class="{ off: disabled || busy }">
-        <input type="file" hidden :accept="field.type === 'image' ? 'image/*' : 'application/pdf,image/*'" :disabled="disabled || busy" @change="upload">
-        <b>{{ busy ? 'Uploading…' : field.type === 'image' ? 'Choose a photo' : 'Choose a PDF or photo' }}</b>
+        <input type="file" hidden accept="image/*" :disabled="disabled || busy" @change="upload">
+        <b>{{ busy ? 'Uploading…' : 'Choose a photo' }}</b>
         <span>Up to 15 MB</span>
       </label>
     </div>
@@ -88,10 +112,11 @@
 
 <script setup>
 // One form field of any type. Uploads go straight to Drive; the value becomes { id, name, mime }.
-import { ref, computed, watch, onMounted } from 'vue';
+import { ref, computed, watch, onMounted, nextTick } from 'vue';
 import SignaturePad from './SignaturePad.vue';
 import ComboInput from '../ComboInput.vue';
 import { formatValue } from '@/lib/agreements/format.js';
+import { listValue, fileList, MAX_FILES } from '@/lib/agreements/fields.js';
 import { normaliseImage, sniff, safeFileName, downloadBytes } from '@/lib/agreements/bytes.js';
 import { uploadBytes, loadFile } from '@/lib/agreements/drive.js';
 import { loadPropertyOptions, loadUnitOptions } from '@/lib/agreements/portfolio-options.js';
@@ -106,10 +131,23 @@ const props = defineProps({
 });
 const emit = defineEmits(['update:modelValue']);
 const id = computed(() => 'fld-' + props.field.id);
-const wide = computed(() => ['textarea', 'signature', 'radio'].includes(props.field.type));
+const wide = computed(() => ['textarea', 'signature', 'radio', 'list'].includes(props.field.type));
 const shown = computed(() => formatValue(props.field, props.modelValue));
 const set = v => emit('update:modelValue', v);
 const noteOpen = ref(false);   // text block shown as a link: opened or not
+
+// List: always at least one box to type in.
+const listBox = ref(null);
+const items = computed(() => { const l = listValue(props.modelValue); return l.length ? l : ['']; });
+const addText = computed(() => (/condition/i.test(props.field.label) ? 'Add condition' : 'Add another'));
+function setItem(i, v) { const l = [...items.value]; l[i] = v; set(l); }
+function removeItem(i) { const l = items.value.filter((_, k) => k !== i); set(l.length ? l : ['']); }
+async function addItem() {
+  set([...items.value, '']);
+  await nextTick();
+  const boxes = listBox.value?.querySelectorAll('textarea');
+  boxes?.[boxes.length - 1]?.focus();   // ready to type in the new box
+}
 
 // Property/unit pickers: the real Portfolio list, loaded once per page (cached in portfolio-options.js).
 const propertyOptions = ref([]), unitOptions = ref([]);
@@ -129,26 +167,55 @@ function pick(v) {
   otherMode.value = false; set(v);
 }
 
-const busy = ref(false), upErr = ref('');
+const busy = ref(false), upErr = ref(''), progress = ref('');
 async function upload(e) {
   const file = e.target.files[0];
   e.target.value = '';
   if (!file) return;
   upErr.value = ''; busy.value = true;
-  try {
-    let bytes, mime;
-    if (file.type.startsWith('image/')) ({ bytes, mime } = await normaliseImage(file));
-    else {
-      bytes = new Uint8Array(await file.arrayBuffer()); mime = sniff(bytes);
-      if (mime !== 'application/pdf') throw new Error('Choose a PDF or a photo.');
-    }
-    const name = safeFileName(file.name.replace(/\.[^.]+$/, '') + (mime === 'application/pdf' ? '.pdf' : mime === 'image/png' ? '.png' : '.jpg'));
-    set(await (props.uploader ? props.uploader(bytes, name, mime) : uploadBytes('attachments', bytes, name, mime)));
-  } catch (err) { upErr.value = err.message; }
+  try { set(await uploadOne(file)); } catch (err) { upErr.value = err.message; }
   busy.value = false;
 }
-async function download() {
-  try { const f = await loadFile(props.modelValue.id); downloadBytes(f.bytes, props.modelValue.name, f.mime); }
+// Attachments: each picked file is added to the list; one that fails doesn't stop the others.
+const files = computed(() => fileList(props.modelValue));
+async function uploadMany(e) {
+  const picked = [...e.target.files];
+  e.target.value = '';
+  if (!picked.length) return;
+  upErr.value = ''; busy.value = true;
+  let list = [...files.value];
+  const room = MAX_FILES - list.length, failed = [];
+  for (const [i, file] of picked.slice(0, room).entries()) {
+    progress.value = `${i + 1} of ${Math.min(picked.length, room)}`;
+    try { list = [...list, await uploadOne(file)]; set(list); } catch (err) { failed.push(`${file.name}: ${err.message}`); }
+  }
+  if (picked.length > room) failed.push(`Only ${MAX_FILES} files can be kept, so ${picked.length - room} were left out.`);
+  upErr.value = failed.join(' ');
+  busy.value = false; progress.value = '';
+}
+function removeFile(i) { const l = files.value.filter((_, k) => k !== i); set(l.length ? l : ''); }
+async function uploadOne(file) {
+  let bytes, mime;
+  if (file.type.startsWith('image/')) ({ bytes, mime } = await normaliseImage(file));
+  else {
+    bytes = new Uint8Array(await file.arrayBuffer()); mime = sniff(bytes);
+    if (mime !== 'application/pdf') throw new Error('Choose a PDF or a photo.');
+  }
+  const name = safeFileName(file.name.replace(/\.[^.]+$/, '') + (mime === 'application/pdf' ? '.pdf' : mime === 'image/png' ? '.png' : '.jpg'));
+  return props.uploader ? props.uploader(bytes, name, mime) : uploadBytes('attachments', bytes, name, mime);
+}
+async function download(file = props.modelValue) {
+  try { const f = await loadFile(file.id); downloadBytes(f.bytes, file.name, f.mime); }
   catch (err) { upErr.value = err.message; }
 }
 </script>
+
+<style scoped>
+.ag-listin { display: grid; gap: 8px; }
+.ag-listin-row { display: flex; gap: 8px; align-items: flex-start; }
+.ag-listin-row textarea { flex: 1; resize: vertical; }
+.ag-listin-del { flex: none; margin-top: 4px; }
+.ag-listin-add { justify-self: start; }
+.ag-files { display: grid; gap: 8px; }
+.ag-files-row { display: flex; align-items: center; justify-content: space-between; gap: 10px; padding: 6px 10px; border: 1px solid var(--border, #e5e5e5); border-radius: 8px; }
+</style>

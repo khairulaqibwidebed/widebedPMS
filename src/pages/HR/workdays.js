@@ -11,7 +11,7 @@
 // KEEP IN STEP with the attendance app (lib/models/work_schedule.dart) and the Firestore rules (attMyDays): the rules only
 // look at the newest 3 versions, so at most 2 changes may still be waiting to start.
 import { db } from '@/lib/firebase.js';
-import { collection, doc, getDocs, writeBatch, serverTimestamp } from 'firebase/firestore';
+import { collection, doc, getDocs, query, limit, writeBatch, serverTimestamp } from 'firebase/firestore';
 import { audit } from '@/lib/finance-data.js';
 
 export const SCHED_COL = 'attendanceSchedules';
@@ -58,6 +58,22 @@ export async function loadSchedules() {
       return [d.id, { id: d.id, kind: x.kind || (d.id === 'default' ? 'default' : d.id.split('_')[0]), key: x.key || '', name: x.name || '', versions }];
     }));
   } catch (_) { return {}; }
+}
+
+// Can this person read the working days? 'ok', or the Firestore error code ('permission-denied' = the rules with
+// attendanceSchedules, Draft 1.32, aren't the ones Firestore is using yet).
+export async function schedulesAccess() {
+  try { await getDocs(query(collection(db, SCHED_COL), limit(1))); return 'ok'; }
+  catch (e) { return e?.code || 'error'; }
+}
+
+// Firestore's "permission-denied" for a working-days save, in words that say what to do.
+export function saveError(e) {
+  if (e?.code === 'permission-denied') {
+    return 'Firestore refused to save the working days. The Firestore rules in use don\'t have Draft 1.32 (attendanceSchedules) yet: '
+      + 'publish firestore.rules / firestore-compact.rules (line 2 says Draft 1.32). If the PMS runs on the Firestore emulator, restart it so it loads the new rules.';
+  }
+  return null;
 }
 
 // The version in use on [day] (the newest that has started), or null when none has started yet.
