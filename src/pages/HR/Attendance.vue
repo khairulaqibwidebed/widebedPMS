@@ -94,17 +94,17 @@
                     @click.stop="toggle(p.uid)"><svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" aria-hidden="true"><path d="M9 6l6 6-6 6"/></svg></button><b>{{ p.name }}</b></td>
                   <td class="muted">{{ p.position }}</td>
                   <td class="nowrap muted">{{ `${sumOf(p).worked} day${sumOf(p).worked === 1 ? '' : 's'} worked` }}</td>
-                  <td>
+                  <td><div class="at-pills">
                     <span class="pill amber" v-if="sumOf(p).late">{{ `${sumOf(p).late} late` }}</span>
                     <span class="pill blue" v-if="sumOf(p).offsite">{{ `${sumOf(p).offsite} off-site` }}</span>
                     <span class="pill red" v-if="sumOf(p).missing">{{ `${sumOf(p).missing} missing clock-out` }}</span>
-                  </td>
+                  </div></td>
                   <td class="num"><b>{{ p.totals.work }}</b></td><td class="num"><b>{{ p.totals.late }}</b></td><td class="num"><b>{{ p.totals.absent }}</b></td><td class="num"><b>{{ fmtDays(p.totals.leave, true) }}</b></td>
-                  <td>
+                  <td><div class="at-pills">
                     <span class="pill green" v-if="sumOf(p).normal">{{ `${sumOf(p).normal} normal` }}</span>
                     <span class="pill amber" v-if="sumOf(p).short">{{ `${sumOf(p).short} short` }}</span>
                     <span class="pill blue" v-if="p.totals.leave">{{ `${fmtDays(p.totals.leave)} leave` }}</span>
-                  </td>
+                  </div></td>
                   <td></td>
                 </tr>
                 <!-- that person's days -->
@@ -708,18 +708,26 @@ export default {
 /* Daily Report table: the usual PMS table (.table), a few extras */
 .at-wrap { max-height: 70vh; overflow: auto; scrollbar-gutter: stable; }   /* room for the scrollbar kept, so the table doesn't narrow when it appears */
 /* Fixed layout: columns keep their width whatever rows are open. Clock in → out takes the rest. */
-.at-table { table-layout: fixed; min-width: 1100px; }
-.at-table col.c-name { width: 220px; }
-.at-table col.c-pos { width: 140px; }
-.at-table col.c-date { width: 130px; }
-.at-table col.c-num { width: 95px; }
-.at-table col.c-abs { width: 80px; }
-.at-table col.c-status { width: 170px; }
-.at-table col.c-act { width: 70px; }
-.at-table td { overflow-wrap: anywhere; }
+/* The fixed columns add up to 1000 px; Clock in → out gets the rest and never less than ~240 px (2 Dec 2026: at 1100 px it
+   got 0 px and its pills broke into one letter per line). Narrower windows scroll sideways with the Name column pinned. */
+.at-table { table-layout: fixed; min-width: 1240px; width: 100%; }
+.at-table col.c-name { width: 200px; }
+.at-table col.c-pos { width: 130px; }
+.at-table col.c-date { width: 120px; }
+.at-table col.c-num { width: 88px; }
+.at-table col.c-abs { width: 72px; }
+.at-table col.c-status { width: 168px; }
+.at-table col.c-act { width: 64px; }
+.at-table td { overflow-wrap: break-word; }
+.at-table .pill { white-space: nowrap; }
+.at-pills { display: flex; flex-wrap: wrap; gap: 4px 6px; align-items: center; }
+.at-table th:first-child, .at-table td:first-child { position: sticky; left: 0; z-index: 1; background: var(--card, #fff); }
+.at-table thead th:first-child { z-index: 3; background: var(--head); }
+.at-table .at-group td { position: sticky; left: 0; }
+.at-table .at-today td:first-child { background: var(--accent-soft); }
 .at-table thead th { position: sticky; top: 0; z-index: 2; }
 .at-table td, .at-table th { padding: 9px 12px; }
-.at-table .at-group td { background: var(--head); font-weight: 600; font-size: 13px; padding-top: 14px; }
+.at-table .at-group td { background: var(--head); font-weight: 600; font-size: 13px; padding-top: 14px; z-index: 1; }
 .at-table .at-today td { background: var(--accent-soft); }
 .at-table .at-act { white-space: nowrap; }
 .at-red-text { color: var(--red); }
