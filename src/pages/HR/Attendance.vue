@@ -1,21 +1,27 @@
 <template>
   <main class="content">
     <div class="loading-bar" v-show="loading"></div>
-    <div class="page-head">
+    <!-- 2 Dec 2026 redesign (Crane): one clean header, tabs underneath, every filter and button on the same line and height.
+         New Working days tab (AttendanceWorkDays.vue): working days and hours per department or person, from a date. -->
+    <div class="page-head at-head">
       <div>
         <h1>Attendance</h1>
-        <div class="sub">Clock-ins from the Widebed Staff Attendance app, one row per person per day (several clock-ins in a day are added up). Directors and HR only.</div>
+        <div class="sub">Clock-ins from the Widebed Attendance app. HR and Directors only.</div>
       </div>
       <button class="btn btn-primary" type="button" v-if="tab === 'records'" :disabled="loading || exporting || !peopleCount" @click="exportXlsx()">
+        <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><path d="M12 4v11M7 10l5 5 5-5M5 20h14"/></svg>
         {{ exporting ? 'Exporting…' : 'Export to Excel' }}</button>
+      <button class="btn btn-primary" type="button" v-if="tab === 'settings'" :disabled="busy" @click="saveSettings()">{{ busy ? 'Saving…' : 'Save settings' }}</button>
     </div>
 
-    <div class="tabs" role="tablist">
+    <div class="tabs at-tabs" role="tablist">
       <button type="button" role="tab" :aria-selected="String(tab === 'records')" :class="{ on: tab === 'records' }" @click="tab = 'records'">Records</button>
+      <button type="button" role="tab" :aria-selected="String(tab === 'workdays')" :class="{ on: tab === 'workdays' }" @click="tab = 'workdays'">Working days</button>
       <button type="button" role="tab" :aria-selected="String(tab === 'holidays')" :class="{ on: tab === 'holidays' }" @click="tab = 'holidays'">Public holidays</button>
       <button type="button" role="tab" :aria-selected="String(tab === 'settings')" :class="{ on: tab === 'settings' }" @click="tab = 'settings'">Office settings</button>
       <!-- Leave requests and leave days have their own page (26 Nov 2026) -->
-      <router-link class="at-tab-link" to="/HR/leave">Leave requests</router-link>
+      <router-link class="at-tab-link" to="/HR/leave">Leave requests
+        <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><path d="M7 17L17 7M9 7h8v8"/></svg></router-link>
     </div>
     <div class="notice error" v-if="error">{{ error }}</div>
     <div class="notice ok" v-if="okMsg">{{ okMsg }}</div>
@@ -23,43 +29,47 @@
 
     <!-- ================= Records ================= -->
     <template v-if="tab === 'records'">
-      <div class="toolbar">
-        <!-- 30 Nov 2026 redesign: one switch with a sliding highlight (none lit when you pick your own dates) -->
-        <div class="seg slide inline" role="group" aria-label="Period">
-          <button type="button" :class="{ on: quick === 'today' }" :aria-pressed="String(quick === 'today')" @click="setQuick('today')">Today</button>
-          <button type="button" :class="{ on: quick === 'month' }" :aria-pressed="String(quick === 'month')" @click="setQuick('month')">This month</button>
-          <button type="button" :class="{ on: quick === 'last' }" :aria-pressed="String(quick === 'last')" @click="setQuick('last')">Last month</button>
+      <!-- Filters: one row, label above each, all the same height -->
+      <div class="card at-filters">
+        <div class="at-f">
+          <span class="at-lbl">Period</span>
+          <div class="seg slide inline at-seg" role="group" aria-label="Period">
+            <button type="button" :class="{ on: quick === 'today' }" :aria-pressed="String(quick === 'today')" @click="setQuick('today')">Today</button>
+            <button type="button" :class="{ on: quick === 'month' }" :aria-pressed="String(quick === 'month')" @click="setQuick('month')">This month</button>
+            <button type="button" :class="{ on: quick === 'last' }" :aria-pressed="String(quick === 'last')" @click="setQuick('last')">Last month</button>
+          </div>
         </div>
-        <label class="at-date"><span>From</span><input class="input" type="date" v-model="from" :max="to" @change="quick = ''; load()"></label>
-        <label class="at-date"><span>To</span><input class="input" type="date" v-model="to" :min="from" @change="quick = ''; load()"></label>
-        <OptionPicker v-model="deptFilter" :options="deptOptions" label="Department" />
+        <label class="at-f"><span class="at-lbl">From</span><input class="input" type="date" v-model="from" :max="to" @change="quick = ''; load()"></label>
+        <label class="at-f"><span class="at-lbl">To</span><input class="input" type="date" v-model="to" :min="from" @change="quick = ''; load()"></label>
+        <div class="at-f at-f-dept"><span class="at-lbl">Department</span><OptionPicker v-model="deptFilter" :options="deptOptions" label="Department" /></div>
+        <div class="at-f at-f-name"><span class="at-lbl">Name</span>
+          <OptionPicker multiple searchable :model-value="nameFilter" :options="nameOptions" label="Filter by name"
+            placeholder="All names" @update:model-value="v => (nameFilter = v)" /></div>
       </div>
 
       <div class="kpis">
         <div class="kpi"><div class="label">Days present</div><div class="value">{{ totals.present }}</div><div class="hint">days with a clock-in</div></div>
-        <div class="kpi"><div class="label">Late arrivals</div><div class="value" :class="{ alert: totals.late }">{{ totals.late }}</div><div class="hint">{{ `after ${hm(cfg.lateAfterMin)}` }}</div></div>
+        <div class="kpi"><div class="label">Late arrivals</div><div class="value" :class="{ alert: totals.late }">{{ totals.late }}</div><div class="hint">after each person's own late time</div></div>
         <div class="kpi"><div class="label">Absent / no clock-out</div><div class="value" :class="{ alert: totals.absent + totals.noClockOut }">{{ totals.absent + totals.noClockOut }}</div>
           <div class="hint">{{ `${totals.absent} absent · ${totals.noClockOut} no clock-out · ${fmtDays(totals.leave)} leave` }}</div></div>
         <div class="kpi"><div class="label">Hours worked</div><div class="value">{{ duration(totals.minutes) || '0h 00m' }}</div><div class="hint">{{ `${totals.short} short day${totals.short === 1 ? '' : 's'} · ${totals.offsite} with off-site` }}</div></div>
       </div>
 
-      <!-- Daily Report: the payroll sheet's columns (CLOCK_IN_PAYROLL.xlsx) in the PMS's usual table style. The Excel export
-           keeps the payroll sheet's own look. -->
+      <!-- Daily Report: the payroll sheet's columns (CLOCK_IN_PAYROLL.xlsx). The Excel export keeps the payroll sheet's own look. -->
       <section class="card at-card" :class="{ 'at-full': full }">
-        <div class="card-head">
-          <h2>{{ `Daily Report From: ${from} to ${to}` }}</h2>
-          <span class="head-r">
-            <span class="help">{{ `${peopleCount} ${peopleCount === 1 ? 'person' : 'people'}` }}</span>
+        <div class="at-card-head">
+          <div>
+            <h2>Daily report</h2>
+            <span class="muted">{{ `${rangeText} · ${peopleCount} ${peopleCount === 1 ? 'person' : 'people'}` }}</span>
+          </div>
+          <div class="at-card-tools">
+            <label class="check at-inline"><input type="checkbox" v-model="hideRest"><span>Hide rest days and holidays</span></label>
             <button type="button" class="btn btn-sm" v-if="nameFilter.length" @click="nameFilter = []">Clear name filter</button>
-            <button type="button" class="btn btn-sm" @click="full = !full" :aria-pressed="String(full)">{{ full ? 'Exit full screen' : 'Full screen' }}</button>
-          </span>
-        </div>
-        <!-- On screen the report is short: one summary line per person; open a person (or "Open all") for their days.
-             Each clock-in/out pair sits in one cell. The Excel export is unchanged (payroll layout, every column). 12 Nov 2026 -->
-        <div class="at-bar">
-          <button type="button" class="btn btn-sm" @click="openAll">Open all</button>
-          <button type="button" class="btn btn-sm" @click="opened = []">Close all</button>
-          <label class="check at-inline"><input type="checkbox" v-model="hideRest"><span>Hide rest days &amp; holidays</span></label>
+            <button type="button" class="btn btn-sm" @click="openAll">Open all</button>
+            <button type="button" class="btn btn-sm" @click="opened = []">Close all</button>
+            <button type="button" class="btn btn-sm at-ico" @click="full = !full" :aria-pressed="String(full)" :aria-label="full ? 'Exit full screen' : 'Full screen'" :title="full ? 'Exit full screen (Esc)' : 'Full screen'">
+              <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><path v-if="!full" d="M4 9V4h5M20 9V4h-5M4 15v5h5M20 15v5h-5"/><path v-else d="M9 4v5H4M15 4v5h5M9 20v-5H4M15 20v-5h5"/></svg></button>
+          </div>
         </div>
         <div class="table-wrap at-wrap">
           <table class="table hover-rows at-table">
@@ -70,11 +80,7 @@
             </colgroup>
             <thead>
               <tr>
-                <th class="at-name-th">
-                  <span>Name</span>
-                  <OptionPicker class="at-name-filter" multiple searchable :model-value="nameFilter" :options="nameOptions" label="Filter by name"
-                    placeholder="All names" @update:model-value="v => (nameFilter = v)" />
-                </th>
+                <th>Name</th>
                 <th>Position</th><th>Date</th><th>Clock in → out</th>
                 <th class="num">Work (min)</th><th class="num">Late (min)</th><th class="num">Absent</th><th class="num">Leave</th><th>Status</th><th></th>
               </tr>
@@ -84,8 +90,8 @@
               <template v-for="p in g.people" :key="p.uid">
                 <!-- person summary -->
                 <tr class="at-person" @click="toggle(p.uid)">
-                  <td class="at-who"><button type="button" class="at-caret" :aria-expanded="String(isOpen(p.uid))" :aria-label="`Show days for ${p.name}`"
-                    @click.stop="toggle(p.uid)">{{ isOpen(p.uid) ? '▾' : '▸' }}</button><b>{{ p.name }}</b></td>
+                  <td class="at-who"><button type="button" class="at-caret" :class="{ open: isOpen(p.uid) }" :aria-expanded="String(isOpen(p.uid))" :aria-label="`Show days for ${p.name}`"
+                    @click.stop="toggle(p.uid)"><svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" aria-hidden="true"><path d="M9 6l6 6-6 6"/></svg></button><b>{{ p.name }}</b></td>
                   <td class="muted">{{ p.position }}</td>
                   <td class="nowrap muted">{{ `${sumOf(p).worked} day${sumOf(p).worked === 1 ? '' : 's'} worked` }}</td>
                   <td>
@@ -144,20 +150,61 @@
             <tbody v-if="!loading && !report.groups.length"><tr><td colspan="10" class="muted">No staff match these filters.</td></tr></tbody>
           </table>
         </div>
-        <div class="card-foot">
-          <span>Status: <b>Normal</b> = {{ requiredMinutes(cfg) }} minutes or more that day (leaving before {{ hm(cfg.workEndMin) }} is fine then); <b>Short</b> = less.
-            Off-site = clocked in or out away from the office. Absent = a working day with no clock-in and no approved leave, counted from each person's own start (join date in HR details, else their first clock-in), and never before {{ firstDay ? dateText(firstDay) : 'the first clock-in' }} (when the app started being used). Rest days are never absent; public holidays aren't either, for the staff the holiday is for.
-            Leave = approved leave in days (a half day is 0.5).
-            Late for (Minutes) counts from {{ hm(cfg.workStartMin) }} once it is after {{ hm(cfg.lateAfterMin) }}. Hover Fix to see a late reason. You can't fix your own records.</span>
+        <!-- A short colour key; the full rules fold open underneath -->
+        <div class="at-legend">
+          <span><span class="pill green">Normal</span> {{ `the day's full hours or more` }}</span>
+          <span><span class="pill amber">Short</span> less than that</span>
+          <span><span class="pill red">Absent</span> working day, no clock-in, no leave</span>
+          <span><span class="pill grey">Rest</span> from each person's working days</span>
+          <span><span class="pill blue">Off-site</span> clocked away from every location</span>
+          <details class="at-how">
+            <summary>How these are counted</summary>
+            <p>Working days and hours come from the <b>Working days</b> tab: a person's own days first, then their department's, then the company default.
+              <b>Normal</b> = worked at least that day's hours (start to end), so leaving a little early is fine then; <b>Short</b> = less.
+              <b>Late</b> counts from that day's start once it is after that day's late time. Off-site = clocked in or out away from the office and the other locations.
+              <b>Absent</b> = a working day with no clock-in and no approved leave, counted from each person's own start (join date in HR details, else their first clock-in),
+              and never before {{ firstDay ? dateText(firstDay) : 'the first clock-in' }} (when the app started being used). Rest days are never absent; public holidays aren't either,
+              for the staff the holiday is for. Leave = approved leave in days (a half day is 0.5). Hover Fix to see a late reason. You can't fix your own records.</p>
+          </details>
         </div>
       </section>
     </template>
 
+    <!-- ================= Working days (2 Dec 2026) ================= -->
+    <AttendanceWorkDays v-if="tab === 'workdays'" :cfg="cfg" :staff="staff" :scheds="scheds" :holidays="allHolidays" :today="today"
+      :dept-label="deptName" @saved="onWorkDaysSaved" @error="e => (error = e)" />
+
     <!-- ================= Holidays ================= -->
     <template v-if="tab === 'holidays'">
-      <div class="grid-2">
-        <section class="card">
-          <div class="card-head"><h2>{{ hEditing ? `Edit holiday · ${dateText(hEditing)}` : 'Add a holiday' }}</h2></div>
+      <div class="at-two">
+        <section class="card at-hol-list">
+          <div class="at-card-head">
+            <div><h2>Holidays</h2><span class="muted">{{ `${holidayList.length} in ${hYear}` }}</span></div>
+            <label class="at-year"><span class="at-lbl">Year</span><select class="select" v-model="hYear" aria-label="Year"><option v-for="y in years" :key="y" :value="y">{{ y }}</option></select></label>
+          </div>
+          <div class="at-hol-row" v-for="h in holidayList" :key="h.date">
+            <span class="at-hol-date"><b>{{ dateText(h.date) }}</b><small class="muted">{{ DAY_NAMES[weekday(h.date)] }}</small></span>
+            <span class="at-hol-name">{{ h.name }}</span>
+            <span><span class="pill" :class="h.exceptUids.length ? 'amber' : 'green'" :title="exceptNames(h)">{{ h.exceptUids.length ? `Everyone except ${h.exceptUids.length}` : 'Everyone' }}</span></span>
+            <span class="at-hol-acts">
+              <template v-if="removing === h.date">
+                <button type="button" class="btn btn-sm btn-danger" :disabled="busy" @click="removeOne(h.date)">Remove</button>
+                <button type="button" class="btn btn-sm" :disabled="busy" @click="removing = ''">Keep</button>
+              </template>
+              <template v-else>
+                <button type="button" class="btn btn-sm" :disabled="busy" @click="editHoliday(h)">Edit</button>
+                <button type="button" class="btn btn-sm" @click="removing = h.date">Remove</button>
+              </template>
+            </span>
+          </div>
+          <p class="empty" v-if="!holidayList.length">{{ `No holidays for ${hYear} yet.` }}</p>
+          <p class="help at-pad">Staff can still clock in on a holiday; it's saved as Off day work and never counts as missing. For staff left out
+            of a holiday it's a normal working day: late and absent count.</p>
+        </section>
+
+        <section class="card at-hol-form">
+          <div class="at-card-head"><h2>{{ hEditing ? `Edit holiday · ${dateText(hEditing)}` : 'Add a holiday' }}</h2></div>
+          <div class="at-pad">
           <form @submit.prevent="addOne()">
             <div class="grid-fields">
               <div class="field"><label for="hDate" class="req">Date</label><input id="hDate" class="input" type="date" v-model="hDate" required :disabled="!!hEditing"></div>
@@ -190,81 +237,57 @@
             <button class="btn btn-primary" type="submit" :disabled="busy || !hDate || hTicked === 0">{{ busy ? 'Saving…' : hEditing ? 'Save changes' : 'Add holiday' }}</button>
             <button class="btn" type="button" v-if="hEditing" :disabled="busy" @click="cancelEdit()">Cancel</button>
           </form>
-          <hr class="at-hr">
-          <div class="field">
-            <label for="hBulk">Paste a list <span class="muted">(one per line: 2026-12-25 Christmas Day, or 25/12/2026 Christmas Day; for everyone, Edit to leave people out)</span></label>
-            <textarea id="hBulk" class="input at-bulk" v-model="hBulk" placeholder="2026-12-25 Christmas Day"></textarea>
           </div>
-          <p class="help" v-if="bulk.list.length || bulk.bad.length">{{ `${bulk.list.length} holiday${bulk.list.length === 1 ? '' : 's'} found` }}<span v-if="bulk.bad.length">{{ ` · ${bulk.bad.length} line${bulk.bad.length === 1 ? '' : 's'} not understood: ${bulk.bad.slice(0, 2).join(' / ')}` }}</span></p>
-          <button class="btn" type="button" :disabled="busy || !bulk.list.length" @click="addBulk()">{{ busy ? 'Saving…' : `Add ${bulk.list.length || ''} holidays` }}</button>
-        </section>
-
-        <section class="card">
-          <div class="card-head"><h2>Holiday list</h2>
-            <span class="head-r"><select class="select" v-model="hYear" aria-label="Year"><option v-for="y in years" :key="y" :value="y">{{ y }}</option></select></span></div>
-          <div class="row" v-for="h in holidayList" :key="h.date">
-            <span><b>{{ dateText(h.date) }}</b> <span class="muted">{{ DAY_NAMES[weekday(h.date)] }}</span><br>{{ h.name }}</span>
-            <span class="pill" :class="h.exceptUids.length ? 'amber' : 'green'" :title="exceptNames(h)">{{ h.exceptUids.length ? `Everyone except ${h.exceptUids.length}` : 'Everyone' }}</span>
-            <span class="r">
-              <button type="button" class="btn btn-sm" v-if="removing !== h.date" :disabled="busy" @click="editHoliday(h)">Edit</button>
-              <template v-if="removing === h.date">
-                <button type="button" class="btn btn-sm btn-danger" :disabled="busy" @click="removeOne(h.date)">Remove</button>
-                <button type="button" class="btn btn-sm" :disabled="busy" @click="removing = ''">Keep</button>
-              </template>
-              <button v-else type="button" class="btn btn-sm" @click="removing = h.date">Remove</button>
-            </span>
-          </div>
-          <p class="empty" v-if="!holidayList.length">{{ `No holidays for ${hYear} yet.` }}</p>
-          <p class="help">Staff can still clock in on a holiday; it's saved as Off day work and never counts as missing. For staff left out
-            of a holiday it's a normal working day: late and absent count.</p>
+          <details class="at-paste">
+            <summary>Paste a list instead</summary>
+            <div class="field">
+              <label for="hBulk">One per line <span class="muted">(2026-12-25 Christmas Day, or 25/12/2026 Christmas Day; for everyone, Edit to leave people out)</span></label>
+              <textarea id="hBulk" class="input at-bulk" v-model="hBulk" placeholder="2026-12-25 Christmas Day"></textarea>
+            </div>
+            <p class="help" v-if="bulk.list.length || bulk.bad.length">{{ `${bulk.list.length} holiday${bulk.list.length === 1 ? '' : 's'} found` }}<span v-if="bulk.bad.length">{{ ` · ${bulk.bad.length} line${bulk.bad.length === 1 ? '' : 's'} not understood: ${bulk.bad.slice(0, 2).join(' / ')}` }}</span></p>
+            <button class="btn" type="button" :disabled="busy || !bulk.list.length" @click="addBulk()">{{ busy ? 'Saving…' : `Add ${bulk.list.length || ''} holidays` }}</button>
+          </details>
         </section>
       </div>
     </template>
 
     <!-- ================= Settings ================= -->
     <template v-if="tab === 'settings'">
-      <!-- Two columns (12 Nov 2026): office settings on the left, the other locations on the right. One form, so either Save saves both. -->
-      <form class="at-set-grid" @submit.prevent="saveSettings()">
-      <section class="card">
-        <div class="card-head"><h2>Office and working hours</h2></div>
-          <h3 class="at-sub">Main office <span class="pill green">recorded as {{ MAIN_PLACE }}</span></h3>
-          <div class="grid-fields">
-            <div class="field"><label for="sName" class="req">Office name</label><input id="sName" class="input" v-model="form.officeName" maxlength="80" required></div>
-            <div class="field"><label for="sRad" class="req">Allowed distance (metres)</label><input id="sRad" class="input" type="number" min="50" max="2000" step="10" v-model.number="form.radiusM" required></div>
-          </div>
-          <div class="field"><label for="sAddr">Address</label><input id="sAddr" class="input" v-model="form.address" maxlength="200"></div>
-          <div class="grid-fields">
-            <div class="field"><label for="sLat" class="req">Latitude</label><input id="sLat" class="input" type="number" step="0.000001" min="-90" max="90" v-model.number="form.lat" required></div>
-            <div class="field"><label for="sLng" class="req">Longitude</label><input id="sLng" class="input" type="number" step="0.000001" min="-180" max="180" v-model.number="form.lng" required></div>
-          </div>
-          <p class="help"><a class="link" :href="`https://www.google.com/maps?q=${form.lat},${form.lng}`" target="_blank" rel="noopener">Check this spot on Google Maps</a>
-            · In Google Maps, right-click the office and click the numbers at the top to copy them.</p>
-          <h3 class="at-sub">Working hours</h3>
-          <div class="grid-fields at-three">
-            <div class="field"><label for="sStart">Work starts</label><input id="sStart" class="input" type="time" v-model="form.start" required></div>
-            <div class="field"><label for="sLate">Late after</label><input id="sLate" class="input" type="time" v-model="form.late" required></div>
-            <div class="field"><label for="sEnd">Work ends</label><input id="sEnd" class="input" type="time" v-model="form.end" required></div>
-          </div>
-          <div class="field">
-            <label>Working days</label>
-            <div class="at-days">
-              <label class="check" v-for="d in 7" :key="d"><input type="checkbox" :value="d" v-model="form.workDays"><span>{{ DAY_NAMES[d] }}</span></label>
+      <!-- One form, so any Save saves everything. Working hours and days moved to the Working days tab (2 Dec 2026). -->
+      <form class="at-two" @submit.prevent="saveSettings()">
+        <div class="at-col">
+          <section class="card">
+            <div class="at-card-head"><h2>Main office</h2><span class="pill green">{{ `Recorded as ${MAIN_PLACE}` }}</span></div>
+            <div class="at-pad at-grid2">
+              <div class="field"><label for="sName" class="req">Office name</label><input id="sName" class="input" v-model="form.officeName" maxlength="80" required></div>
+              <div class="field"><label for="sRad" class="req">Allowed distance (metres)</label><input id="sRad" class="input" type="number" min="50" max="2000" step="10" v-model.number="form.radiusM" required></div>
+              <div class="field at-span2"><label for="sAddr">Address</label><input id="sAddr" class="input" v-model="form.address" maxlength="200"></div>
+              <div class="field"><label for="sLat" class="req">Latitude</label><input id="sLat" class="input" type="number" step="0.000001" min="-90" max="90" v-model.number="form.lat" required></div>
+              <div class="field"><label for="sLng" class="req">Longitude</label><input id="sLng" class="input" type="number" step="0.000001" min="-180" max="180" v-model.number="form.lng" required></div>
+              <p class="help at-span2"><a class="link" :href="`https://www.google.com/maps?q=${form.lat},${form.lng}`" target="_blank" rel="noopener">Check this spot on Google Maps</a>
+                · In Google Maps, right-click the office and click the numbers at the top to copy them.</p>
             </div>
-          </div>
-          <!-- Draft 1.14: leaveEnabled (missing = on) -->
-          <label class="check"><input type="checkbox" v-model="form.leaveEnabled"><span>Leave in the attendance app
-            <small>Staff can apply for leave and see the Leave tab in the app. Off hides both; leave already approved still counts. HR > Leave keeps working.</small></span></label>
-          <label class="check"><input type="checkbox" v-model="form.allowOffsite"><span>Allow off-site clock-in / clock-out
-            <small>Staff away from the office and the other locations (e.g. at a client) can still clock in and out; it's shown as Off-site with the address. Off: only inside a location's allowed distance.</small></span></label>
-          <p class="help">The app reads these when staff clock in. Clocking in after "Late after" on a working day needs a reason. Changes apply from the next clock-in.</p>
-          <button class="btn btn-primary" type="submit" :disabled="busy || !form.workDays.length">{{ busy ? 'Saving…' : 'Save settings' }}</button>
-      </section>
+          </section>
+          <section class="card">
+            <div class="at-card-head"><h2>In the app</h2></div>
+            <div class="at-pad">
+              <!-- Draft 1.14: leaveEnabled (missing = on) -->
+              <label class="at-opt"><span><b>Leave</b><small>Staff can apply for leave and see the Leave tab in the app. Off hides both; leave already approved still counts. HR > Leave keeps working.</small></span>
+                <input type="checkbox" v-model="form.leaveEnabled" aria-label="Leave in the attendance app"></label>
+              <label class="at-opt"><span><b>Off-site clock-in and clock-out</b><small>Staff away from the office and the other locations (e.g. at a client) can still clock in and out; it's shown as Off-site with the address. Off: only inside a location's allowed distance.</small></span>
+                <input type="checkbox" v-model="form.allowOffsite" aria-label="Allow off-site clock-in and clock-out"></label>
+              <p class="at-moved">Working hours and days are now on the <button type="button" class="at-link" @click="tab = 'workdays'">Working days</button> tab: the company default, each department and each person.</p>
+            </div>
+          </section>
+        </div>
 
-      <!-- Other locations (Draft 0.61): clocking in / out inside one is Normal and recorded with its name.
-           A saved location is one line (name, distance, Edit); Edit opens its full details. -->
-      <section class="card">
-        <div class="card-head"><h2>Locations</h2><span class="muted">{{ form.places.length }} of {{ MAX_PLACES }}</span></div>
-        <p class="help">Our properties. Clocking in or out inside one is Normal and is recorded with its name. Anywhere else is Off-site, recorded with the address.</p>
+        <!-- Other locations (Draft 0.61): clocking in / out inside one is Normal and recorded with its name. -->
+        <section class="card">
+          <div class="at-card-head">
+            <div><h2>Other locations</h2><span class="muted">Our properties. Clocking in inside one is Normal and recorded with its name; anywhere else is Off-site.</span></div>
+            <span class="muted">{{ form.places.length }} of {{ MAX_PLACES }}</span>
+          </div>
+          <div class="at-pad">
         <div class="at-loc">
           <div class="at-loc-row">
             <span class="at-loc-name"><b>{{ MAIN_PLACE }}</b> <small class="muted">main office · edit on the left</small></span>
@@ -307,7 +330,8 @@
           </div>
         </div>
         <p><button type="button" class="btn btn-sm" :disabled="busy || placeOpen >= 0 || form.places.length >= MAX_PLACES" @click="addPlace()">+ Add location</button></p>
-      </section>
+          </div>
+        </section>
       </form>
     </template>
 
@@ -353,6 +377,8 @@ import {
 } from './attendance.js';
 import { loadHRDetails, loadFirstClockIns } from './attendance.js';
 import { loadLeaveBetween, leaveByDay, startDates, loadLeaveTypes } from './leave.js';
+import { loadSchedules, planFor } from './workdays.js';
+import AttendanceWorkDays from './AttendanceWorkDays.vue';
 
 const toTime = m => `${pad(Math.floor(m / 60))}:${pad(m % 60)}`;
 const toMin = t => { const [h, m] = String(t || '0:0').split(':').map(Number); return h * 60 + m; };
@@ -363,12 +389,13 @@ const formOf = c => ({ officeName: c.officeName, address: c.address || '', lat: 
 const MON = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
 
 export default {
-  components: { OptionPicker, Paged },
+  components: { OptionPicker, Paged, AttendanceWorkDays },
   data() {
     const m = monthRange(0);
     return {
       KIND, DAY_NAMES, MAIN_PLACE, MAX_PLACES, tab: 'records', loading: true, busy: false, exporting: false, error: '', okMsg: '',
-      cfg: { ...DEFAULT_CFG }, staff: [], records: [], holidays: {}, allHolidays: {}, firstDay: null,
+      // scheds: working days per department / person (2 Dec 2026)
+      cfg: { ...DEFAULT_CFG }, scheds: {}, staff: [], records: [], holidays: {}, allHolidays: {}, firstDay: null,
       leaveList: [], starts: {},   // approved leave touching the dates shown; each person's own start (26 Nov 2026)
       from: m.from, to: m.to, quick: 'month', nameFilter: [], deptFilter: '', full: false, opened: [], hideRest: true,
       fix: null, hDate: '', hName: '', hBulk: '', hYear: new Date().getFullYear(), removing: '',
@@ -384,7 +411,7 @@ export default {
     report() {
       return dailyReport({ records: this.records, staff: this.staff, holidays: this.holidays, cfg: this.cfg, from: this.from, to: this.to,
         today: this.today, firstDay: this.firstDay, deptLabel: r => ROLE_LABEL[r] || r || '', staffFilter: this.nameFilter, deptFilter: this.deptFilter,
-        leave: this.leaveMap, starts: this.starts });
+        leave: this.leaveMap, starts: this.starts, scheds: this.scheds });
     },
     leaveMap() { return leaveByDay(this.leaveList); },
     totals() { return reportTotals(this.report); },
@@ -436,8 +463,8 @@ export default {
     this.loading = true;
     try {
       // loadLeaveTypes: HR's own leave type names for "Leave (…)" (26 Nov 2026)
-      const [cfg, staff, first, hol] = await Promise.all([loadConfig(), loadStaff(), loadFirstDay(), loadHolidays(), loadLeaveTypes()]);
-      this.cfg = cfg; this.form = formOf(cfg); this.staff = staff; this.firstDay = first; this.allHolidays = hol;
+      const [cfg, staff, first, hol, , scheds] = await Promise.all([loadConfig(), loadStaff(), loadFirstDay(), loadHolidays(), loadLeaveTypes(), loadSchedules()]);
+      this.cfg = cfg; this.scheds = scheds; this.form = formOf(cfg); this.staff = staff; this.firstDay = first; this.allHolidays = hol;
       // Each person's own start: HR details join date, else users/{uid}.joinDate, else their first clock-in (read only for those with neither)
       const hr = await loadHRDetails();
       const noJoin = staff.filter(s => !/^\d{4}-\d{2}-\d{2}$/.test(hr[s.uid]?.joinDate || s.joinDate || '')).map(s => s.uid);
@@ -449,6 +476,9 @@ export default {
   methods: {
     onKey(e) { if (e.key !== 'Escape') return; if (this.fix) this.closeFix(); else if (this.full) this.full = false; },
     clock, duration, minutesOf, hm, weekday, sessionTimes,
+    deptName(r) { return ROLE_LABEL[r] || r || ''; },
+    // Working days tab saved a change: read them again (the report and Fix use them at once).
+    async onWorkDaysSaved(msg) { this.error = ''; this.scheds = await loadSchedules(); this.flash(msg); },
     closeFix() { if (!this.busy) this.fix = null; },
     pair(row, k) { return row.pairs ? row.pairs[k - 1] : null; },
     resultPill(kind) { return { late: 'pill amber', offsite: 'pill blue', early: 'pill amber', missing: 'pill red' }[kind] || ''; },
@@ -506,15 +536,16 @@ export default {
     pickSession() {
       const f = this.fix, list = f.row.rec?.sessions || [];
       const x = list.find(s => (s.session > 1 ? s.session : 1) === f.session);
-      f.inTime = x?.clockIn ? hhmm(x.clockIn) : toTime(this.cfg.workStartMin);
-      f.outTime = x?.clockOut ? hhmm(x.clockOut) : (x ? '' : toTime(this.cfg.workEndMin));
+      const plan = planFor(this.scheds, this.cfg, f.row.uid, f.row.role, f.row.date);   // that person's hours that day
+      f.inTime = x?.clockIn ? hhmm(x.clockIn) : toTime(plan.start);
+      f.outTime = x?.clockOut ? hhmm(x.clockOut) : (x ? '' : toTime(plan.end));
     },
     async saveFix() {
       const me = useSession();
       this.busy = true; this.fix.error = '';
       try {
         await saveCorrection({ row: this.fix.row, session: this.fix.session, inTime: this.fix.inTime, outTime: this.fix.outTime, note: this.fix.note, cfg: this.cfg,
-          holidays: this.allHolidays, me, staffMember: this.staff.find(s => s.uid === this.fix.row.uid) });
+          scheds: this.scheds, holidays: this.allHolidays, me, staffMember: this.staff.find(s => s.uid === this.fix.row.uid) });
         const name = this.fix.row.name;
         this.fix = null;
         this.flash(`Attendance saved for ${name}.`);
@@ -624,10 +655,54 @@ export default {
 </script>
 
 <style scoped>
-.at-tab-link { margin-left: auto; align-self: center; font-size: 13px; color: var(--accent); text-decoration: none; padding: 0 4px; }
+/* ---- 2 Dec 2026 redesign: same heights, same gaps, buttons lined up on the right of each card head ---- */
+.at-head { align-items: flex-end; gap: 16px; flex-wrap: wrap; }
+.at-head .btn svg { margin-right: 4px; vertical-align: -3px; }
+.at-tabs { flex-wrap: wrap; }
+.at-tab-link { display: inline-flex; align-items: center; gap: 4px; align-self: center; font-size: 13px; color: var(--accent); text-decoration: none; padding: 0 8px; }
+.at-lbl { display: block; font-size: 11px; font-weight: 600; letter-spacing: .04em; text-transform: uppercase; color: var(--muted); }
+.at-filters { display: flex; flex-wrap: wrap; align-items: flex-end; gap: 14px 16px; padding: 14px 16px; margin-bottom: 16px; }
+.at-f { display: flex; flex-direction: column; gap: 6px; margin: 0; }
+.at-f .input { height: 38px; width: 160px; }
+.at-f-dept { min-width: 180px; }
+.at-f-name { flex: 1 1 220px; min-width: 200px; }
+.at-f :deep(.op-btn) { height: 38px; }
+.at-seg { height: 38px; }
+.at-card-head { display: flex; flex-wrap: wrap; justify-content: space-between; align-items: center; gap: 10px 16px; padding: 14px 16px; border-bottom: 1px solid var(--border); }
+.at-card-head h2 { margin: 0; font-size: 15px; }
+.at-card-head .muted { font-size: 13px; }
+.at-card-tools { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; }
+.at-inline { margin: 0 8px 0 0; font-size: 13px; }
+.at-ico { width: 32px; padding: 0; justify-content: center; }
+.at-caret { border: 0; background: none; cursor: pointer; width: 24px; height: 24px; padding: 0; margin-right: 4px; border-radius: 6px; color: var(--muted);
+  display: inline-flex; align-items: center; justify-content: center; vertical-align: middle; transition: transform .15s; }
+.at-caret.open { transform: rotate(90deg); background: var(--accent-soft); color: var(--accent); }
+.at-legend { display: flex; flex-wrap: wrap; gap: 8px 20px; align-items: center; padding: 12px 16px; border-top: 1px solid var(--border); font-size: 13px; color: var(--muted); }
+.at-how { flex-basis: 100%; }
+.at-how summary { cursor: pointer; color: var(--accent); width: max-content; }
+.at-how p { margin: 8px 0 0; line-height: 1.5; max-width: 980px; }
+.at-two { display: flex; flex-wrap: wrap; gap: 20px; align-items: flex-start; }
+.at-two > * { flex: 1 1 420px; min-width: 0; }
+.at-col { display: flex; flex-direction: column; gap: 20px; }
+.at-hol-list { flex: 3 1 520px; }
+.at-hol-form { flex: 2 1 360px; max-width: 460px; }
+.at-year { display: inline-flex; align-items: center; gap: 8px; margin: 0; }
+.at-hol-row { display: grid; grid-template-columns: 120px minmax(0, 1fr) 170px 150px; gap: 12px; align-items: center; padding: 10px 16px; border-bottom: 1px solid var(--border); }
+.at-hol-date { display: flex; flex-direction: column; }
+.at-hol-acts { display: flex; gap: 8px; justify-content: flex-end; }
+@media (max-width: 700px) { .at-hol-row { grid-template-columns: 1fr auto; } .at-hol-name { grid-column: 1 / -1; order: 3; } }
+.at-pad { padding: 16px; }
+.at-paste { border-top: 1px solid var(--border); padding: 14px 16px; }
+.at-paste summary { cursor: pointer; font-weight: 500; margin-bottom: 4px; }
+.at-grid2 { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 0 14px; }
+.at-span2 { grid-column: 1 / -1; }
+@media (max-width: 640px) { .at-grid2 { grid-template-columns: minmax(0, 1fr); } }
+.at-opt { display: flex; gap: 16px; align-items: flex-start; justify-content: space-between; padding: 10px 0; border-bottom: 1px solid var(--border); cursor: pointer; }
+.at-opt span { display: flex; flex-direction: column; gap: 3px; }
+.at-opt small { color: var(--muted); font-size: 12px; }
+.at-opt input { width: 18px; height: 18px; margin-top: 2px; flex: none; accent-color: var(--accent); }
+.at-moved { margin: 12px 0 0; padding: 10px 12px; border-radius: 8px; background: var(--head); font-size: 13px; color: var(--muted); }
 .at-leave-pill { display: inline-block; margin-top: 3px; font-size: 11px; }
-.at-date { display: inline-flex; align-items: center; gap: 6px; font-size: 13px; color: var(--text-2); }
-.at-date .input { height: 36px; width: auto; }
 .at-dist { display: block; color: var(--muted); font-size: 11px; }
 .at-sess { display: block; color: var(--blue); font-size: 11px; font-weight: 600; cursor: help; }
 /* Daily Report table: the usual PMS table (.table), a few extras */
@@ -648,25 +723,15 @@ export default {
 .at-table .at-today td { background: var(--accent-soft); }
 .at-table .at-act { white-space: nowrap; }
 .at-red-text { color: var(--red); }
-.at-name-th > span { display: block; margin-bottom: 6px; }
-.at-name-filter { font-weight: 400; }
-.at-name-filter .op-btn { height: 30px; font-size: 12px; }
 .at-fixed { display: block; font-size: 10px; color: var(--blue); }
-.at-bar { display: flex; gap: 8px; align-items: center; flex-wrap: wrap; padding: 0 16px 10px; }
-.at-inline { margin: 0 0 0 6px; }
 .at-table .at-person { cursor: pointer; }
 .at-table .at-person td { border-top: 1px solid var(--border); }
 .at-table .at-day td { font-size: 13px; padding-top: 6px; padding-bottom: 6px; }
-.at-caret { border: 0; background: none; cursor: pointer; width: 22px; padding: 0; color: var(--muted); font-size: 12px; }
 .at-pairs { display: flex; flex-direction: column; align-items: flex-start; gap: 4px; }
 .at-pair { display: inline-flex; gap: 6px; align-items: center; flex-wrap: wrap; }
 .at-pair .pill { font-size: 11px; }
 .at-place { flex-basis: 100%; color: var(--muted); font-size: 11px; line-height: 1.3; }
 .at-place .link { font-size: 11px; }
-.at-sub { font-size: 14px; margin: 18px 0 8px; display: flex; align-items: center; gap: 8px; }
-.at-sub:first-of-type { margin-top: 0; }
-.at-set-grid { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); gap: 16px; align-items: start; }
-@media (max-width: 1100px) { .at-set-grid { grid-template-columns: minmax(0, 1fr); } }
 .at-loc { border: 1px solid var(--border); border-radius: 10px; margin-bottom: 8px; }
 .at-loc.open { border-color: var(--accent); }
 .at-loc-row { display: flex; align-items: center; gap: 10px; padding: 9px 12px; min-height: 46px; box-sizing: border-box; }
@@ -692,13 +757,8 @@ export default {
 .nowrap { white-space: nowrap; }
 .num { font-variant-numeric: tabular-nums; }
 .at-bulk { height: auto; min-height: 88px; padding: 10px 12px; resize: vertical; }
-.at-hr { border: 0; border-top: 1px solid var(--border); margin: 20px 0; }
-.at-settings { max-width: 760px; }
-.at-three { grid-template-columns: 1fr 1fr 1fr; }
-.at-days { display: flex; flex-wrap: wrap; gap: 8px 16px; }
 .at-modal { max-width: 520px; }
 .at-modal h2 { font-size: 17px; margin: 0 0 14px; }
 .at-acts { display: flex; justify-content: flex-end; gap: 8px; }
 @media (max-width: 900px) { .kpis { grid-template-columns: repeat(2, minmax(0,1fr)); } }
-@media (max-width: 640px) { .at-three { grid-template-columns: 1fr; } }
 </style>
