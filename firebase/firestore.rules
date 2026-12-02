@@ -1,8 +1,11 @@
 rules_version = '2';
+<<<<<<< HEAD
 // Draft 1.32, 2 Dec 2026 (Crane): Working days per department or per person. New attendanceSchedules/{id}
 //   ('default' | 'role_<role>' | 'user_<uid>', versions [{from, days}] oldest first; HR / Directors write, staff read).
 //   Clock-in Off day / Late now use the person's own days and late time for today (person > department > default > config).
 //   Everything else = 1.31.
+=======
+>>>>>>> 660c17e43b8c87800e3d5e1904655793fe47e11f
 // Draft 1.31, 2 Dec 2026 (Khairul): Tenant leads: Operations staff (role 'operations') read and work every lead (status, notes,
 //   contact details, Create booking), not only the ones assigned to them (assignedToMe(), offlineInquiries). Everything else = 1.30.
 // Draft 1.30, 2 Dec 2026 (Khairul): Offline Payments delete is no longer Directors only: staff with the new

@@ -180,13 +180,14 @@ export async function copyWeek(fromMonday, toMonday, me) {
 // ---------- Where they really were (attendance) ----------
 // Housekeepers' clock-ins on these days: { 'uid_YYYY-MM-DD': [{ place, inArea, clockIn, clockOut }] }.
 // Rules Draft 1.25 let Directors and Operations read attendance records whose role is 'housekeeping' (the query must say so).
-export async function loadActual(days) {
+// Draft 1.29: role can also be the Maintenance custom role id (read separately, so a failure there never hides housekeepers).
+export async function loadActual(days, role = 'housekeeping') {
   const out = {};
   for (const part of chunks(days, 30)) {
-    const snap = await getDocs(query(collection(db, 'attendance'), where('role', '==', 'housekeeping'), where('date', 'in', part)));
+    const snap = await getDocs(query(collection(db, 'attendance'), where('role', '==', role), where('date', 'in', part)));
     for (const d of snap.docs) {
       const r = d.data(), k = `${r.uid}_${r.date}`;
-      (out[k] = out[k] || []).push({ place: String(r.clockInPlace || '').trim(), inArea: r.clockInInArea, clockIn: r.clockIn || null, clockOut: r.clockOut || null, session: r.session || 1 });
+      (out[k] = out[k] || []).push({ place: String(r.clockInPlace || '').trim(), inArea: r.clockInInArea, clockIn: r.clockIn || null, clockOut: r.clockOut || null, session: r.session || 1, late: r.late === true || r.status === 'late' });
     }
   }
   for (const k in out) out[k].sort((a, b) => a.session - b.session);

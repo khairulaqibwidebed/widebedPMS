@@ -22,6 +22,9 @@ export const PAGES = [
   { key: 'bookings',         label: 'Bookings',                      group: 'Portfolio',   to: ['/Portfolio/bookings'] },
   { key: 'bookingForms',     label: 'Utility Lodgment Form & New booking',                 group: 'Portfolio',   to: ['/Operations/booking-forms'], viewOnly: true },
   { key: 'offlinePayments',  label: 'Offline Payments',              group: 'Portfolio',   to: ['/Finance/offline-payments'] },
+  // 2 Dec 2026 (Khairul): delete a payment for good (was Directors only). No role has it to start; also needs Offline Payments Full.
+  // KEEP IN STEP WITH offlinePayments/{id} allow delete in firestore.rules (Draft 1.30).
+  { key: 'offlinePayDelete', label: 'Delete payments',               group: 'Portfolio',   to: [], viewOnly: true, sub: true, subOf: 'Offline Payments' },
   { key: 'bulkUpload',       label: 'Bulk Upload',                   group: 'Portfolio',   to: ['/Portfolio/bulk-upload'] },
   // 20 Nov 2026 (Khairul): end a stay early (Portfolio > Bookings > open a booking > Early termination). No page of its own.
   { key: 'earlyTermination', label: 'Early termination (end a stay early)', group: 'Portfolio', to: [], editOnly: true },
@@ -75,7 +78,7 @@ export const ACCESS_ROWS = PAGES.filter(p => !p.aiOnly).map(p => ({ id: p.key, l
 // Left out for the AI: payments and finance (Khairul 17 Nov 2026: not needed), people's work or personal records, and
 // pages that would let it act (forms, uploads). The rules accept only AI_VIEW_PERMS on roles/ai.
 const AI_SKIP = ['agreements', 'renewals', 'ownerCreds', 'ownerPayouts', 'agents', 'bookingForms', 'bulkUpload', 'offlineInquiries', 'agreementSetup', 'performance', 'driveFolders',
-  'offlinePayments', 'ezeeUpload', 'expenses', 'monthEnd', 'invoices', 'reports', 'inventory'];   // inventory: 30 Nov 2026 (not in aiViewPerms)
+  'offlinePayments', 'offlinePayDelete', 'ezeeUpload', 'expenses', 'monthEnd', 'invoices', 'reports', 'inventory'];   // inventory: 30 Nov 2026 (not in aiViewPerms)
 const aiPage = p => !p.editOnly && !AI_SKIP.includes(p.key);
 export const AI_ROWS = PAGES.filter(aiPage).map(p => ({ id: p.key, label: p.label, group: p.group, keys: [p.key], ai: true }));
 export const AI_GROUP_NOTES = {
@@ -113,7 +116,7 @@ export const rowPerms = row => row.keys.flatMap(k => { const p = PAGES.find(x =>
 // One line under some groups in the access table, so it's clear what a level really gives.
 export const GROUP_NOTES = {
   Accounting: 'Any Accounting page lets them read the finance data. Any Accounting Full lets them change it.',
-  Portfolio: 'Owners Base: names and contact only. Owners Full: can add and edit owners. Owners · Credentials: see (and with Full, change) IC, date of birth, address and bank details. Owners · Units & payouts: the owner\'s units, carried forward and payout history. Bookings Base: stay dates, deposit and payments; Full: can change them and see guest details. Offline Payments Full also lets them change the finance data. Early termination: end a booking early (move-out date, reason, the notice from the tenant) and record the deposit refund; they also need Bookings to open the booking. Only Directors can undo it. Booking settings: the gear on Bookings (invoice header, the default T&Cs and bank details).',
+  Portfolio: 'Owners Base: names and contact only. Owners Full: can add and edit owners. Owners · Credentials: see (and with Full, change) IC, date of birth, address and bank details. Owners · Units & payouts: the owner\'s units, carried forward and payout history. Bookings Base: stay dates, deposit and payments; Full: can change them and see guest details. Offline Payments Full also lets them change the finance data. Offline Payments · Delete payments: remove a payment for good (needs Offline Payments Full too). Early termination: end a booking early (move-out date, reason, the notice from the tenant) and record the deposit refund; they also need Bookings to open the booking. Only Directors can undo it. Booking settings: the gear on Bookings (invoice header, the default T&Cs and bank details).',
   Content: 'Everyone can read these. Full lets them change the text (What\'s New: post, edit and delete updates).',
   'Leads & Agreements': 'Agreements Base: see the records. Full: fill in, edit, generate and send agreements. Renewals Base: see the renewals list. Full: start renewals, renew, mark not renewing and set who is in charge. Agreement Setup lets them change forms, formulas, templates and where fields print.',
   'Company Settings': 'Branch Management Base: see the branches, their properties, links and staff, and each state\'s Drive folder. Full: add and edit branches, set a state\'s folder, create unit folders and change a property\'s units folder.',
@@ -260,5 +263,5 @@ export function permLabel(perm) {
   if (MARKS.includes(perm)) return '';
   const [key, level] = perm.split('.');
   const page = PAGES.find(p => p.key === key);
-  return (page ? (page.sub ? 'Owners · ' : '') + page.label : key) + (level === 'edit' || page?.viewOnly ? ' (Full)' : ' (Base)');
+  return (page ? (page.sub ? (page.subOf || 'Owners') + ' · ' : '') + page.label : key) + (level === 'edit' || page?.viewOnly ? ' (Full)' : ' (Base)');
 }
