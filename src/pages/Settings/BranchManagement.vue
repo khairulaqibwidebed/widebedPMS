@@ -202,25 +202,39 @@
             <template v-else>
               <div class="notice error" v-show="pay.error">{{ pay.error }}</div>
               <p class="help">Used by the tenant cleaning link for every property in this branch. QR payments must upload a screenshot, which goes to Offline Payments as Pending. Cash is paid to the housekeeper after the cleaning.</p>
+              <!-- 2 Dec 2026 (Khairul, redo): QR and account name on one row; the price list full width below, with a search -->
+              <div class="bm-qr-full" v-if="qrBig && pay.qrShown" @click="qrBig = false" role="dialog" aria-label="Company QR, full size">
+                <img :src="pay.qrShown" alt="Payment QR, full size">
+                <button type="button" class="btn btn-sm">Close</button>
+              </div>
               <div class="bm-pay">
                 <div class="bm-pay-qr">
-                  <div class="bm-k">Company QR</div>
                   <div class="bm-qr-box" :class="{ empty: !pay.qrShown }">
-                    <img v-if="pay.qrShown" :src="pay.qrShown" alt="Payment QR">
+                    <img v-if="pay.qrShown" :src="pay.qrShown" alt="Payment QR" @click="qrBig = true">
                     <span v-else class="muted">No QR yet. Tenants can only pick Cash.</span>
                   </div>
-                  <div class="bm-qr-acts" v-if="canEdit">
-                    <label class="btn btn-sm bm-file">{{ pay.qrShown ? 'Replace' : 'Upload QR' }}<input type="file" accept="image/*" @change="pickQr"></label>
-                    <button type="button" class="link rm" v-if="pay.qrShown" @click="pay.qr = ''; pay.qrShown = ''">Remove</button>
+                  <div class="bm-qr-side">
+                    <div class="bm-k">Company QR</div>
+                    <div class="bm-qr-acts">
+                      <button type="button" class="btn btn-sm" v-if="pay.qrShown" @click="qrBig = true">View</button>
+                      <label class="btn btn-sm bm-file" v-if="canEdit">{{ pay.qrShown ? 'Replace' : 'Upload QR' }}<input type="file" accept="image/*" @change="pickQr"></label>
+                      <button type="button" class="link rm" v-if="canEdit && pay.qrShown" @click="pay.qr = ''; pay.qrShown = ''">Remove</button>
+                    </div>
+                    <div class="field"><label for="bmAcct">Account name</label>
+                      <input class="input" id="bmAcct" v-model="pay.accountName" maxlength="100" placeholder="e.g. Widebed Sdn Bhd" :disabled="!canEdit"></div>
                   </div>
-                  <div class="field"><label for="bmAcct">Account name</label>
-                    <input class="input" id="bmAcct" v-model="pay.accountName" maxlength="100" placeholder="e.g. Widebed Sdn Bhd" :disabled="!canEdit"></div>
                 </div>
                 <div class="bm-pay-prices">
-                  <div class="bm-k">Cleaning price by unit type (RM)</div>
-                  <div class="bm-price" v-for="(row, i) in pay.rows" :key="row.type">
-                    <label :for="'bmPr' + i">{{ row.type }}</label>
-                    <input class="input" :id="'bmPr' + i" type="number" min="0" step="0.01" v-model="row.amount" :disabled="!canEdit">
+                  <div class="bm-price-head">
+                    <div class="bm-k">Cleaning price by unit type (RM) <span class="muted">· {{ pay.rows.length }} types</span></div>
+                    <input class="input bm-price-q" v-model="priceQ" placeholder="Find a unit type" aria-label="Find a unit type">
+                  </div>
+                  <div class="bm-price-list">
+                    <div class="bm-price" v-for="row in priceRows" :key="row.type">
+                      <label :for="'bmPr' + pay.rows.indexOf(row)">{{ row.type }}</label>
+                      <input class="input" :id="'bmPr' + pay.rows.indexOf(row)" type="number" min="0" step="0.01" v-model="row.amount" :disabled="!canEdit">
+                    </div>
+                    <div class="muted bm-price-none" v-if="!priceRows.length">No unit type matches "{{ priceQ }}".</div>
                   </div>
                   <p class="help">Every unit type in the PMS is listed, including types added later on Portfolio › a unit. The unit's type is set there.</p>
                 </div>
@@ -306,10 +320,15 @@ export default {
   components: { OptionPicker, Paged, DriveStates, BranchGuide },
   data() {
     const me = useSession();
-    return { ROLE_LABEL, MAX_LINKS, ICONS, pay: null, qrFlags: {}, loading: true, busy: false, error: '', formError: '', branches: [], properties: [], users: [], driveStates: {},
+    return { ROLE_LABEL, MAX_LINKS, ICONS, pay: null, priceQ: '', qrBig: false, qrFlags: {}, loading: true, busy: false, error: '', formError: '', branches: [], properties: [], users: [], driveStates: {},
       form: null, guideOpen: false, menu: null, mv: null, sync: null, isDirector: ['director', 'branchDirector'].includes(me.role), isBD: me.role === 'branchDirector', nextYear: String(new Date().getFullYear() + 1), tab: 'details', q: '', canEdit: canEditBranches(me), canStaff: ['director', 'branchDirector', 'hr'].includes(me.role) };
   },
   computed: {
+    // Payment tab: the price rows matching the search (the same row objects, so typing a price still saves)
+    priceRows() {
+      const rows = this.pay?.rows || [], q = this.priceQ.trim().toLowerCase();
+      return q ? rows.filter(r => r.type.toLowerCase().includes(q)) : rows;
+    },
     stateOptions() { return [{ value: '', label: 'No state' }, ...STATES.map(s => ({ value: s, label: s }))]; },
     visibleIds() { return new Set(this.properties.map(p => p.id)); },
     // Property ids on the open branch that this person can't see (kept on save)
@@ -362,7 +381,7 @@ export default {
     async loadPay() {
       const f = this.form;
       if (!f || f.isNew || this.pay?.id === f.id) return;
-      this.pay = { id: f.id, loading: true };
+      this.pay = { id: f.id, loading: true }; this.priceQ = ''; this.qrBig = false;
       // Every unit type gets a row: its saved price, else its starting price (also when loading fails, e.g. rules not published)
       const rowsFor = async saved => { const m = priceMap(saved); return (await loadPriceTypes(saved)).map(type => ({ type, amount: String(typeKey(type) in m ? m[typeKey(type)] : startPrice(type)) })); };
       try {
@@ -515,19 +534,34 @@ export default {
 <style scoped>
 .bm-head-acts { display: flex; gap: 8px; flex-wrap: wrap; }
 /* 2 Dec 2026: Payment tab */
-.bm-pay { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); gap: 24px; margin-top: 8px; }
-.bm-pay-qr { display: grid; gap: 10px; align-content: start; }
-.bm-qr-box { width: 220px; height: 220px; border: 1px solid var(--border); border-radius: 12px; background: #fff; display: grid; place-items: center; padding: 8px; }
+.bm-pay { display: grid; gap: 22px; margin-top: 8px; }
+.bm-pay-qr { display: grid; grid-template-columns: 170px minmax(0, 380px); gap: 20px; align-items: start; }
+.bm-qr-side { display: grid; gap: 10px; align-content: start; }
+.bm-qr-side .field { margin: 0; }
+/* Tall box (most bank QRs are posters); the picture always fits inside it, never cropped */
+.bm-qr-box { box-sizing: border-box; width: 170px; height: 230px; border: 1px solid var(--border); border-radius: 12px; background: #fff;
+  display: flex; align-items: center; justify-content: center; padding: 8px; overflow: hidden; }
 .bm-qr-box.empty { background: var(--chip); border-style: dashed; padding: 16px; text-align: center; font-size: 13px; }
-.bm-qr-box img { width: 100%; height: 100%; object-fit: contain; }
+.bm-qr-box img { display: block; max-width: 100%; max-height: 100%; width: auto; height: auto; object-fit: contain; cursor: zoom-in; }
+.bm-qr-full { position: fixed; inset: 0; z-index: 1000; background: rgba(0, 0, 0, .7); display: flex; flex-direction: column;
+  align-items: center; justify-content: center; gap: 14px; padding: 24px; cursor: zoom-out; }
+.bm-qr-full img { max-width: min(520px, 100%); max-height: calc(100vh - 110px); object-fit: contain; background: #fff; border-radius: 12px; padding: 10px; }
 .bm-qr-acts { display: flex; align-items: center; gap: 12px; }
 .bm-file { position: relative; overflow: hidden; cursor: pointer; }
 .bm-file input { position: absolute; inset: 0; opacity: 0; cursor: pointer; }
 .bm-pay-prices { display: grid; gap: 8px; align-content: start; }
-.bm-price { display: grid; grid-template-columns: 1fr 120px; align-items: center; gap: 10px; font-size: 13.5px; }
-.bm-price .input { text-align: right; }
+/* Price list (redo): full names, 3 columns on a wide screen, scrolls inside its own box when long */
+.bm-price-head { display: flex; justify-content: space-between; align-items: center; gap: 12px; flex-wrap: wrap; }
+.bm-price-q { width: 240px; max-width: 100%; height: 34px; }
+.bm-price-list { display: grid; grid-template-columns: repeat(auto-fill, minmax(260px, 1fr)); column-gap: 28px;
+  max-height: 420px; overflow-y: auto; border: 1px solid var(--line); border-radius: 10px; padding: 4px 14px; }
+.bm-price { display: grid; grid-template-columns: minmax(0, 1fr) 84px; align-items: center; gap: 10px; font-size: 13px;
+  padding: 5px 0; border-bottom: 1px solid var(--line); }
+.bm-price label { overflow-wrap: anywhere; line-height: 1.3; }
+.bm-price .input { text-align: right; height: 30px; padding: 0 8px; font-size: 13px; }
+.bm-price-none { grid-column: 1 / -1; padding: 12px 0; font-size: 13px; }
 .bm-pay-foot { display: flex; justify-content: space-between; align-items: center; gap: 10px; margin-top: 16px; padding-top: 12px; border-top: 1px solid var(--line); }
-@media (max-width: 760px) { .bm-pay { grid-template-columns: 1fr; } }
+@media (max-width: 760px) { .bm-pay-qr { grid-template-columns: 1fr; } }
 .bm-setup { max-width: 640px; display: grid; gap: 10px; justify-items: start; }
 .bm-setup h2 { margin: 0; font-size: 16px; }
 .bm-setup .help { margin: 0; }

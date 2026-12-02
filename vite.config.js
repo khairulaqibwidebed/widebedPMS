@@ -84,5 +84,5 @@ export default defineConfig(({ command }) => ({
   resolve: { alias: command === 'serve' && !stub && !process.env.VITEST ? [readMeter, ...alias] : alias },
   // Firebase (main file) and the Excel reader (loaded only when needed) are big on their own; that's expected.
   build: { chunkSizeWarningLimit: 1000 },
-  server: { port: 5173 }
+  server: { port: 5173, host: true },   // 2 Dec 2026: also reachable from phones on the same Wi-Fi (http://<this PC's IP>:5173)
 }));

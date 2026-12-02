@@ -1,4 +1,11 @@
 rules_version = '2';
+// Draft 1.35, 2 Dec 2026 (Khairul): same rules as 1.34, made smaller. Publishing 1.34 failed: "Total size of compiled executables
+//   must be smaller than 256000 bytes (actual: 264820 bytes)". Repeated checks now use shared functions (nd, sMax, sReq, lMax,
+//   nNeg, newKeysOnly, changed, docPath); nobody gains or loses access. Keep new rules short: the limit is close.
+// Draft 1.34, 2 Dec 2026 (Khairul): merged with firebase/firestoer2 (its own "Draft 1.32" compact copy): attendance work
+//   schedules (attendanceSchedules; attPlan / attPlanOk replace attWorkDay / attLate), a photo on a late clock-in
+//   (attendance/{id}/files/1), up to 3 photos on a leave request (attendanceLeave/{id}/files/1-3); unused myPerms(),
+//   legacyHas() and hrDetailsEditor's uid removed. Everything from 1.33 (cleaning payments) kept.
 // Draft 1.33, 2 Dec 2026 (Khairul): Cleaning payments. (1) branchPay/{branchId} (+ files/qr): each branch's company QR,
 //   account name and cleaning prices (a list of { type, amount }, one per unit type), edited by the people who edit branches (Branch Directors their own branches), read by
 //   staff; the tenant link reads them through api/cleaning.js only. (2) cleaningRequests: new fields amount, offlinePaymentId
@@ -24,7 +31,7 @@ service cloud.firestore {
     // ---- Roles ----
     function signedIn()   { return request.auth != null; }
     // The role is read from the person's staff record. A switched-off record (active == false) has no role.
-    function myRecord()   { return /databases/$(database)/documents/users/$(request.auth.uid); }
+    function myRecord()   { return docPath('users', request.auth.uid); }
     // Draft 0.76: the staff record is read once per check (let), so a rule stays well under Firestore's 1000-step limit.
     function myRec()      { return signedIn() && exists(myRecord()) ? get(myRecord()).data : {}; }
     function roleOf(rec)  { return rec.get('active', true) == true ? rec.get('role', null) : null; }
@@ -66,7 +73,7 @@ service cloud.firestore {
         : [];
     }
     // Draft 0.17: the Director can change a role's usual pages and make new roles on the Roles page, saved in roles/{id}.
-    function roleDoc(r)     { return /databases/$(database)/documents/roles/$(r); }
+    function roleDoc(r)     { return docPath('roles', r); }
     // Draft 0.76: the preset is built only when there is no saved list (get()'s default was always built).
     function roleDefault(r) {
       let d = exists(roleDoc(r)) ? get(roleDoc(r)).data : {};
@@ -74,7 +81,7 @@ service cloud.firestore {
     }
     // The person's ticks: saved on their record, or their role's usual pages.
     function permsFor(rec, r) { return r == null ? [] : (r == 'ai' ? roleDefault('ai') : ('perms' in rec ? rec.perms : roleDefault(r))); }
-    function myPerms()    { let rec = myRec(); return permsFor(rec, roleOf(rec)); }
+    // Draft 1.34: myPerms() and legacyHas() removed (nothing used them; as in firestoer2)
     // Draft 0.76: can() reads the record once; canIn() checks a list already read; canAny() checks several names at once.
     function canIn(p, r, ps) { return r == 'director' || (r == 'branchDirector' && !(p in bdDenied())) || p in ps || (r != 'ai' && !('split.v2' in ps) && legacyIn(p, ps)); }
     function can(p)       { let rec = myRec(); let r = roleOf(rec); return canIn(p, r, permsFor(rec, r)); }
@@ -93,7 +100,6 @@ service cloud.firestore {
         || (p in ['owners.edit', 'bookings.edit'] && 'portfolio.edit' in ps)
         || (p in ['bookings.view', 'bookings.edit'] && 'offlineInquiries.view' in ps);
     }
-    function legacyHas(p) { return legacyIn(p, myPerms()); }
 
     // Finance data: any Finance page lets them read it; any Finance page ticked for Edit lets them change it.
     function finEdit()    { let rec = myRec(); let r = roleOf(rec); return r in ['director', 'branchDirector'] || permsFor(rec, r).hasAny(['ezeeUpload.edit', 'expenses.edit', 'monthEnd.edit', 'invoices.edit', 'offlinePayments.edit']); }
@@ -142,6 +148,12 @@ service cloud.firestore {
     // ---- Paths and writes ----
     function docPath(col, id)    { return /databases/$(database)/documents/$(col)/$(id); }
     function changed()           { return request.resource.data.diff(resource.data).affectedKeys(); }
+    // Draft 1.35: short shared checks, to keep the compiled rules under Firebase's 256,000-byte limit (1.34 was 264,820)
+    function nd()                { return request.resource.data; }
+    function sMax(v, n)          { return v is string && v.size() <= n; }
+    function sReq(v, n)          { return v is string && v.size() > 0 && v.size() <= n; }
+    function lMax(v, n)          { return v is list && v.size() <= n; }
+    function nNeg(v)             { return v is number && v >= 0; }
     function newKeysOnly(keys)   { return request.resource.data.keys().hasOnly(keys); }
     // Draft 0.57: a Director stamping states. Only `state` (a string) or `states` (a list) changes.
     function stampOnly() {
@@ -152,7 +164,7 @@ service cloud.firestore {
 
     // ---- Month-end: completion is per unit, statements/{unitId}_{month} ----
     function statementPath(unitId, month) {
-      return /databases/$(database)/documents/statements/$(unitId + '_' + month);
+      return docPath('statements', unitId + '_' + month);
     }
     function unitCompleted(unitId, month) {
       return (exists(statementPath(unitId, month))
@@ -162,7 +174,7 @@ service cloud.firestore {
         && get(approvalPath(unitId, month)).data.status == 'submitted');
     }
     function approvalPath(unitId, month) {
-      return /databases/$(database)/documents/approvals/$(unitId + '_' + month);
+      return docPath('approvals', unitId + '_' + month);
     }
     function unitMonthKeys() {
       return ['propertyId', 'state', 'month', 'unitId', 'unitCode', 'engineVersion', 'inUnits', 'hasTerms', 'arrangement', 'arrangementType', 'fixedRentAmount',
@@ -295,14 +307,14 @@ service cloud.firestore {
       allow read: if billingWriter();
       allow write: if docId == 'settings' && isTopDirector()
         && request.resource.data.scriptUrl is string && request.resource.data.scriptUrl.matches('https://script[.]google[.]com/macros/s/[A-Za-z0-9_-]+/exec')
-        && request.resource.data.get('sheetUrl', '') is string && request.resource.data.get('sheetUrl', '').size() <= 300;
+        && sMax(request.resource.data.get('sheetUrl', ''), 300);
       // Draft 1.06: one Sheet per branch, maintenanceSheet/b_{branchId} (Branch Management > Links). An empty URL turns it off.
       allow write: if docId.matches('b_[A-Za-z0-9]+') && (isTopDirector() || (isBD() && request.resource.data.get('branchId', '') in myBranches()))
-        && request.resource.data.keys().hasOnly(['branchId', 'scriptUrl', 'sheetUrl', 'updatedBy', 'updatedByName', 'updatedAt'])
+        && newKeysOnly(['branchId', 'scriptUrl', 'sheetUrl', 'updatedBy', 'updatedByName', 'updatedAt'])
         && request.resource.data.branchId is string && docId == 'b_' + request.resource.data.branchId
         && request.resource.data.scriptUrl is string
         && (request.resource.data.scriptUrl == '' || request.resource.data.scriptUrl.matches('https://script[.]google[.]com/macros/s/[A-Za-z0-9_-]+/exec'))
-        && request.resource.data.get('sheetUrl', '') is string && request.resource.data.get('sheetUrl', '').size() <= 300
+        && sMax(request.resource.data.get('sheetUrl', ''), 300)
         && request.resource.data.updatedBy == request.auth.uid;
     }
 
@@ -320,15 +332,15 @@ service cloud.firestore {
     // Owner Leads defaults (Draft 0.70): read by whoever starts a listing; written by Directors (config/{docId} above).
     match /config/ownerLeadDefaults {
       allow read: if anyStaff();
-      allow write: if isTopDirector() && request.resource.data.setup is list && request.resource.data.setup.size() <= 40
-        && request.resource.data.marketing is list && request.resource.data.marketing.size() <= 40;
+      allow write: if isTopDirector() && lMax(request.resource.data.setup, 40)
+        && lMax(request.resource.data.marketing, 40);
     }
 
     // State Drive folders (Draft 0.75): Settings > States. Directors and Operations write; all staff read.
     match /config/driveStates {
       allow read: if anyStaff();
       allow write: if can('driveFolders.edit')
-        && request.resource.data.keys().hasOnly(['states', 'updatedBy', 'updatedByName', 'updatedAt'])
+        && newKeysOnly(['states', 'updatedBy', 'updatedByName', 'updatedAt'])
         && request.resource.data.states is map && request.resource.data.states.size() <= 20
         && request.resource.data.updatedBy == request.auth.uid;
     }
@@ -338,11 +350,11 @@ service cloud.firestore {
       allow create, update: if can('driveFolders.edit')
         // Draft 1.07: Branch Directors edit only their own branches, never create one or take a property out
         && (!isBD() || (resource != null && id in myBranches() && request.resource.data.propertyIds.hasAll(resource.data.get('propertyIds', []))))
-        && request.resource.data.keys().hasOnly(['name', 'state', 'active', 'propertyIds', 'driveLink', 'sheetLink', 'links',
+        && newKeysOnly(['name', 'state', 'active', 'propertyIds', 'driveLink', 'sheetLink', 'links',
              'createdAt', 'createdBy', 'createdByName', 'updatedAt', 'updatedBy', 'updatedByName'])
-        && request.resource.data.name is string && request.resource.data.name.size() > 0 && request.resource.data.name.size() <= 60
-        && request.resource.data.propertyIds is list && request.resource.data.propertyIds.size() <= 500
-        && request.resource.data.get('links', []) is list && request.resource.data.get('links', []).size() <= 12
+        && sReq(request.resource.data.name, 60)
+        && lMax(request.resource.data.propertyIds, 500)
+        && lMax(request.resource.data.get('links', []), 12)
         && request.resource.data.updatedBy == request.auth.uid;
       allow delete: if false;
     }
@@ -351,15 +363,15 @@ service cloud.firestore {
       function bpEdit() { return can('driveFolders.edit') && (!isBD() || id in myBranches()); }
       allow read: if anyStaff();
       allow create, update: if bpEdit()
-        && request.resource.data.keys().hasOnly(['accountName', 'prices', 'hasQr', 'updatedBy', 'updatedByName', 'updatedAt'])
-        && request.resource.data.accountName is string && request.resource.data.accountName.size() <= 100
-        && request.resource.data.prices is list && request.resource.data.prices.size() <= 60 && request.resource.data.hasQr is bool
+        && newKeysOnly(['accountName', 'prices', 'hasQr', 'updatedBy', 'updatedByName', 'updatedAt'])
+        && sMax(request.resource.data.accountName, 100)
+        && lMax(request.resource.data.prices, 60) && request.resource.data.hasQr is bool
         && request.resource.data.updatedBy == request.auth.uid && request.resource.data.updatedAt == request.time;
       allow delete: if false;
       match /files/{f} {
         allow read: if anyStaff();
-        allow create, update: if bpEdit() && f == 'qr' && request.resource.data.keys().hasOnly(['data', 'updatedBy', 'updatedAt'])
-          && request.resource.data.data is string && request.resource.data.data.size() <= 900000
+        allow create, update: if bpEdit() && f == 'qr' && newKeysOnly(['data', 'updatedBy', 'updatedAt'])
+          && sMax(request.resource.data.data, 900000)
           && request.resource.data.updatedBy == request.auth.uid && request.resource.data.updatedAt == request.time;
         allow delete: if bpEdit();
       }
@@ -368,14 +380,14 @@ service cloud.firestore {
     match /config/driveUnits {
       allow read: if anyStaff();
       allow write: if can('driveFolders.edit')
-        && request.resource.data.keys().hasOnly(['props', 'updatedBy', 'updatedAt'])
+        && newKeysOnly(['props', 'updatedBy', 'updatedAt'])
         && request.resource.data.props is map && request.resource.data.props.size() <= 500
         && request.resource.data.updatedBy == request.auth.uid;
     }
     match /config/driveSeen {
       allow read: if anyStaff();
       allow write: if can('driveFolders.edit')
-        && request.resource.data.keys().hasOnly(['props', 'updatedBy', 'updatedAt'])
+        && newKeysOnly(['props', 'updatedBy', 'updatedAt'])
         && request.resource.data.props is map && request.resource.data.updatedBy == request.auth.uid;
     }
 
@@ -383,10 +395,10 @@ service cloud.firestore {
     match /config/invoiceDefaults {
       allow read: if anyStaff();
       allow write: if (isTopDirector() || can('bookingSettings.edit'))
-        && request.resource.data.keys().hasOnly(['header', 'terms', 'bank', 'updatedAt', 'updatedBy', 'updatedByName'])
-        && request.resource.data.header is string && request.resource.data.header.size() <= 1000
-        && request.resource.data.terms is string && request.resource.data.terms.size() <= 20000
-        && request.resource.data.bank is string && request.resource.data.bank.size() <= 2000;
+        && newKeysOnly(['header', 'terms', 'bank', 'updatedAt', 'updatedBy', 'updatedByName'])
+        && sMax(request.resource.data.header, 1000)
+        && sMax(request.resource.data.terms, 20000)
+        && sMax(request.resource.data.bank, 2000);
     }
 
     // Draft 1.02: Booking settings > Booking sources and Other fees (lib/booking-settings.js).
@@ -395,7 +407,7 @@ service cloud.firestore {
       let d = request.resource.data;
       return d.keys().hasOnly([listKey, 'updatedAt', 'updatedByUid', 'updatedByName'])
         && d.updatedByUid == request.auth.uid && d.updatedAt == request.time
-        && (!('updatedByName' in d) || (d.updatedByName is string && d.updatedByName.size() <= 200))
+        && (!('updatedByName' in d) || (sMax(d.updatedByName, 200)))
         && d[listKey] is list && d[listKey].size() <= 30;
     }
     match /config/bookingSources {
@@ -411,9 +423,9 @@ service cloud.firestore {
     match /config/oneToOne {
       allow read: if hrOrDir();
       allow write: if hrOrDir()
-        && request.resource.data.keys().hasOnly(['venues', 'lastVenue', 'updatedBy', 'updatedAt'])
-        && request.resource.data.venues is list && request.resource.data.venues.size() <= 50
-        && request.resource.data.lastVenue is string && request.resource.data.lastVenue.size() <= 80
+        && newKeysOnly(['venues', 'lastVenue', 'updatedBy', 'updatedAt'])
+        && lMax(request.resource.data.venues, 50)
+        && sMax(request.resource.data.lastVenue, 80)
         && request.resource.data.updatedBy == request.auth.uid;
     }
 
@@ -421,7 +433,7 @@ service cloud.firestore {
     match /oneToOneForms/{id} {
       allow read: if hrOrDir();
       allow create, update: if hrOrDir()
-        && request.resource.data.keys().hasOnly(['quarterId', 'uid', 'date', 'venue', 'topic', 'staffName', 'position', 'ic', 'leave', 'notes',
+        && newKeysOnly(['quarterId', 'uid', 'date', 'venue', 'topic', 'staffName', 'position', 'ic', 'leave', 'notes',
              'updatedBy', 'updatedByName', 'updatedAt'])
         && request.resource.data.quarterId is string && request.resource.data.uid is string
         && id == request.resource.data.quarterId + '_' + request.resource.data.uid
@@ -434,7 +446,7 @@ service cloud.firestore {
     // Unit types added with "+ Add type" on Add unit: anyone who can add or edit units may add to the list.
     match /config/unitTypes {
       allow write: if (portfolioEditor() || portfolioAdder() || isMkt())
-        && request.resource.data.keys().hasOnly(['list']) && request.resource.data.list is list && request.resource.data.list.size() < 100;
+        && newKeysOnly(['list']) && request.resource.data.list is list && request.resource.data.list.size() < 100;
     }
 
     // Numbered IDs (LD-, TEN-, IS-, BK-, CP-, DC-, NL-): taken one at a time inside a transaction.
@@ -486,11 +498,11 @@ service cloud.firestore {
     match /announcements/{id} {
       function annPoster() { return isHR() || isDirector(); }
       function annOk() {
-        return request.resource.data.title is string && request.resource.data.title.size() > 0 && request.resource.data.title.size() <= 150
-          && request.resource.data.message is string && request.resource.data.message.size() > 0 && request.resource.data.message.size() <= 5000
+        return sReq(request.resource.data.title, 150)
+          && sReq(request.resource.data.message, 5000)
           && request.resource.data.audience is list && request.resource.data.audience.size() > 0 && request.resource.data.audience.size() <= 40
           && request.resource.data.get('pinned', false) is bool
-          && request.resource.data.get('files', []) is list && request.resource.data.get('files', []).size() <= 10;
+          && lMax(request.resource.data.get('files', []), 10);
       }
       allow read: if annPoster() || (anyStaff() && resource.data.audience.hasAny([role(), 'everyone'])) || (isAI() && can('aiAnnouncements.view'));
       allow create: if annPoster() && annOk() && request.resource.data.createdBy == request.auth.uid;
@@ -501,11 +513,11 @@ service cloud.firestore {
       // Opened: once per person (no update), only for an announcement meant for them
       match /views/{uid} {
         function annForMe() {
-          return get(/databases/$(database)/documents/announcements/$(id)).data.audience.hasAny([role(), 'everyone']);
+          return get(docPath('announcements', id)).data.audience.hasAny([role(), 'everyone']);
         }
         allow read: if signedIn() && (request.auth.uid == uid || isHR() || isDirector());
         allow create: if anyStaff() && request.auth.uid == uid && annForMe()
-          && request.resource.data.keys().hasOnly(['viewedAt', 'name', 'role'])
+          && newKeysOnly(['viewedAt', 'name', 'role'])
           && request.resource.data.viewedAt == request.time;
         allow delete: if isHR() || isDirector();
       }
@@ -514,7 +526,7 @@ service cloud.firestore {
     match /announcementReads/{uid} {
       allow read: if signedIn() && request.auth.uid == uid;
       allow create, update: if anyStaff() && request.auth.uid == uid
-        && request.resource.data.keys().hasOnly(['ids']) && request.resource.data.ids is map;
+        && newKeysOnly(['ids']) && request.resource.data.ids is map;
     }
 
     // Every role writes its own audit entries; an anonymous complaint is logged with NO uid.
@@ -543,7 +555,7 @@ service cloud.firestore {
       allow read: if anyStaff();
       allow create, update: if anyStaff() && request.auth.uid == uid
         && newKeysOnly(['src', 'updatedAt'])
-        && request.resource.data.src is string && request.resource.data.src.size() <= 60000
+        && sMax(request.resource.data.src, 60000)
         && request.resource.data.src.matches('^data:image/(webp|jpeg|png);base64,.*')
         && request.resource.data.updatedAt == request.time;
       allow delete: if anyStaff() && request.auth.uid == uid;
@@ -553,7 +565,7 @@ service cloud.firestore {
     match /brandLogos/{key} {
       allow read: if anyStaff();
       allow create, update: if isTopDirector() && key in ['light', 'dark']
-        && request.resource.data.src is string && request.resource.data.src.size() <= 280000
+        && sMax(request.resource.data.src, 280000)
         && request.resource.data.src.matches('^data:image/(png|webp);base64,.*');
       allow delete: if false;
     }
@@ -605,7 +617,7 @@ service cloud.firestore {
           || (request.resource.data.airconList is list && request.resource.data.airconList.size() >= 1
             && request.resource.data.airconList.size() <= 20 && request.resource.data.airconList.size() == request.resource.data.aircons))
         && request.resource.data.airconsAt == request.time && request.resource.data.airconsBy == request.auth.uid
-        && request.resource.data.airconsByName is string && request.resource.data.airconsByName.size() <= 80
+        && sMax(request.resource.data.airconsByName, 80)
         && airconStaff() && (isDirector() || resource.data.get('propertyId', '') in myRec().get('properties', []));
       allow read: if staff() || portfolioViewer();
       allow read: if maintRole() && resource.data.get('propertyId', '') in myRec().get('properties', []);   // Draft 1.19: Aircon Service form (own properties)
@@ -638,8 +650,8 @@ service cloud.firestore {
     match /owners/{ownerId} {
       // Draft 0.63 (lost in a later merge, put back in 0.76): Operations and Marketing also save `propertyIds` (the properties of the owner's units; staff…
       allow update: if changed().hasOnly(['states', 'propertyIds'])
-        && request.resource.data.get('states', []) is list && request.resource.data.get('states', []).size() <= 16
-        && request.resource.data.get('propertyIds', []) is list && request.resource.data.get('propertyIds', []).size() <= 200
+        && lMax(request.resource.data.get('states', []), 16)
+        && lMax(request.resource.data.get('propertyIds', []), 200)
         && (portfolioAdder() || isMkt());
       allow read: if !isAI() && (staff() || portfolioViewer() || ownersViewer());   // Draft 0.74: holds bankLast4, so never the AI
       allow create, update: if portfolioEditor() || ownersFull();
@@ -669,7 +681,7 @@ service cloud.firestore {
         allow read: if (ownersViewer() || isMkt()) && docId == 'contact';
         // Marketing change names and contact details (Khairul 27 Oct), in the contact part only.
         allow create, update: if isMkt() && docId == 'contact' && request.resource.data.updatedBy == request.auth.uid
-          && request.resource.data.keys().hasOnly(ownerContactKeys());
+          && newKeysOnly(ownerContactKeys());
       }
     }
 
@@ -751,11 +763,11 @@ service cloud.firestore {
     match /unitMonths/{id} {
       allow read: if staff();
       // Draft 1.12: an eZee save marks the unit's month to be worked out again (summary-data.js markDirty); nothing else
-      allow create: if bulkEzee() && request.resource.data.keys().hasOnly(['propertyId', 'month', 'unitId', 'dirtyRev', 'stale', 'state'])
+      allow create: if bulkEzee() && newKeysOnly(['propertyId', 'month', 'unitId', 'dirtyRev', 'stale', 'state'])
         && request.resource.data.unitId is string && request.resource.data.month is string && id == request.resource.data.unitId + '_' + request.resource.data.month;
       allow update: if bulkEzee() && changed().hasOnly(['dirtyRev', 'stale', 'state']);
       allow create, update: if finOrDir()
-        && request.resource.data.keys().hasOnly(unitMonthKeys())
+        && newKeysOnly(unitMonthKeys())
         && request.resource.data.propertyId is string && request.resource.data.month is string && request.resource.data.unitId is string
         && id == request.resource.data.unitId + '_' + request.resource.data.month;
       // Draft 0.57: Stamp states (a Director copies the property's state onto the record; nothing else changes)
@@ -803,7 +815,7 @@ service cloud.firestore {
       allow update: if (isDirector() || isFinance())
         && resource.data.status == 'completed' && request.resource.data.status == 'completed'
         && request.resource.data.revision == resource.data.revision
-        && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['paymentStatus', 'paidDate', 'paidAmount', 'paidRef', 'paidBy', 'paidByName', 'paidAt', 'payUndoReason', 'payUndoBy', 'payUndoByName', 'payUndoAt'])
+        && changed().hasOnly(['paymentStatus', 'paidDate', 'paidAmount', 'paidRef', 'paidBy', 'paidByName', 'paidAt', 'payUndoReason', 'payUndoBy', 'payUndoByName', 'payUndoAt'])
         && (request.resource.data.paymentStatus == 'paid' || (isDirector() && request.resource.data.paymentStatus == 'pending'));
       // Draft 0.57: Stamp states (a Director copies the property's state onto the record; nothing else changes)
       allow update: if stampOnly();
@@ -896,7 +908,7 @@ service cloud.firestore {
         allow read: if isOps() && guestFull();   // Draft 0.73: tenant personal data, Full only
         // Draft 0.63 (put back in 0.76): the same list on private/main (the tenant search reads it)
         allow update: if docId == 'main' && changed().hasOnly(['propertyIds'])
-          && request.resource.data.propertyIds is list && request.resource.data.propertyIds.size() <= 200 && (isOps() || finOrDir());
+          && lMax(request.resource.data.propertyIds, 200) && (isOps() || finOrDir());
         allow read: if isAI() && docId == 'contact' && can('bookings.view');   // Draft 0.74: name, phone, email only
         allow create, update: if opsBooking(getAfter(docPath('tenants', tenantId)).data.get('lastInquiryId', null), tenantId);
         allow create, update: if (isOps() || bulkEzee())
@@ -911,14 +923,14 @@ service cloud.firestore {
     match /offlinePayments/{id} {
       // Draft 1.03: Rental / Utilities parts.
       function partOk(x) {
-        return x.keys().hasOnly(['type', 'amount', 'forMonth', 'bills', 'note']) && x.amount is number && x.amount >= 0
-          && (x.type == 'rental' || (x.type == 'charges' && x.get('note', '') is string) || (x.type == 'utilities' && x.bills is list && x.bills.size() <= 30));
+        return x.keys().hasOnly(['type', 'amount', 'forMonth', 'bills', 'note']) && nNeg(x.amount)
+          && (x.type == 'rental' || (x.type == 'charges' && x.get('note', '') is string) || (x.type == 'utilities' && lMax(x.bills, 30)));
       }
       // Draft 1.11: up to 8 lines (rules can't loop, so each place is written out)
       function pOk(d, i)  { return d.parts.size() <= i || partOk(d.parts[i]); }
       function pAmt(d, i) { return d.parts.size() > i ? d.parts[i].amount : 0; }
       function partsOk(d) {
-        return !('parts' in d) || (d.parts is list && d.parts.size() <= 8 && d.get('billIds', []) is list && d.get('billIds', []).size() <= 30
+        return !('parts' in d) || (lMax(d.parts, 8) && lMax(d.get('billIds', []), 30)
           && pOk(d, 0) && pOk(d, 1) && pOk(d, 2) && pOk(d, 3) && pOk(d, 4) && pOk(d, 5) && pOk(d, 6) && pOk(d, 7)
           && (d.parts.size() == 0
             || math.abs(d.amount - (pAmt(d, 0) + pAmt(d, 1) + pAmt(d, 2) + pAmt(d, 3) + pAmt(d, 4) + pAmt(d, 5) + pAmt(d, 6) + pAmt(d, 7))) < 0.011));
@@ -951,28 +963,28 @@ service cloud.firestore {
     function hkAdmin()   { return isDirector() || opsRole(); }
     function isHK()      { return role() == 'housekeeping'; }
     function hkProp(pid) { return isDirector() || pid in myRec().get('properties', []); }
-    function hkBy(d)     { return d.updatedBy == request.auth.uid && d.updatedByName is string && d.updatedByName.size() <= 120 && d.updatedAt == request.time; }
+    function hkBy(d)     { return d.updatedBy == request.auth.uid && sMax(d.updatedByName, 120) && d.updatedAt == request.time; }
     function hkDay(s)    { return s is string && s.matches('^[0-9]{4}-[0-9]{2}-[0-9]{2}$'); }
 
     match /config/housekeeping {
       allow read: if hkAdmin() || isHK();
       allow write: if hkAdmin()
-        && request.resource.data.keys().hasOnly(['slots', 'types', 'days', 'noticeDays', 'aheadDays', 'placeMap', 'note', 'updatedBy', 'updatedByName', 'updatedAt'])
+        && newKeysOnly(['slots', 'types', 'days', 'noticeDays', 'aheadDays', 'placeMap', 'note', 'updatedBy', 'updatedByName', 'updatedAt'])
         && request.resource.data.slots is list && request.resource.data.slots.size() >= 1 && request.resource.data.slots.size() <= 10
         && request.resource.data.types is list && request.resource.data.types.size() >= 1 && request.resource.data.types.size() <= 10
         && request.resource.data.days is list && request.resource.data.days.size() >= 1 && request.resource.data.days.size() <= 7
         && request.resource.data.noticeDays is int && request.resource.data.noticeDays >= 0 && request.resource.data.noticeDays <= 14
         && request.resource.data.aheadDays is int && request.resource.data.aheadDays >= 1 && request.resource.data.aheadDays <= 60
         && request.resource.data.placeMap is map && request.resource.data.placeMap.size() <= 60
-        && request.resource.data.note is string && request.resource.data.note.size() <= 500
+        && sMax(request.resource.data.note, 500)
         && hkBy(request.resource.data);
     }
 
     match /housekeepingRoster/{day} {
       allow read: if hkAdmin() || isHK();
       allow create, update: if hkAdmin() && hkDay(day)
-        && request.resource.data.keys().hasOnly(['date', 'entries', 'updatedBy', 'updatedByName', 'updatedAt'])
-        && request.resource.data.date == day && request.resource.data.entries is list && request.resource.data.entries.size() <= 200
+        && newKeysOnly(['date', 'entries', 'updatedBy', 'updatedByName', 'updatedAt'])
+        && request.resource.data.date == day && lMax(request.resource.data.entries, 200)
         && hkBy(request.resource.data);
       allow delete: if hkAdmin();
     }
@@ -983,8 +995,8 @@ service cloud.firestore {
           'lastRequestId', 'lastRequestAt', 'createdBy', 'createdByName', 'createdAt', 'updatedBy', 'updatedByName', 'updatedAt'];
       }
       function lkOk(d) {
-        return d.keys().hasOnly(lkKeys()) && d.tenantName is string && d.tenantName.size() > 0 && d.tenantName.size() <= 120
-          && d.get('phone', '') is string && d.get('phone', '').size() <= 30 && d.get('bookingRef', '') is string && d.get('bookingRef', '').size() <= 60
+        return d.keys().hasOnly(lkKeys()) && sReq(d.tenantName, 120)
+          && sMax(d.get('phone', ''), 30) && sMax(d.get('bookingRef', ''), 60)
           && hkDay(d.validUntil) && (d.get('validFrom', '') == '' || hkDay(d.get('validFrom', ''))) && d.active is bool && hkBy(d);
       }
       allow read: if hkAdmin() && hkProp(resource.data.get('propertyId', ''));
@@ -1006,12 +1018,12 @@ service cloud.firestore {
       }
       function rqOk(d) {
         return d.keys().hasOnly(rqKeys()) && d.status in ['pending', 'assigned', 'done', 'rejected', 'cancelled'] && hkDay(d.date)
-          && d.points is number && d.points >= 0 && d.points <= 1000
-          && d.get('notes', '') is string && d.get('notes', '').size() <= 500
+          && nNeg(d.points) && d.points <= 1000
+          && sMax(d.get('notes', ''), 500)
           && d.get('payMethod', '') in ['', 'cash', 'qr']
-          && d.get('amount', 0) is number && d.get('cashPhoto', '') is string && d.get('cashPhoto', '').size() <= 300
-          && d.get('rejectReason', '') is string && d.get('rejectReason', '').size() <= 300
-          && d.get('doneNote', '') is string && d.get('doneNote', '').size() <= 300 && hkBy(d);
+          && d.get('amount', 0) is number && sMax(d.get('cashPhoto', ''), 300)
+          && sMax(d.get('rejectReason', ''), 300)
+          && sMax(d.get('doneNote', ''), 300) && hkBy(d);
       }
       allow read: if (hkAdmin() && hkProp(resource.data.get('propertyId', ''))) || (isHK() && resource.data.get('assignedUid', '') == request.auth.uid);
       // Added by hand (a tenant who called). Requests from the tenant link are made by the server only.
@@ -1028,9 +1040,9 @@ service cloud.firestore {
       allow update: if isHK() && resource.data.get('assignedUid', '') == request.auth.uid && resource.data.status == 'assigned'
         && request.resource.data.status == 'done'
         && changed().hasOnly(['status', 'doneBy', 'doneByName', 'doneAt', 'doneNote', 'cashPhoto', 'updatedBy', 'updatedByName', 'updatedAt'])
-        && request.resource.data.get('cashPhoto', '') is string && request.resource.data.get('cashPhoto', '').size() <= 300
+        && sMax(request.resource.data.get('cashPhoto', ''), 300)
         && request.resource.data.doneBy == request.auth.uid && request.resource.data.doneAt == request.time
-        && request.resource.data.get('doneNote', '') is string && request.resource.data.get('doneNote', '').size() <= 300 && hkBy(request.resource.data);
+        && sMax(request.resource.data.get('doneNote', ''), 300) && hkBy(request.resource.data);
       allow delete: if false;
     }
 
@@ -1050,9 +1062,9 @@ service cloud.firestore {
       function acOk(d) {
         return d.keys().hasOnly(acKeys()) && d.propertyId is string && d.propertyId.size() > 0 && d.unitId is string && d.unitId.size() > 0
           && acDateOk(d.serviceDate) && d.staffUids is list && d.staffUids.size() > 0 && d.staffUids.size() <= 20
-          && d.staff is list && d.staff.size() <= 20 && d.get('notes', '') is string && d.get('notes', '').size() <= 1000
-          && d.get('airconIds', []) is list && d.get('airconIds', []).size() <= 20
-          && d.get('airconNames', []) is list && d.get('airconNames', []).size() <= 20
+          && lMax(d.staff, 20) && sMax(d.get('notes', ''), 1000)
+          && lMax(d.get('airconIds', []), 20)
+          && lMax(d.get('airconNames', []), 20)
           && d.updatedBy == request.auth.uid && d.updatedAt == request.time;
       }
       allow read: if airconStaff() && acProp(resource.data.get('propertyId', ''));
@@ -1073,10 +1085,10 @@ service cloud.firestore {
       function myProp(pid)  { return isDirector() || pid in myRec().get('properties', []); }
       function statusFits(d) {
         let paid = d.get('paid', 0);
-        return paid is number && paid >= 0 && paid <= d.total + 0.005
+        return nNeg(paid) && paid <= d.total + 0.005
           && d.status == (paid > 0 && paid >= d.total - 0.005 ? 'paid' : (paid > 0.004 ? 'partly' : 'unpaid'));
       }
-      function linesOk(d) { return d.lines is list && d.lines.size() <= 4 && d.total is number && d.total >= 0; }
+      function linesOk(d) { return lMax(d.lines, 4) && nNeg(d.total); }
       function billKeys() {
         return ['bookingId', 'bookingNo', 'propertyId', 'propertyName', 'unitCode', 'tenantId', 'lines', 'total', 'lodgedAt', 'lodgedByUid',
           'lodgedByName', 'lodgedFrom', 'driveFolder', 'emailedAt', 'emailedByName', 'paid', 'status', 'paymentIds', 'lastPaymentId',
@@ -1089,14 +1101,14 @@ service cloud.firestore {
         let oldIds = resource.data.get('paymentIds', []);
         let newIds = request.resource.data.paymentIds;
         let after = getAfter(payPath(p));
-        return p is string && newIds is list && newIds.size() <= 50
+        return p is string && lMax(newIds, 50)
           && newIds.toSet().difference(oldIds.toSet()).hasOnly([p]) && oldIds.toSet().difference(newIds.toSet()).hasOnly([p])
           && (after == null
             ? (p in oldIds && !(p in newIds) && exists(payPath(p)))
             : (after.data.get('billsAt', null) == request.time && ((p in newIds) == (billId in after.data.get('billIds', [])))));
       }
       allow read: if billStaff() && myProp(resource.data.get('propertyId', ''));
-      allow create: if billStaff() && request.resource.data.keys().hasOnly(billKeys())
+      allow create: if billStaff() && newKeysOnly(billKeys())
         && request.resource.data.createdBy == request.auth.uid
         && request.resource.data.bookingId is string && exists(docPath('offlineBookings', request.resource.data.bookingId))
         && myProp(request.resource.data.get('propertyId', '')) && linesOk(request.resource.data) && statusFits(request.resource.data)
@@ -1126,7 +1138,7 @@ service cloud.firestore {
         && request.resource.data.status in ['confirmed', 'declined']
         && request.resource.data.decidedByUid == request.auth.uid
         && request.resource.data.decidedAt == request.time
-        && (request.resource.data.status == 'confirmed' || (request.resource.data.get('declineReason', '') is string && request.resource.data.get('declineReason', '').size() > 0 && request.resource.data.get('declineReason', '').size() <= 300))
+        && (request.resource.data.status == 'confirmed' || (sReq(request.resource.data.get('declineReason', ''), 300)))
         && (finOrDir() || isOps() || can('bookings.edit'));
       allow read: if finOrDir() || isOps() || can('bookings.view');
       allow create, delete: if false;
@@ -1143,9 +1155,9 @@ service cloud.firestore {
       function invoiceTermsOk(t) {
         return t is map && t.keys().hasOnly(['text', 'savedAt', 'savedByUid', 'savedByName', 'fromDefault'])
           && t.keys().hasAll(['text', 'savedAt', 'savedByUid', 'fromDefault'])
-          && t.text is string && t.text.size() <= 20000
+          && sMax(t.text, 20000)
           && t.savedAt == request.time && t.savedByUid == request.auth.uid && t.fromDefault is bool
-          && (!('savedByName' in t) || (t.savedByName is string && t.savedByName.size() <= 200));
+          && (!('savedByName' in t) || (sMax(t.savedByName, 200)));
       }
       // Draft 1.01: who may save invoiceTerms = who can read the booking and download its invoice: Bookings Base or Full, Tenant Leads (isOps), Accounting…
       function invoiceWriter() {
@@ -1206,22 +1218,22 @@ service cloud.firestore {
     match /issues/{id} {
       // Draft 1.17: Owner Portal hide / show (cheap field checks first, role check last)
       allow update: if changed().hasOnly(['hideFromOwner', 'audit', 'updatedAt'])
-        && request.resource.data.hideFromOwner is bool
+        && nd().hideFromOwner is bool
         && worksIssue(resource.data);
       allow read: if canSeeIssue(resource.data) || (isAI() && can('aiIssues.view'))   // Draft 0.74
         // Draft 0.80: Accounting / Directors read completed Customer tickets (Expenses > Maintenance, Master Record) Draft 0.85: every Customer ticket (In…
         || (resource.data.get('type', '') == 'customer' && billingWriter());
       allow create: if anyStaff()
-        && request.resource.data.raisedByUid == request.auth.uid
-        && request.resource.data.status == 'open'
-        && request.resource.data.tags is list && request.resource.data.tags.size() > 0
+        && nd().raisedByUid == request.auth.uid
+        && nd().status == 'open'
+        && nd().tags is list && nd().tags.size() > 0
         // Draft 0.80: People (at most 20) and Area; no completion or billing at raise time
-        && request.resource.data.get('assigneeUids', []) is list && request.resource.data.get('assigneeUids', []).size() <= 20
-        && request.resource.data.get('area', '') is string && request.resource.data.get('area', '').size() <= 60
+        && lMax(nd().get('assigneeUids', []), 20)
+        && sMax(nd().get('area', ''), 60)
         // Draft 0.88: the Date (YYYY-MM-DD) the problem was reported; Draft 0.89: the Deadline (YYYY-MM-DD)
-        && request.resource.data.get('reportDate', '') is string && request.resource.data.get('reportDate', '').size() <= 10
-        && request.resource.data.get('deadline', '') is string && request.resource.data.get('deadline', '').size() <= 10
-        && !('completion' in request.resource.data) && !('billing' in request.resource.data);
+        && sMax(nd().get('reportDate', ''), 10)
+        && sMax(nd().get('deadline', ''), 10)
+        && !('completion' in nd()) && !('billing' in nd());
       // A comment (anyone who can see it): counters, last poster and the ticket's audit trail.
       allow update: if resource.data.status in ['open', 'progress', 'done']
         && changed().hasOnly(['replyCount', 'linkCount', 'lastBy', 'audit', 'updatedAt', 'driveFolderUrl', 'driveFolderId'])
@@ -1229,76 +1241,76 @@ service cloud.firestore {
       // In progress, tags and Mark completed: Directors and the tagged roles (Draft 0.80: and the tagged people).
       allow update: if resource.data.status in ['open', 'progress']
         && changed().hasOnly(['status', 'tags', 'type', 'doneAt', 'doneBy', 'doneByUid', 'audit', 'updatedAt'])
-        && (!('type' in request.resource.data) || request.resource.data.type in ['customer', 'inhouse'])
-        && request.resource.data.status in ['open', 'progress', 'done']
-        && request.resource.data.tags is list && request.resource.data.tags.size() > 0
+        && (!('type' in nd()) || nd().type in ['customer', 'inhouse'])
+        && nd().status in ['open', 'progress', 'done']
+        && nd().tags is list && nd().tags.size() > 0
         && anyStaff() && worksIssue(resource.data);
       // Draft 0.47: title, description, property and the task system column (tmsStatus), from the Issues page or the task system (TMS), with or without a…
       allow update: if resource.data.status in ['open', 'progress']
         && changed().hasOnly(['status', 'doneAt', 'doneBy', 'doneByUid', 'title', 'body', 'property', 'propertyId', 'state', 'tmsStatus', 'audit', 'updatedAt',
           'assigneeUids', 'assignees', 'area', 'driveFolderUrl', 'driveFolderId', 'reportDate', 'deadline'])   // Draft 0.88: reportDate; 0.89: deadline
-        && request.resource.data.status in ['open', 'progress', 'done']
-        && (request.resource.data.status != 'done' || request.resource.data.get('doneByUid', '') == request.auth.uid)
-        && request.resource.data.get('title', '') is string
-        && request.resource.data.get('title', '').size() > 0 && request.resource.data.get('title', '').size() <= 200
-        && request.resource.data.get('body', '') is string && request.resource.data.get('body', '').size() <= 5000
-        && request.resource.data.get('property', '') is string && request.resource.data.get('property', '').size() <= 80
-        && (!('tmsStatus' in request.resource.data) || request.resource.data.tmsStatus is map)
-        && request.resource.data.get('assigneeUids', []) is list && request.resource.data.get('assigneeUids', []).size() <= 20
-        && request.resource.data.get('area', '') is string && request.resource.data.get('area', '').size() <= 60
-        && request.resource.data.get('reportDate', '') is string && request.resource.data.get('reportDate', '').size() <= 10
-        && request.resource.data.get('deadline', '') is string && request.resource.data.get('deadline', '').size() <= 10
+        && nd().status in ['open', 'progress', 'done']
+        && (nd().status != 'done' || nd().get('doneByUid', '') == request.auth.uid)
+        && nd().get('title', '') is string
+        && nd().get('title', '').size() > 0 && nd().get('title', '').size() <= 200
+        && sMax(nd().get('body', ''), 5000)
+        && sMax(nd().get('property', ''), 80)
+        && (!('tmsStatus' in nd()) || nd().tmsStatus is map)
+        && lMax(nd().get('assigneeUids', []), 20)
+        && sMax(nd().get('area', ''), 60)
+        && sMax(nd().get('reportDate', ''), 10)
+        && sMax(nd().get('deadline', ''), 10)
         && anyStaff() && worksIssue(resource.data);
       // Draft 0.82: Change to Customer (In-house ticket, open or in progress): type, property, unit, tags, people and area in one write.
       allow update: if resource.data.status in ['open', 'progress']
         && changed().hasOnly(['type', 'property', 'propertyId', 'state', 'unit', 'unitId', 'tags', 'assigneeUids', 'assignees', 'area', 'audit', 'updatedAt'])
-        && request.resource.data.type == 'customer' && resource.data.get('type', '') != 'customer'
-        && request.resource.data.property is string && request.resource.data.property.size() > 0 && request.resource.data.property.size() <= 80
-        && request.resource.data.unit is string && request.resource.data.unit.size() > 0 && request.resource.data.unit.size() <= 40
-        && request.resource.data.tags is list && request.resource.data.tags.size() > 0
-        && request.resource.data.assigneeUids is list && request.resource.data.assigneeUids.size() > 0 && request.resource.data.assigneeUids.size() <= 20
-        && request.resource.data.get('area', '') is string && request.resource.data.get('area', '').size() <= 60
+        && nd().type == 'customer' && resource.data.get('type', '') != 'customer'
+        && sReq(nd().property, 80)
+        && sReq(nd().unit, 40)
+        && nd().tags is list && nd().tags.size() > 0
+        && nd().assigneeUids is list && nd().assigneeUids.size() > 0 && nd().assigneeUids.size() <= 20
+        && sMax(nd().get('area', ''), 60)
         && anyStaff() && worksIssue(resource.data);
       // Draft 0.80: Mark completed on a Customer ticket (same people as above): the completion record, billing pending, done by me.
       allow update: if resource.data.status in ['open', 'progress']
         && changed().hasOnly(['status', 'doneAt', 'doneBy', 'doneByUid', 'completion', 'billing', 'driveFolderUrl', 'driveFolderId', 'audit', 'updatedAt'])
-        && request.resource.data.status == 'done' && request.resource.data.doneByUid == request.auth.uid
-        && request.resource.data.completion is map
-        && request.resource.data.completion.completedByUid == request.auth.uid
-        && request.resource.data.completion.cost is number && request.resource.data.completion.cost >= 0
-        && request.resource.data.completion.solution is string && request.resource.data.completion.solution.size() > 0
-        && request.resource.data.completion.month is string
-        && request.resource.data.billing == { 'status': 'pending' }
+        && nd().status == 'done' && nd().doneByUid == request.auth.uid
+        && nd().completion is map
+        && nd().completion.completedByUid == request.auth.uid
+        && nNeg(nd().completion.cost)
+        && nd().completion.solution is string && nd().completion.solution.size() > 0
+        && nd().completion.month is string
+        && nd().billing == { 'status': 'pending' }
         && anyStaff() && worksIssue(resource.data);
       // Draft 0.84: Accounting / Directors save edits made in the Maintenance Google Sheet (completed Customer ticket): area, completion.actionDate,…
       allow update: if resource.data.status == 'done' && resource.data.get('type', '') == 'customer' && 'completion' in resource.data
         && changed().hasOnly(['area', 'completion', 'audit', 'updatedAt'])
-        && request.resource.data.completion.diff(resource.data.completion).affectedKeys().hasOnly(['actionDate', 'solution', 'costRemarks'])
-        && request.resource.data.get('area', '') is string && request.resource.data.get('area', '').size() <= 60
-        && request.resource.data.completion.get('actionDate', '') is string && request.resource.data.completion.get('actionDate', '').size() <= 10
-        && request.resource.data.completion.solution is string && request.resource.data.completion.solution.size() > 0 && request.resource.data.completion.solution.size() <= 2000
-        && request.resource.data.completion.get('costRemarks', '') is string && request.resource.data.completion.get('costRemarks', '').size() <= 500
+        && nd().completion.diff(resource.data.completion).affectedKeys().hasOnly(['actionDate', 'solution', 'costRemarks'])
+        && sMax(nd().get('area', ''), 60)
+        && sMax(nd().completion.get('actionDate', ''), 10)
+        && sReq(nd().completion.solution, 2000)
+        && sMax(nd().completion.get('costRemarks', ''), 500)
         && billingWriter();
       // Draft 0.80: Accounting / Directors charge the owner (billing), or edit the charge (billing and completion.cost).
       allow update: if resource.data.status == 'done' && resource.data.get('type', '') == 'customer' && 'completion' in resource.data
         && changed().hasOnly(['billing', 'completion', 'audit', 'updatedAt'])
-        && request.resource.data.billing is map && request.resource.data.billing.status in ['pending', 'charged']
-        && request.resource.data.completion.diff(resource.data.completion).affectedKeys().hasOnly(['cost'])
-        && request.resource.data.completion.cost is number && request.resource.data.completion.cost >= 0
+        && nd().billing is map && nd().billing.status in ['pending', 'charged']
+        && nd().completion.diff(resource.data.completion).affectedKeys().hasOnly(['cost'])
+        && nNeg(nd().completion.cost)
         && billingWriter();
       // Draft 0.80: Reopen (Directors only, with a reason): back to In progress; the completion is kept in completionHistory; refused while the owner is…
       allow update: if resource.data.status == 'done'
         && changed().hasOnly(['status', 'doneAt', 'doneBy', 'doneByUid', 'completion', 'billing', 'completionHistory', 'reopenReason', 'tmsStatus', 'audit', 'updatedAt'])
-        && request.resource.data.status == 'progress'
+        && nd().status == 'progress'
         && resource.data.get('billing', {}).get('status', '') != 'charged'
-        && !('completion' in request.resource.data) && !('billing' in request.resource.data)
-        && request.resource.data.reopenReason is string && request.resource.data.reopenReason.size() > 0
+        && !('completion' in nd()) && !('billing' in nd())
+        && nd().reopenReason is string && nd().reopenReason.size() > 0
         && isDirector();
       // Delete ticket: Directors only, any status. Marked deleted with a reason, never removed; nothing changes it after.
       allow update: if resource.data.status != 'deleted'
         && changed().hasOnly(['status', 'deletedAt', 'deletedBy', 'deletedByUid', 'deleteReason', 'audit', 'updatedAt'])
-        && request.resource.data.status == 'deleted'
-        && request.resource.data.deleteReason is string && request.resource.data.deleteReason.size() > 0
+        && nd().status == 'deleted'
+        && nd().deleteReason is string && nd().deleteReason.size() > 0
         && isDirector();
       // Draft 0.57: Stamp states (a Director copies the property's state onto the record; nothing else changes)
       allow update: if stampOnly();
@@ -1309,7 +1321,7 @@ service cloud.firestore {
           // Draft 0.80: Accounting / Directors on a completed Customer ticket (opened from Expenses > Maintenance)
           || (get(docPath('issues', id)).data.status == 'done' && get(docPath('issues', id)).data.get('type', '') == 'customer' && billingWriter());
         // Draft 0.80: also on completed tickets (comments stay open for follow-up)
-        allow create: if anyStaff() && request.resource.data.byUid == request.auth.uid
+        allow create: if anyStaff() && nd().byUid == request.auth.uid
           && canSeeIssue(get(docPath('issues', id)).data)
           && get(docPath('issues', id)).data.status in ['open', 'progress', 'done'];
         allow update: if false;
@@ -1336,7 +1348,7 @@ service cloud.firestore {
       allow read: if anyStaff() && ticketOk();
       // Any staff member: add a quote, or edit one that is Quoted or Rejected. It is saved as Quoted.
       allow create: if anyStaff() && ticketOk() && quoteOk()
-        && request.resource.data.status == 'quoted' && request.resource.data.keys().hasOnly(quoteKeys());
+        && request.resource.data.status == 'quoted' && newKeysOnly(quoteKeys());
       allow update: if anyStaff() && ticketOk() && quoteOk()
         && resource.data.status in ['quoted', 'rejected'] && request.resource.data.status == 'quoted'
         && changed().hasOnly(quoteKeys());
@@ -1353,7 +1365,7 @@ service cloud.firestore {
     match /pushTokens/{token} {
       allow read, delete: if anyStaff() && resource.data.uid == request.auth.uid;
       allow create, update: if anyStaff() && request.resource.data.uid == request.auth.uid
-        && request.resource.data.keys().hasOnly(['uid', 'role', 'device', 'updatedAt']);
+        && newKeysOnly(['uid', 'role', 'device', 'updatedAt']);
     }
 
     // Notifications: one document per recipient target.
@@ -1365,7 +1377,7 @@ service cloud.firestore {
       }
       allow read: if anyStaff() && (resource.data.recipientUid == request.auth.uid || resource.data.recipientRole == role());
       allow create: if anyStaff()
-        && request.resource.data.keys().hasOnly(['recipientUid', 'recipientRole', 'title', 'message', 'type', 'link', 'refId',
+        && newKeysOnly(['recipientUid', 'recipientRole', 'title', 'message', 'type', 'link', 'refId',
           'readBy', 'starredBy', 'createdByUid', 'createdByName', 'createdAt'])
         && (
           request.resource.data.createdByUid == request.auth.uid
@@ -1377,8 +1389,8 @@ service cloud.firestore {
         )
         && request.resource.data.readBy == []
         && request.resource.data.get('starredBy', []) == []
-        && request.resource.data.title is string && request.resource.data.title.size() > 0 && request.resource.data.title.size() <= 200
-        && request.resource.data.message is string && request.resource.data.message.size() <= 600
+        && sReq(request.resource.data.title, 200)
+        && sMax(request.resource.data.message, 600)
         && request.resource.data.link is string && request.resource.data.link.matches('/.*')
         && ((request.resource.data.recipientUid is string && request.resource.data.recipientRole == null)
           || (request.resource.data.recipientUid == null
@@ -1406,8 +1418,8 @@ service cloud.firestore {
         && request.resource.data.steps is list && request.resource.data.steps.size() > 0
         && (!('title' in request.resource.data) || (request.resource.data.title is string
           && request.resource.data.title.size() > 0 && request.resource.data.title.size() <= 80))
-        && (!('sub' in request.resource.data) || (request.resource.data.sub is string && request.resource.data.sub.size() <= 200))
-        && (!('icon' in request.resource.data) || (request.resource.data.icon is string && request.resource.data.icon.size() <= 30))
+        && (!('sub' in request.resource.data) || (sMax(request.resource.data.sub, 200)))
+        && (!('icon' in request.resource.data) || (sMax(request.resource.data.icon, 30)))
         // Deleting is a soft delete with a reason.
         && (!('deleted' in request.resource.data) || (request.resource.data.deleted == true
           && request.resource.data.deleteReason is string && request.resource.data.deleteReason.size() > 0));
@@ -1438,31 +1450,31 @@ service cloud.firestore {
       allow read: if signedIn() && resource.data.kind == 'staff' && resource.data.get('fromId', null) == request.auth.uid;
       // An anonymous sender's browser keeps the (random) id and reads only the status.
       allow get: if anyStaff() && resource.data.kind == 'staff' && resource.data.anonymous == true;
-      allow create: if anyStaff() && request.resource.data.kind == 'staff' && request.resource.data.status == 'new'
+      allow create: if anyStaff() && nd().kind == 'staff' && nd().status == 'new'
         && newKeysOnly(['ref', 'kind', 'date', 'createdAt', 'status', 'anonymous', 'fromId'])
-        && ((request.resource.data.anonymous == false && request.resource.data.fromId == request.auth.uid)
-          || (request.resource.data.anonymous == true && !('fromId' in request.resource.data)));
+        && ((nd().anonymous == false && nd().fromId == request.auth.uid)
+          || (nd().anonymous == true && !('fromId' in nd())));
       // Director complaints: HR sends (Directors too, so the form can be tried out).
-      allow create: if hrOrDir() && request.resource.data.kind == 'director' && request.resource.data.read == false
-        && newKeysOnly(['ref', 'kind', 'date', 'createdAt', 'read', 'fromId', 'branchId']) && request.resource.data.get('fromId', null) == request.auth.uid   // Draft 1.07: branchId
-        && (!('branchId' in request.resource.data) || request.resource.data.branchId is string);
+      allow create: if hrOrDir() && nd().kind == 'director' && nd().read == false
+        && newKeysOnly(['ref', 'kind', 'date', 'createdAt', 'read', 'fromId', 'branchId']) && nd().get('fromId', null) == request.auth.uid   // Draft 1.07: branchId
+        && (!('branchId' in nd()) || nd().branchId is string);
       // Draft 0.25: HR opening a New staff complaint marks it Read by HR; the only change ever made to a staff complaint.
       allow update: if isHR() && resource.data.kind == 'staff' && resource.data.status == 'new'
         && changed().hasOnly(['status', 'readAt', 'readBy'])
-        && request.resource.data.status == 'read' && request.resource.data.readBy == request.auth.uid;
+        && nd().status == 'read' && nd().readBy == request.auth.uid;
       // Draft 0.28 (Khairul): HR moves a staff complaint to Read by HR, In review or Closed (Reopen = back to In review).
       allow update: if isHR() && resource.data.kind == 'staff'
         && changed().hasOnly(['status', 'statusAt', 'statusBy'])
-        && request.resource.data.status in ['read', 'review', 'closed'] && request.resource.data.statusBy == request.auth.uid;
+        && nd().status in ['read', 'review', 'closed'] && nd().statusBy == request.auth.uid;
       // Only a Director opening a Director complaint marks it read.
       allow update: if isDirector() && resource.data.kind == 'director'
         && changed().hasOnly(['read', 'readAt', 'readBy', 'status'])
-        && request.resource.data.read == true && request.resource.data.readBy == request.auth.uid
-        && (!changed().hasAny(['status']) || request.resource.data.status == 'read');
+        && nd().read == true && nd().readBy == request.auth.uid
+        && (!changed().hasAny(['status']) || nd().status == 'read');
       // Draft 0.30: the Directors move a Director complaint to Read by the Directors, In review or Closed (Reopen = In review).
       allow update: if isDirector() && resource.data.kind == 'director'
         && changed().hasOnly(['status', 'statusAt', 'statusBy'])
-        && request.resource.data.status in ['read', 'review', 'closed'] && request.resource.data.statusBy == request.auth.uid;
+        && nd().status in ['read', 'review', 'closed'] && nd().statusBy == request.auth.uid;
       allow delete: if false;
       // Draft 0.28 (Khairul): the conversation with the sender.
       match /thread/{tid} {
@@ -1471,30 +1483,30 @@ service cloud.firestore {
           || (anyStaff() && complaintNow(id).kind == 'staff' && complaintNow(id).get('anonymous', false) == true);
         allow create: if !isAI() && complaintNow(id).kind == 'staff'
           && newKeysOnly(['text', 'by', 'byName', 'byUid', 'closing', 'imageIds', 'createdAt'])
-          && request.resource.data.text is string && request.resource.data.text.size() <= 2000
-          && (request.resource.data.text.size() > 0
-            || (request.resource.data.get('imageIds', []) is list && request.resource.data.get('imageIds', []).size() > 0))
-          && request.resource.data.get('imageIds', []).size() <= 5
-          && ((request.resource.data.get('byUid', '') == request.auth.uid
-              && ((isHR() && request.resource.data.by == 'hr')
-                || (request.resource.data.by == 'sender' && complaintNow(id).get('fromId', null) == request.auth.uid
-                    && complaintNow(id).status != 'closed' && !('closing' in request.resource.data))))
+          && sMax(nd().text, 2000)
+          && (nd().text.size() > 0
+            || (nd().get('imageIds', []) is list && nd().get('imageIds', []).size() > 0))
+          && nd().get('imageIds', []).size() <= 5
+          && ((nd().get('byUid', '') == request.auth.uid
+              && ((isHR() && nd().by == 'hr')
+                || (nd().by == 'sender' && complaintNow(id).get('fromId', null) == request.auth.uid
+                    && complaintNow(id).status != 'closed' && !('closing' in nd()))))
             // Draft 0.49: the anonymous sender (no uid or name saved)
-            || (anyStaff() && request.resource.data.by == 'sender' && complaintNow(id).get('anonymous', false) == true
-                && complaintNow(id).status != 'closed' && !('byUid' in request.resource.data) && !('byName' in request.resource.data)
-                && !('closing' in request.resource.data)));
+            || (anyStaff() && nd().by == 'sender' && complaintNow(id).get('anonymous', false) == true
+                && complaintNow(id).status != 'closed' && !('byUid' in nd()) && !('byName' in nd())
+                && !('closing' in nd())));
         // Draft 0.29: a Director complaint's conversation is between HR and the Directors
         allow read: if dirSide(id);
         // Draft 0.30: a closing note (closing) comes only from the Directors; HR can't write once it is Closed.
         allow create: if dirSide(id)
           && newKeysOnly(['text', 'by', 'byName', 'byUid', 'imageIds', 'closing', 'createdAt'])
-          && request.resource.data.text is string && request.resource.data.text.size() <= 2000
-          && (request.resource.data.text.size() > 0
-            || (request.resource.data.get('imageIds', []) is list && request.resource.data.get('imageIds', []).size() > 0))
-          && request.resource.data.get('imageIds', []).size() <= 5
-          && request.resource.data.byUid == request.auth.uid
-          && ((isHR() && request.resource.data.by == 'hr' && complaintNow(id).get('status', '') != 'closed' && !('closing' in request.resource.data))
-            || (isDirector() && request.resource.data.by == 'director'));
+          && sMax(nd().text, 2000)
+          && (nd().text.size() > 0
+            || (nd().get('imageIds', []) is list && nd().get('imageIds', []).size() > 0))
+          && nd().get('imageIds', []).size() <= 5
+          && nd().byUid == request.auth.uid
+          && ((isHR() && nd().by == 'hr' && complaintNow(id).get('status', '') != 'closed' && !('closing' in nd()))
+            || (isDirector() && nd().by == 'director'));
         allow update, delete: if false;
       }
       // Draft 0.28 (Khairul): photos.
@@ -1504,23 +1516,23 @@ service cloud.firestore {
           || (anyStaff() && complaintNow(id).kind == 'staff' && complaintNow(id).get('anonymous', false) == true);
         allow create: if !isAI() && complaintNow(id).kind == 'staff'
           && newKeysOnly(['data', 'w', 'h', 'size', 'scope', 'threadId', 'byUid', 'createdAt'])
-          && request.resource.data.data is string && request.resource.data.data.size() <= 700000
-          && ((request.resource.data.scope == 'complaint' && !('threadId' in request.resource.data)
-                && ((complaintNow(id).get('fromId', null) == request.auth.uid && request.resource.data.get('byUid', '') == request.auth.uid)
-                  || (anyStaff() && complaintNow(id).get('anonymous', false) == true && !('byUid' in request.resource.data)
+          && sMax(nd().data, 700000)
+          && ((nd().scope == 'complaint' && !('threadId' in nd())
+                && ((complaintNow(id).get('fromId', null) == request.auth.uid && nd().get('byUid', '') == request.auth.uid)
+                  || (anyStaff() && complaintNow(id).get('anonymous', false) == true && !('byUid' in nd())
                       && request.time < complaintNow(id).createdAt + duration.value(15, 'm'))))
-            || (request.resource.data.scope == 'thread' && request.resource.data.threadId is string
-                && ((request.resource.data.get('byUid', '') == request.auth.uid
+            || (nd().scope == 'thread' && nd().threadId is string
+                && ((nd().get('byUid', '') == request.auth.uid
                     && (isHR() || (complaintNow(id).get('fromId', null) == request.auth.uid && complaintNow(id).status != 'closed')))
                   || (anyStaff() && complaintNow(id).get('anonymous', false) == true && complaintNow(id).status != 'closed'
-                    && !('byUid' in request.resource.data)))));
+                    && !('byUid' in nd())))));
         // Draft 0.29: Director complaints: HR and Directors read and add photos (with the complaint or a reply)
         allow read: if dirSide(id);
         allow create: if dirSide(id)
           && newKeysOnly(['data', 'w', 'h', 'size', 'scope', 'threadId', 'byUid', 'createdAt'])
-          && request.resource.data.data is string && request.resource.data.data.size() <= 700000
-          && request.resource.data.get('byUid', '') == request.auth.uid
-          && (request.resource.data.scope == 'complaint' || (request.resource.data.scope == 'thread' && request.resource.data.threadId is string));
+          && sMax(nd().data, 700000)
+          && nd().get('byUid', '') == request.auth.uid
+          && (nd().scope == 'complaint' || (nd().scope == 'thread' && nd().threadId is string));
         allow update, delete: if false;
       }
       // Draft 0.48 (Khairul): documents on a staff complaint. The file is in HR's Google Drive; this is its name and id.
@@ -1530,23 +1542,23 @@ service cloud.firestore {
           || (anyStaff() && complaintNow(id).kind == 'staff' && complaintNow(id).get('anonymous', false) == true);
         allow create: if !isAI() && complaintNow(id).kind == 'staff'
           && newKeysOnly(['name', 'fileId', 'mimeType', 'by', 'byUid', 'threadId', 'createdAt'])
-          && request.resource.data.name is string && request.resource.data.name.size() > 0 && request.resource.data.name.size() <= 200
-          && request.resource.data.fileId is string && request.resource.data.fileId.matches('^[A-Za-z0-9_-]{10,64}$')
-          && ((isHR() && request.resource.data.by == 'hr' && request.resource.data.get('byUid', '') == request.auth.uid)
-            || (request.resource.data.by == 'sender' && request.resource.data.get('byUid', '') == request.auth.uid
+          && sReq(nd().name, 200)
+          && nd().fileId is string && nd().fileId.matches('^[A-Za-z0-9_-]{10,64}$')
+          && ((isHR() && nd().by == 'hr' && nd().get('byUid', '') == request.auth.uid)
+            || (nd().by == 'sender' && nd().get('byUid', '') == request.auth.uid
                 && complaintNow(id).get('fromId', null) == request.auth.uid && complaintNow(id).status != 'closed')
             // Draft 0.49: an anonymous sender any time while it isn't Closed (was the first 15 minutes only)
-            || (request.resource.data.by == 'anon' && anyStaff() && complaintNow(id).get('anonymous', false) == true
-                && !('byUid' in request.resource.data) && complaintNow(id).status != 'closed'));
+            || (nd().by == 'anon' && anyStaff() && complaintNow(id).get('anonymous', false) == true
+                && !('byUid' in nd()) && complaintNow(id).status != 'closed'));
         // Draft 0.49: Director complaints (HR's Drive). The Directors any time; the HR sender while it isn't Closed.
         allow read: if dirSide(id);
         allow create: if dirSide(id)
           && newKeysOnly(['name', 'fileId', 'mimeType', 'by', 'byUid', 'threadId', 'createdAt'])
-          && request.resource.data.name is string && request.resource.data.name.size() > 0 && request.resource.data.name.size() <= 200
-          && request.resource.data.fileId is string && request.resource.data.fileId.matches('^[A-Za-z0-9_-]{10,64}$')
-          && request.resource.data.get('byUid', '') == request.auth.uid
-          && ((isDirector() && request.resource.data.by == 'director')
-            || (isHR() && request.resource.data.by == 'hr' && complaintNow(id).get('status', '') != 'closed'));
+          && sReq(nd().name, 200)
+          && nd().fileId is string && nd().fileId.matches('^[A-Za-z0-9_-]{10,64}$')
+          && nd().get('byUid', '') == request.auth.uid
+          && ((isDirector() && nd().by == 'director')
+            || (isHR() && nd().by == 'hr' && complaintNow(id).get('status', '') != 'closed'));
         allow update, delete: if false;
       }
       // Draft 0.28 (Khairul): HR's own notes on a staff complaint; nobody else reads them.
@@ -1554,8 +1566,8 @@ service cloud.firestore {
         allow read: if (isHR() && complaintNow(id).kind == 'staff') || (isDirector() && complaintNow(id).kind == 'director');
         allow create: if ((isHR() && complaintNow(id).kind == 'staff') || (isDirector() && complaintNow(id).kind == 'director'))
           && newKeysOnly(['text', 'byName', 'byUid', 'createdAt'])
-          && request.resource.data.text is string && request.resource.data.text.size() > 0 && request.resource.data.text.size() <= 2000
-          && request.resource.data.byUid == request.auth.uid;
+          && sReq(nd().text, 2000)
+          && nd().byUid == request.auth.uid;
         allow update, delete: if false;
       }
       match /private/{docId} {
@@ -1567,9 +1579,9 @@ service cloud.firestore {
         // Written once, in the same transaction as the parent. Anonymous: no fromName.
         allow create: if docId == 'main' && anyStaff()
           && newKeysOnly(['subject', 'details', 'files', 'fromName', 'fromUid'])
-          && (!('fromUid' in request.resource.data) || request.resource.data.fromUid == request.auth.uid)
+          && (!('fromUid' in nd()) || nd().fromUid == request.auth.uid)
           && ((complaintAfter(id).kind == 'staff'
-                && (complaintAfter(id).anonymous == true ? !('fromName' in request.resource.data) && !('fromUid' in request.resource.data) : complaintAfter(id).fromId == request.auth.uid))
+                && (complaintAfter(id).anonymous == true ? !('fromName' in nd()) && !('fromUid' in nd()) : complaintAfter(id).fromId == request.auth.uid))
             || (complaintAfter(id).kind == 'director' && hrOrDir()));
         allow update, delete: if false;
       }
@@ -1607,7 +1619,7 @@ service cloud.firestore {
         && changed().hasOnly(['status', 'listingId', 'startedAt', 'startedByUid', 'startedByName', 'closeReason', 'closedAt', 'closedByUid', 'closedByName'])
         && ((listingEditor() && request.resource.data.status == 'started' && request.resource.data.listingId is string
               && request.resource.data.startedByUid == request.auth.uid
-              && existsAfter(/databases/$(database)/documents/newOwnerListings/$(request.resource.data.listingId)))
+              && existsAfter(docPath('newOwnerListings', request.resource.data.listingId)))
           || (listingMover() && listingEditor() && request.resource.data.status == 'notInterested'
               && request.resource.data.closedByUid == request.auth.uid && request.resource.data.closeReason is string));
       allow delete: if isDirector();
@@ -1629,33 +1641,33 @@ service cloud.firestore {
     match /config/inventory {
       allow read: if anyStaff();
       allow write: if invEdit()
-        && request.resource.data.keys().hasOnly(['stores', 'pics', 'categories', 'updatedBy', 'updatedByName', 'updatedAt'])
+        && newKeysOnly(['stores', 'pics', 'categories', 'updatedBy', 'updatedByName', 'updatedAt'])
         && request.resource.data.get('pics', {}) is map && request.resource.data.get('pics', {}).size() <= 20
         && request.resource.data.stores is list && request.resource.data.stores.size() > 0 && request.resource.data.stores.size() <= 20
-        && request.resource.data.categories is list && request.resource.data.categories.size() <= 30
+        && lMax(request.resource.data.categories, 30)
         && request.resource.data.updatedBy == request.auth.uid;
     }
     // Properties and units for the Request Items picker (not every role can read Portfolio). Inventory Full rebuilds it.
     match /config/inventoryPlaces {
       allow read: if anyStaff();
       allow write: if invEdit()
-        && request.resource.data.keys().hasOnly(['list', 'updatedBy', 'updatedAt'])
-        && request.resource.data.list is list && request.resource.data.list.size() <= 1000
+        && newKeysOnly(['list', 'updatedBy', 'updatedAt'])
+        && lMax(request.resource.data.list, 1000)
         && request.resource.data.updatedBy == request.auth.uid;
     }
 
     match /inventoryItems/{id} {
       allow read: if anyStaff();
       // code: given once (PREFIX-0001) and never changed after cost = the price we pay per unit (optional); prices = its history for the item page's line…
-      allow create, update: if request.resource.data.keys().hasOnly(['code', 'name', 'category', 'unit', 'min', 'cost', 'costAt', 'prices', 'borrowable', 'photo', 'stock', 'out', 'active',
+      allow create, update: if newKeysOnly(['code', 'name', 'category', 'unit', 'min', 'cost', 'costAt', 'prices', 'borrowable', 'photo', 'stock', 'out', 'active',
              'lastMoveAt', 'createdAt', 'createdBy', 'createdByName', 'updatedAt', 'updatedBy', 'updatedByName'])
-        && (request.resource.data.get('cost', null) == null || (request.resource.data.cost is number && request.resource.data.cost >= 0))
-        && request.resource.data.get('prices', []) is list && request.resource.data.get('prices', []).size() <= 120
+        && (request.resource.data.get('cost', null) == null || (nNeg(request.resource.data.cost)))
+        && lMax(request.resource.data.get('prices', []), 120)
         && (resource == null || resource.data.get('code', '') == '' || request.resource.data.code == resource.data.code)
-        && request.resource.data.name is string && request.resource.data.name.size() > 0 && request.resource.data.name.size() <= 120
-        && request.resource.data.min is number && request.resource.data.min >= 0
+        && sReq(request.resource.data.name, 120)
+        && nNeg(request.resource.data.min)
         && request.resource.data.stock is map && request.resource.data.stock.size() <= 20
-        && request.resource.data.get('photo', '') is string && request.resource.data.get('photo', '').size() <= 120000
+        && sMax(request.resource.data.get('photo', ''), 120000)
         && request.resource.data.updatedBy == request.auth.uid
         && (resource == null || request.resource.data.createdBy == resource.data.createdBy)
         && invEdit();
@@ -1670,48 +1682,48 @@ service cloud.firestore {
           'resolveNote', 'owedCancelReason', 'createdAt', 'updatedAt'];
       }
       allow read: if invView() || (anyStaff() && resource.data.uid == request.auth.uid);
-      allow create: if request.resource.data.keys().hasOnly(reqKeys())
-        && request.resource.data.uid == request.auth.uid && request.resource.data.status == 'pending'
-        && request.resource.data.items is list && request.resource.data.items.size() > 0 && request.resource.data.items.size() <= 30
-        && request.resource.data.forWhat is string && request.resource.data.forWhat.size() > 0 && request.resource.data.forWhat.size() <= 120
-        && request.resource.data.get('reason', '') is string && request.resource.data.get('reason', '').size() <= 300
-        && request.resource.data.photoIds == []
-        && request.resource.data.get('handovers', []) == []
+      allow create: if newKeysOnly(reqKeys())
+        && nd().uid == request.auth.uid && nd().status == 'pending'
+        && nd().items is list && nd().items.size() > 0 && nd().items.size() <= 30
+        && sReq(nd().forWhat, 120)
+        && sMax(nd().get('reason', ''), 300)
+        && nd().photoIds == []
+        && nd().get('handovers', []) == []
         && anyStaff();
       // The requester: cancel while it is waiting
       allow update: if resource.data.status == 'pending' && changed().hasOnly(['status', 'updatedAt'])
-        && request.resource.data.status == 'cancelled' && resource.data.uid == request.auth.uid;
+        && nd().status == 'cancelled' && resource.data.uid == request.auth.uid;
       // The requester: got everything ('owed' when some items are still owed), or something is wrong (with a note)
       allow update: if resource.data.status == 'handedOver' && changed().hasOnly(['status', 'confirmedAt', 'disputeNote', 'updatedAt'])
-        && (request.resource.data.status in ['confirmed', 'owed']
-          || (request.resource.data.status == 'disputed' && request.resource.data.disputeNote is string
-            && request.resource.data.disputeNote.size() >= 3 && request.resource.data.disputeNote.size() <= 300))
+        && (nd().status in ['confirmed', 'owed']
+          || (nd().status == 'disputed' && nd().disputeNote is string
+            && nd().disputeNote.size() >= 3 && nd().disputeNote.size() <= 300))
         && resource.data.uid == request.auth.uid;
       // Inventory Full: hand over a new request or what is still owed (photos required, 12 kept at most), never their own (a Director may)
       allow update: if resource.data.status in ['pending', 'owed']
         && changed().hasOnly(['status', 'items', 'storeId', 'handedByUid', 'handedByName', 'handedAt', 'handNote', 'shortReason', 'photoIds', 'handovers', 'updatedAt'])
-        && request.resource.data.status == 'handedOver' && request.resource.data.handedByUid == request.auth.uid
-        && request.resource.data.photoIds is list && request.resource.data.photoIds.size() > 0 && request.resource.data.photoIds.size() <= 12
-        && request.resource.data.handovers is list && request.resource.data.handovers.size() <= 10
-        && request.resource.data.items is list && request.resource.data.items.size() == resource.data.items.size()
+        && nd().status == 'handedOver' && nd().handedByUid == request.auth.uid
+        && nd().photoIds is list && nd().photoIds.size() > 0 && nd().photoIds.size() <= 12
+        && lMax(nd().handovers, 10)
+        && nd().items is list && nd().items.size() == resource.data.items.size()
         && invEdit() && (resource.data.uid != request.auth.uid || isDirector());
       // Inventory Full: won't give what is still owed (a reason); the request is then done
       allow update: if resource.data.status == 'owed'
         && changed().hasOnly(['status', 'items', 'owedCancelReason', 'updatedAt'])
-        && request.resource.data.status == 'confirmed' && request.resource.data.owedCancelReason is string
-        && request.resource.data.owedCancelReason.size() >= 3 && request.resource.data.owedCancelReason.size() <= 300
-        && request.resource.data.items.size() == resource.data.items.size()
+        && nd().status == 'confirmed' && nd().owedCancelReason is string
+        && nd().owedCancelReason.size() >= 3 && nd().owedCancelReason.size() <= 300
+        && nd().items.size() == resource.data.items.size()
         && invEdit();
       // Inventory Full: reject with a reason
       allow update: if resource.data.status == 'pending'
         && changed().hasOnly(['status', 'rejectReason', 'handedByUid', 'handedByName', 'updatedAt'])
-        && request.resource.data.status == 'rejected' && request.resource.data.rejectReason is string
-        && request.resource.data.rejectReason.size() >= 3 && request.resource.data.rejectReason.size() <= 300
+        && nd().status == 'rejected' && nd().rejectReason is string
+        && nd().rejectReason.size() >= 3 && nd().rejectReason.size() <= 300
         && invEdit();
       // Inventory Full: a "something is wrong" request sorted out (with a note)
       allow update: if resource.data.status == 'disputed' && changed().hasOnly(['status', 'resolveNote', 'updatedAt'])
-        && request.resource.data.status in ['resolved', 'owed'] && request.resource.data.resolveNote is string
-        && request.resource.data.resolveNote.size() >= 3 && request.resource.data.resolveNote.size() <= 300
+        && nd().status in ['resolved', 'owed'] && nd().resolveNote is string
+        && nd().resolveNote.size() >= 3 && nd().resolveNote.size() <= 300
         && invEdit();
       allow delete: if false;
     }
@@ -1720,12 +1732,12 @@ service cloud.firestore {
     match /inventoryMovements/{id} {
       allow read: if invView();
       allow create: if request.resource.data.by == request.auth.uid
-        && request.resource.data.keys().hasOnly(['itemId', 'itemName', 'type', 'qty', 'storeId', 'toStoreId', 'balance', 'refType', 'refId', 'forWhat',
+        && newKeysOnly(['itemId', 'itemName', 'type', 'qty', 'storeId', 'toStoreId', 'balance', 'refType', 'refId', 'forWhat',
              'note', 'photoIds', 'by', 'byName', 'receivedByUid', 'receivedByName', 'unitPrice', 'at'])
-        && (request.resource.data.get('unitPrice', null) == null || (request.resource.data.unitPrice is number && request.resource.data.unitPrice >= 0))
+        && (request.resource.data.get('unitPrice', null) == null || (nNeg(request.resource.data.unitPrice)))
         && request.resource.data.type in ['receive', 'issue', 'return', 'adjust', 'move']
         && request.resource.data.qty is int && request.resource.data.itemId is string
-        && request.resource.data.photoIds is list && request.resource.data.photoIds.size() <= 4
+        && lMax(request.resource.data.photoIds, 4)
         && (request.resource.data.type != 'adjust' || (request.resource.data.refType == 'count' && request.resource.data.refId is string
           && get(docPath('inventoryCounts', request.resource.data.refId)).data.status == 'submitted'
           && getAfter(docPath('inventoryCounts', request.resource.data.refId)).data.status == 'approved'))
@@ -1738,8 +1750,8 @@ service cloud.firestore {
     match /inventoryPhotos/{id} {
       allow read: if invView() || (anyStaff() && resource.data.uid == request.auth.uid);
       allow create: if request.resource.data.by == request.auth.uid
-        && request.resource.data.keys().hasOnly(['data', 'w', 'h', 'size', 'refId', 'uid', 'by', 'at'])
-        && request.resource.data.data is string && request.resource.data.data.size() <= 450000
+        && newKeysOnly(['data', 'w', 'h', 'size', 'refId', 'uid', 'by', 'at'])
+        && sMax(request.resource.data.data, 450000)
         && request.resource.data.data.matches('^data:image/jpeg;base64,.*')
         && (invEdit()
           // A PIC's shelf photos, saved with their own count in the same write
@@ -1752,9 +1764,9 @@ service cloud.firestore {
     match /inventoryCounts/{id} {
       allow read: if invView() || (anyStaff() && resource.data.by == request.auth.uid);
       allow create: if request.resource.data.by == request.auth.uid && request.resource.data.status == 'submitted'
-        && request.resource.data.keys().hasOnly(['storeId', 'storeName', 'lines', 'photoIds', 'note', 'status', 'by', 'byName', 'at'])
+        && newKeysOnly(['storeId', 'storeName', 'lines', 'photoIds', 'note', 'status', 'by', 'byName', 'at'])
         && request.resource.data.lines is list && request.resource.data.lines.size() > 0 && request.resource.data.lines.size() <= 400
-        && request.resource.data.photoIds is list && request.resource.data.photoIds.size() <= 3
+        && lMax(request.resource.data.photoIds, 3)
         && (invEdit() || invPic(request.resource.data.storeId));
       allow update: if resource.data.status == 'submitted'
         && changed().hasOnly(['status', 'decidedBy', 'decidedByName', 'decidedAt', 'decideNote'])
@@ -1778,21 +1790,21 @@ service cloud.firestore {
         let c = request.resource.data.get(k, null);
         return c == null || (c is map && c.keys().hasOnly(['name', 'fileId', 'mimeType'])
           && c.fileId is string && c.fileId.matches('^[A-Za-z0-9_-]{10,64}$')
-          && c.get('name', '') is string && c.get('name', '').size() <= 200);
+          && sMax(c.get('name', ''), 200));
       }
       function agentOk() {
         let d = request.resource.data;
-        return d.name is string && d.name.size() > 0 && d.name.size() <= 120
+        return sReq(d.name, 120)
           && d.agency in ['property', 'travel', 'mm2h', 'other']
-          && d.get('agencyOther', '') is string && d.get('agencyOther', '').size() <= 60
+          && sMax(d.get('agencyOther', ''), 60)
           && (d.agency != 'other' || d.get('agencyOther', '').size() > 0)
-          && d.mobile is string && d.mobile.size() > 0 && d.mobile.size() <= 30
-          && d.get('company', '') is string && d.get('company', '').size() <= 120
-          && d.get('email', '') is string && d.get('email', '').size() <= 120
-          && d.get('address', '') is string && d.get('address', '').size() <= 500
-          && d.get('licenseNo', '') is string && d.get('licenseNo', '').size() <= 60
-          && d.get('remarks', '') is string && d.get('remarks', '').size() <= 1000
-          && d.get('bankName', '') is string && d.get('bankName', '').size() <= 60
+          && sReq(d.mobile, 30)
+          && sMax(d.get('company', ''), 120)
+          && sMax(d.get('email', ''), 120)
+          && sMax(d.get('address', ''), 500)
+          && sMax(d.get('licenseNo', ''), 60)
+          && sMax(d.get('remarks', ''), 1000)
+          && sMax(d.get('bankName', ''), 60)
           && d.get('acctLast4', '') is string && d.get('acctLast4', '').matches('^[0-9]{0,4}$')
           && d.get('active', true) is bool
           && cardOk('cardFront') && cardOk('cardBack')
@@ -1800,7 +1812,7 @@ service cloud.firestore {
           && d.updatedBy == request.auth.uid;
       }
       // Draft 0.95: a commission rate is empty (null) or 0 to 100 %
-      function pctOk(v) { return v == null || (v is number && v >= 0 && v <= 100); }
+      function pctOk(v) { return v == null || (nNeg(v) && v <= 100); }
       function histPath(rev) { return /databases/$(database)/documents/agents/$(agentId)/commission/$(string(rev)); }
       // Draft 0.95: rates unchanged -> commRev unchanged; changed -> commRev + 1 and its history line written in the same save
       function commOk(oldD, oldM, oldY, oldRev) {
@@ -1812,7 +1824,7 @@ service cloud.firestore {
       allow create: if can('agents.edit') && newKeysOnly(agentKeys()) && agentOk()
         && request.resource.data.createdBy == request.auth.uid
         && commOk(null, null, null, 0);
-      allow update: if can('agents.edit') && request.resource.data.keys().hasOnly(agentKeys()) && agentOk()
+      allow update: if can('agents.edit') && newKeysOnly(agentKeys()) && agentOk()
         && request.resource.data.createdBy == resource.data.createdBy
         && request.resource.data.createdAt == resource.data.createdAt
         && commOk(resource.data.get('commDaily', null), resource.data.get('commMonthly', null), resource.data.get('commYearly', null), resource.data.get('commRev', 0));
@@ -1821,14 +1833,14 @@ service cloud.firestore {
       match /commission/{rev} {
         allow read: if !isAI() && (canAny(['agents.view', 'agents.edit', 'bookings.edit', 'bulkUpload.edit']) || finOrDir() || isOps() || can('bookingForms.view'));   // 1.10; 1.12
         allow create: if can('agents.edit')
-          && request.resource.data.keys().hasOnly(['rev', 'daily', 'monthly', 'yearly', 'prevDaily', 'prevMonthly', 'prevYearly', 'effectiveFrom', 'note', 'at', 'by', 'byName'])
-          && request.resource.data.get('yearly', null) == getAfter(/databases/$(database)/documents/agents/$(agentId)).data.get('commYearly', null)   // 1.10
-          && rev == string(getAfter(/databases/$(database)/documents/agents/$(agentId)).data.get('commRev', 0))
-          && request.resource.data.rev == getAfter(/databases/$(database)/documents/agents/$(agentId)).data.get('commRev', 0)
-          && request.resource.data.daily == getAfter(/databases/$(database)/documents/agents/$(agentId)).data.get('commDaily', null)
-          && request.resource.data.monthly == getAfter(/databases/$(database)/documents/agents/$(agentId)).data.get('commMonthly', null)
+          && newKeysOnly(['rev', 'daily', 'monthly', 'yearly', 'prevDaily', 'prevMonthly', 'prevYearly', 'effectiveFrom', 'note', 'at', 'by', 'byName'])
+          && request.resource.data.get('yearly', null) == getAfter(docPath('agents', agentId)).data.get('commYearly', null)   // 1.10
+          && rev == string(getAfter(docPath('agents', agentId)).data.get('commRev', 0))
+          && request.resource.data.rev == getAfter(docPath('agents', agentId)).data.get('commRev', 0)
+          && request.resource.data.daily == getAfter(docPath('agents', agentId)).data.get('commDaily', null)
+          && request.resource.data.monthly == getAfter(docPath('agents', agentId)).data.get('commMonthly', null)
           && request.resource.data.effectiveFrom is string && request.resource.data.effectiveFrom.matches('^[0-9]{4}-[0-9]{2}-[0-9]{2}$')
-          && request.resource.data.get('note', '') is string && request.resource.data.get('note', '').size() <= 200
+          && sMax(request.resource.data.get('note', ''), 200)
           && request.resource.data.by == request.auth.uid;
         allow update: if false;
         allow delete: if isDirector();
@@ -1836,9 +1848,9 @@ service cloud.firestore {
       match /private/{docId} {
         allow read: if docId == 'bank' && (can('agents.edit') || finView());
         allow create, update: if docId == 'bank' && can('agents.edit')
-          && request.resource.data.keys().hasOnly(['bank', 'holder', 'accountNo', 'updatedAt', 'updatedBy'])
-          && request.resource.data.get('bank', '') is string && request.resource.data.get('bank', '').size() <= 60
-          && request.resource.data.get('holder', '') is string && request.resource.data.get('holder', '').size() <= 120
+          && newKeysOnly(['bank', 'holder', 'accountNo', 'updatedAt', 'updatedBy'])
+          && sMax(request.resource.data.get('bank', ''), 60)
+          && sMax(request.resource.data.get('holder', ''), 120)
           && request.resource.data.get('accountNo', '') is string && request.resource.data.get('accountNo', '').matches('^[0-9]{0,20}$')
           && request.resource.data.updatedBy == request.auth.uid;
         allow delete: if isDirector();
@@ -1856,42 +1868,42 @@ service cloud.firestore {
       }
       // An unpaid or cancelled line as the booking side writes it (never a payment)
       function lineOk() {
-        let d = request.resource.data;
+        let d = nd();
         return d.keys().hasOnly(lineKeys()) && !('paid' in d)
           && d.status in ['unpaid', 'cancelled'] && d.bookingId == bookingId
           && d.agentId is string && d.agentId.size() > 0
           && d.rentType in ['Daily', 'Monthly', 'Yearly']
-          && (d.rate == null || (d.rate is number && d.rate >= 0 && d.rate <= 100))
-          && d.base is number && d.amount is number && d.amount >= 0
-          && d.get('cancelReason', '') is string && d.get('cancelReason', '').size() <= 300
+          && (d.rate == null || (nNeg(d.rate) && d.rate <= 100))
+          && d.base is number && nNeg(d.amount)
+          && sMax(d.get('cancelReason', ''), 300)
           && d.updatedBy == request.auth.uid;
       }
       function bookingWriter() { return finOrDir() || isOps() || can('bookings.edit') || bulkEzee(); }   // 1.12: bulkEzee
       allow read: if !isAI() && (canAny(['agents.view', 'agents.edit', 'bookings.view', 'bookings.edit', 'bulkUpload.edit']) || finOrDir() || isOps() || can('bookingForms.view'));
       // The booking form (new line) and booking edits (worked out again, cancelled, restored)
-      allow create: if lineOk() && request.resource.data.status == 'unpaid' && request.resource.data.createdBy == request.auth.uid && bookingWriter();
+      allow create: if lineOk() && nd().status == 'unpaid' && nd().createdBy == request.auth.uid && bookingWriter();
       allow update: if resource.data.status != 'paid' && lineOk() && bookingWriter();
       // A paid line: the booking side only marks that the booking changed after payment
       allow update: if resource.data.status == 'paid' && changed().hasOnly(['bookingChanged', 'bookingChangedAt', 'bookingChangeNote', 'updatedAt', 'updatedBy'])
-        && request.resource.data.bookingChanged == true && request.resource.data.get('bookingChangeNote', '') is string
-        && request.resource.data.get('bookingChangeNote', '').size() <= 300 && request.resource.data.updatedBy == request.auth.uid && bookingWriter();
+        && nd().bookingChanged == true && nd().get('bookingChangeNote', '') is string
+        && nd().get('bookingChangeNote', '').size() <= 300 && nd().updatedBy == request.auth.uid && bookingWriter();
       // Accounting and Directors: mark paid. Date, amount, bank ref and the pay slip (Google Drive file) are required.
-      allow update: if resource.data.status == 'unpaid' && request.resource.data.status == 'paid'
-        && changed().hasOnly(['status', 'paid', 'updatedAt', 'updatedBy']) && request.resource.data.updatedBy == request.auth.uid
-        && request.resource.data.paid is map
-        && request.resource.data.paid.keys().hasOnly(['date', 'amount', 'bankRef', 'note', 'slip', 'at', 'by', 'byName'])
-        && request.resource.data.paid.date is string && request.resource.data.paid.date.matches('^[0-9]{4}-[0-9]{2}-[0-9]{2}$')
-        && request.resource.data.paid.amount is number && request.resource.data.paid.amount > 0
-        && request.resource.data.paid.bankRef is string && request.resource.data.paid.bankRef.size() > 0 && request.resource.data.paid.bankRef.size() <= 100
-        && request.resource.data.paid.slip is map && request.resource.data.paid.slip.fileId is string
-        && request.resource.data.paid.slip.fileId.matches('^[A-Za-z0-9_-]{10,64}$')
-        && request.resource.data.paid.by == request.auth.uid
+      allow update: if resource.data.status == 'unpaid' && nd().status == 'paid'
+        && changed().hasOnly(['status', 'paid', 'updatedAt', 'updatedBy']) && nd().updatedBy == request.auth.uid
+        && nd().paid is map
+        && nd().paid.keys().hasOnly(['date', 'amount', 'bankRef', 'note', 'slip', 'at', 'by', 'byName'])
+        && nd().paid.date is string && nd().paid.date.matches('^[0-9]{4}-[0-9]{2}-[0-9]{2}$')
+        && nd().paid.amount is number && nd().paid.amount > 0
+        && sReq(nd().paid.bankRef, 100)
+        && nd().paid.slip is map && nd().paid.slip.fileId is string
+        && nd().paid.slip.fileId.matches('^[A-Za-z0-9_-]{10,64}$')
+        && nd().paid.by == request.auth.uid
         && finOrDir();
       // Directors: undo a payment (back to unpaid) with a reason, kept as lastUndo
-      allow update: if resource.data.status == 'paid' && request.resource.data.status == 'unpaid'
-        && changed().hasOnly(['status', 'paid', 'lastUndo', 'updatedAt', 'updatedBy']) && !('paid' in request.resource.data)
-        && request.resource.data.lastUndo is map && request.resource.data.lastUndo.reason is string && request.resource.data.lastUndo.reason.size() > 0
-        && request.resource.data.updatedBy == request.auth.uid
+      allow update: if resource.data.status == 'paid' && nd().status == 'unpaid'
+        && changed().hasOnly(['status', 'paid', 'lastUndo', 'updatedAt', 'updatedBy']) && !('paid' in nd())
+        && nd().lastUndo is map && nd().lastUndo.reason is string && nd().lastUndo.reason.size() > 0
+        && nd().updatedBy == request.auth.uid
         && isDirector();
       allow delete: if false;
     }
@@ -1924,26 +1936,26 @@ service cloud.firestore {
     match /cohAssignments/{quarterId} {
       allow read: if anyStaff();
       allow write: if hrOrDir()
-        && request.resource.data.keys().hasOnly(['pairs', 'general', 'updatedBy', 'updatedByName', 'updatedAt'])   // general: Draft 0.92
+        && newKeysOnly(['pairs', 'general', 'updatedBy', 'updatedByName', 'updatedAt'])   // general: Draft 0.92
         && request.resource.data.pairs is map && request.resource.data.pairs.size() <= 300
-        && request.resource.data.get('general', []) is list && request.resource.data.get('general', []).size() <= 300
+        && lMax(request.resource.data.get('general', []), 300)
         && request.resource.data.updatedBy == request.auth.uid;
     }
     // Draft 0.93: COH rater groups (Settings), HR and Directors only
     match /cohGroups/{id} {
       allow read, delete: if hrOrDir();
       allow create, update: if hrOrDir()
-        && request.resource.data.keys().hasOnly(['name', 'members', 'updatedBy', 'updatedByName', 'updatedAt'])
-        && request.resource.data.name is string && request.resource.data.name.size() > 0 && request.resource.data.name.size() <= 60
-        && request.resource.data.members is list && request.resource.data.members.size() <= 300
+        && newKeysOnly(['name', 'members', 'updatedBy', 'updatedByName', 'updatedAt'])
+        && sReq(request.resource.data.name, 60)
+        && lMax(request.resource.data.members, 300)
         && request.resource.data.updatedBy == request.auth.uid;
     }
     // Draft 0.78: a pair with a housekeeper on either side must be one HR listed.
     function hkPairOk(quarterId, evaluatorId, evaluateeId) {
       let mine = myRec();
-      let other = /databases/$(database)/documents/users/$(evaluateeId);
+      let other = docPath('users', evaluateeId);
       let them = exists(other) ? get(other).data : {};
-      let assign = /databases/$(database)/documents/cohAssignments/$(quarterId);
+      let assign = docPath('cohAssignments', quarterId);
       let a = exists(assign) ? get(assign).data : {};
       let gen = a.get('general', []);
       let open = mine.get('role', '') != 'housekeeping' && mine.get('intern', false) != true && !(evaluatorId in gen)
@@ -1952,7 +1964,7 @@ service cloud.firestore {
     }
 
     match /cohEvaluations/{id} {
-      function evalDoc() { return /databases/$(database)/documents/cohEvaluations/$(id); }
+      function evalDoc() { return docPath('cohEvaluations', id); }
 
       // Director and HR always see every evaluation (Team overview monitoring), regardless of whether they hold the generic performance.edit tick — same…
       allow read: if (resource == null && anyStaff()) || isDirector() || isHR() || can('performance.edit')
@@ -1999,7 +2011,7 @@ service cloud.firestore {
 
     // KPI assignments: HR/Director create and edit; the employee and HR/Director read.
     function hrKpiFor(uid) {
-      let u = /databases/$(database)/documents/users/$(uid);
+      let u = docPath('users', uid);
       return isHR() && uid is string && uid != request.auth.uid
         && exists(u) && get(u).data.get('role', '') != 'director';
     }
@@ -2088,7 +2100,7 @@ service cloud.firestore {
 
       // One immutable snapshot per revision, written right before the correction above.
       match /revisions/{rev} {
-        allow read: if isDirector() || can('performance.edit') || get(/databases/$(database)/documents/performanceResults/$(id)).data.employeeId == request.auth.uid;
+        allow read: if isDirector() || can('performance.edit') || get(docPath('performanceResults', id)).data.employeeId == request.auth.uid;
         allow create: if isDirector();
         allow update, delete: if false;
       }
@@ -2177,20 +2189,20 @@ service cloud.firestore {
 
     // ================= Salary advances (Draft 0.42, 5 Nov 2026) =================
     // Data shape and flow: src/pages/HR/advances.js.
-    function hrPath(uid)    { return /databases/$(database)/documents/staffHR/$(uid); }
-    function limitPath(uid) { return /databases/$(database)/documents/advanceLimits/$(uid); }
-    function advPath(id)    { return /databases/$(database)/documents/advances/$(id); }
+    function hrPath(uid)    { return docPath('staffHR', uid); }
+    function limitPath(uid) { return docPath('advanceLimits', uid); }
+    function advPath(id)    { return docPath('advances', id); }
     // HR and Directors keep the details; HR can't change their own (a Director does).
-    function hrDetailsEditor(uid) { return hrOrDir(); }   // Draft 0.83: HR may edit their own row too
+    function hrDetailsEditor() { return hrOrDir(); }   // Draft 0.83: HR may edit their own row too (1.34: unused uid dropped)
 
     // IC, position and monthly salary. Never readable by the staff member.
     match /staffHR/{uid} {
       allow read: if hrOrDir();
-      allow create, update: if hrDetailsEditor(uid)
-        && request.resource.data.keys().hasOnly(['ic', 'position', 'salary', 'joinDate', 'updatedAt', 'updatedBy', 'updatedByName'])
+      allow create, update: if hrDetailsEditor()
+        && newKeysOnly(['ic', 'position', 'salary', 'joinDate', 'updatedAt', 'updatedBy', 'updatedByName'])
         && request.resource.data.ic is string && request.resource.data.position is string
-        && request.resource.data.salary is number && request.resource.data.salary >= 0
-        && request.resource.data.get('joinDate', '') is string && request.resource.data.get('joinDate', '').size() <= 10
+        && nNeg(request.resource.data.salary)
+        && sMax(request.resource.data.get('joinDate', ''), 10)
         && request.resource.data.updatedBy == request.auth.uid
         && getAfter(limitPath(uid)).data.limit == request.resource.data.salary * 0.5;
       allow delete: if false;
@@ -2198,56 +2210,56 @@ service cloud.firestore {
     // The advance limit (50% of the salary): the only part the person reads.
     match /advanceLimits/{uid} {
       allow read: if signedIn() && (request.auth.uid == uid || hrOrDir());
-      allow create, update: if hrDetailsEditor(uid)
-        && request.resource.data.keys().hasOnly(['limit', 'updatedAt'])
+      allow create, update: if hrDetailsEditor()
+        && newKeysOnly(['limit', 'updatedAt'])
         && request.resource.data.limit == getAfter(hrPath(uid)).data.salary * 0.5;
       allow delete: if false;
     }
 
     // Draft 1.22: staff claims (see the header). Cheap field checks first, role checks last.
     match /claims/{id} {
-      function grows()     { return request.resource.data.history is list && request.resource.data.history.size() == resource.data.history.size() + 1; }
-      function from(a, b)  { return resource.data.status == a && request.resource.data.status == b; }
+      function grows()     { return nd().history is list && nd().history.size() == resource.data.history.size() + 1; }
+      function from(a, b)  { return resource.data.status == a && nd().status == b; }
       function onlyKeys(k) { return changed().hasOnly(['status', 'history', 'updatedAt'].concat(k)); }
       function mine()      { return signedIn() && resource.data.uid == request.auth.uid; }
       function dirOn()     { return !exists(/databases/$(database)/documents/config/claims) || get(/databases/$(database)/documents/config/claims).data.get('directorApproval', true) == true; }
       function claimsFull() { return anyStaff() && can('claims.edit'); }
 
       allow read: if mine() || isDirector() || (anyStaff() && can('claims.view'));
-      allow create: if signedIn() && request.resource.data.uid == request.auth.uid && anyStaff()
+      allow create: if signedIn() && nd().uid == request.auth.uid && anyStaff()
         && newKeysOnly(['ref', 'uid', 'name', 'type', 'amount', 'date', 'description', 'receiptsLink', 'status', 'history', 'createdAt', 'updatedAt'])
-        && request.resource.data.status == (dirOn() ? 'submitted' : 'checking')
-        && request.resource.data.ref is string && request.resource.data.name is string
-        && request.resource.data.type in ['transport', 'medical', 'meals', 'entertainment', 'supplies', 'other']
-        && request.resource.data.amount is number && request.resource.data.amount > 0 && request.resource.data.amount < 1000000
-        && request.resource.data.date is string && request.resource.data.date.size() == 10
-        && request.resource.data.description is string && request.resource.data.description.size() > 0 && request.resource.data.description.size() <= 1000
-        && request.resource.data.receiptsLink is string && request.resource.data.receiptsLink.size() > 0
-        && request.resource.data.history is list && request.resource.data.history.size() == 1;
+        && nd().status == (dirOn() ? 'submitted' : 'checking')
+        && nd().ref is string && nd().name is string
+        && nd().type in ['transport', 'medical', 'meals', 'entertainment', 'supplies', 'other']
+        && nd().amount is number && nd().amount > 0 && nd().amount < 1000000
+        && nd().date is string && nd().date.size() == 10
+        && sReq(nd().description, 1000)
+        && nd().receiptsLink is string && nd().receiptsLink.size() > 0
+        && nd().history is list && nd().history.size() == 1;
       // Staff: withdraw their own claim before it is paid or rejected.
       allow update: if mine() && (from('submitted', 'withdrawn') || from('checking', 'withdrawn')) && grows() && onlyKeys(['withdrawnAt']);
       // Director: approve (submitted -> checking) or reject with a reason.
       allow update: if from('submitted', 'checking') && grows() && onlyKeys(['approvedAt', 'approvedBy', 'approvedByName'])
-        && request.resource.data.approvedBy == request.auth.uid && isDirector();
+        && nd().approvedBy == request.auth.uid && isDirector();
       allow update: if from('submitted', 'rejected') && grows() && onlyKeys(['rejectReason', 'rejectedAt', 'rejectedBy', 'rejectedByName'])
-        && request.resource.data.rejectReason is string && request.resource.data.rejectReason.size() > 0 && request.resource.data.rejectReason.size() <= 1000
-        && request.resource.data.rejectedBy == request.auth.uid && isDirector();
+        && sReq(nd().rejectReason, 1000)
+        && nd().rejectedBy == request.auth.uid && isDirector();
       // Finance (Claims Full): reject with a reason, or mark paid with the date, how, reference and the Drive link of the payment slip.
       allow update: if from('checking', 'rejected') && grows() && onlyKeys(['rejectReason', 'rejectedAt', 'rejectedBy', 'rejectedByName'])
-        && request.resource.data.rejectReason is string && request.resource.data.rejectReason.size() > 0 && request.resource.data.rejectReason.size() <= 1000
-        && request.resource.data.rejectedBy == request.auth.uid && claimsFull();
+        && sReq(nd().rejectReason, 1000)
+        && nd().rejectedBy == request.auth.uid && claimsFull();
       allow update: if from('checking', 'paid') && grows() && onlyKeys(['payDate', 'payMethod', 'payRef', 'paySlipLink', 'paidAt', 'paidBy', 'paidByName'])
-        && request.resource.data.payMethod in ['bank', 'tng', 'cash']
-        && request.resource.data.payDate is string && request.resource.data.payDate.size() == 10
-        && request.resource.data.payRef is string && request.resource.data.payRef.size() <= 120
-        && request.resource.data.paySlipLink is string && request.resource.data.paySlipLink.size() > 0
-        && request.resource.data.paidBy == request.auth.uid && claimsFull();
+        && nd().payMethod in ['bank', 'tng', 'cash']
+        && nd().payDate is string && nd().payDate.size() == 10
+        && sMax(nd().payRef, 120)
+        && nd().paySlipLink is string && nd().paySlipLink.size() > 0
+        && nd().paidBy == request.auth.uid && claimsFull();
       allow delete: if false;
     }
 
     match /advances/{id} {
-      function grows()    { return request.resource.data.history is list && request.resource.data.history.size() == resource.data.history.size() + 1; }
-      function from(a, b)  { return resource.data.status == a && request.resource.data.status == b; }
+      function grows()    { return nd().history is list && nd().history.size() == resource.data.history.size() + 1; }
+      function from(a, b)  { return resource.data.status == a && nd().status == b; }
       function onlyKeys(k) { return changed().hasOnly(['status', 'history', 'updatedAt'].concat(k)); }
       // HR moves a request on, never their own.
       function mover()     { return isHR() && resource.data.uid != request.auth.uid; }
@@ -2257,76 +2269,76 @@ service cloud.firestore {
 
       allow read: if hrOrDir() || (signedIn() && resource.data.uid == request.auth.uid);
       // Staff: their own request, Submitted, within 50% of the salary HR entered (no salary = refused). Not interns.
-      allow create: if anyStaff() && request.resource.data.uid == request.auth.uid
+      allow create: if anyStaff() && nd().uid == request.auth.uid
         && get(myRecord()).data.get('intern', false) != true
         && newKeysOnly(['ref', 'uid', 'name', 'amount', 'reason', 'neededBy', 'status', 'history', 'createdAt', 'updatedAt'])
-        && request.resource.data.status == 'submitted'
-        && request.resource.data.ref is string && request.resource.data.name is string
-        && request.resource.data.amount is number && request.resource.data.amount > 0
+        && nd().status == 'submitted'
+        && nd().ref is string && nd().name is string
+        && nd().amount is number && nd().amount > 0
         && exists(hrPath(request.auth.uid))
-        && request.resource.data.amount <= get(hrPath(request.auth.uid)).data.salary * 0.5
-        && request.resource.data.reason is string && request.resource.data.reason.size() > 0 && request.resource.data.reason.size() <= 1000
-        && (!('neededBy' in request.resource.data) || request.resource.data.neededBy is string)
-        && request.resource.data.history is list && request.resource.data.history.size() == 1;
+        && nd().amount <= get(hrPath(request.auth.uid)).data.salary * 0.5
+        && sReq(nd().reason, 1000)
+        && (!('neededBy' in nd()) || nd().neededBy is string)
+        && nd().history is list && nd().history.size() == 1;
       // HR: make the form for a staff member (byHR), straight at Reviewed; form/main and signatureUses in the same save.
-      allow create: if isHR() && request.resource.data.uid != request.auth.uid
-        && request.resource.data.byHR == true
-        && get(/databases/$(database)/documents/users/$(request.resource.data.uid)).data.get('intern', false) != true
+      allow create: if isHR() && nd().uid != request.auth.uid
+        && nd().byHR == true
+        && get(docPath('users', nd().uid)).data.get('intern', false) != true
         && newKeysOnly(['ref', 'uid', 'name', 'amount', 'reason', 'description', 'status', 'byHR', 'approvedAmount', 'reviewedAt',
           'reviewedBy', 'reviewedByName', 'reviewedDate', 'chloeTold', 'history', 'createdAt', 'updatedAt'])
-        && request.resource.data.status == 'reviewed'
-        && request.resource.data.ref is string && request.resource.data.name is string
-        && request.resource.data.amount is number && request.resource.data.amount > 0
-        && request.resource.data.approvedAmount == request.resource.data.amount
-        && exists(hrPath(request.resource.data.uid))
-        && request.resource.data.amount <= get(hrPath(request.resource.data.uid)).data.salary * 0.5
-        && request.resource.data.reason is string && request.resource.data.reason.size() > 0 && request.resource.data.reason.size() <= 1000
-        && (!('description' in request.resource.data) || (request.resource.data.description is string && request.resource.data.description.size() <= 1000))
-        && request.resource.data.reviewedBy == request.auth.uid
-        && request.resource.data.chloeTold.by == request.auth.uid
-        && request.resource.data.history is list && request.resource.data.history.size() == 1
+        && nd().status == 'reviewed'
+        && nd().ref is string && nd().name is string
+        && nd().amount is number && nd().amount > 0
+        && nd().approvedAmount == nd().amount
+        && exists(hrPath(nd().uid))
+        && nd().amount <= get(hrPath(nd().uid)).data.salary * 0.5
+        && sReq(nd().reason, 1000)
+        && (!('description' in nd()) || (sMax(nd().description, 1000)))
+        && nd().reviewedBy == request.auth.uid
+        && nd().chloeTold.by == request.auth.uid
+        && nd().history is list && nd().history.size() == 1
         && existsAfter(sub('form', 'main'))
-        && existsAfter(/databases/$(database)/documents/signatureUses/$(id));
+        && existsAfter(docPath('signatureUses', id));
       // Staff: withdraw while Submitted.
       allow update: if mine() && from('submitted', 'withdrawn')
         && onlyKeys(['withdrawnAt']) && grows();
       // HR: reject with a reason, at Submitted or Signed.
       allow update: if mover() && (from('submitted', 'rejected') || from('signed', 'rejected')) && grows()
         && onlyKeys(['rejectReason', 'rejectedAt', 'rejectedBy', 'rejectedByName'])
-        && request.resource.data.rejectReason is string && request.resource.data.rejectReason.size() > 0
-        && request.resource.data.rejectedBy == request.auth.uid;
+        && nd().rejectReason is string && nd().rejectReason.size() > 0
+        && nd().rejectedBy == request.auth.uid;
       // HR: review (within the limit, Director told; form and signature-use line written in the same batch).
       allow update: if mover() && from('submitted', 'reviewed') && grows()
         && onlyKeys(['approvedAmount', 'reviewedAt', 'reviewedBy', 'reviewedByName', 'reviewedDate', 'chloeTold'])
-        && request.resource.data.approvedAmount is number && request.resource.data.approvedAmount > 0
-        && request.resource.data.approvedAmount <= limitOfOwner()
-        && request.resource.data.reviewedBy == request.auth.uid
-        && request.resource.data.chloeTold.by == request.auth.uid
+        && nd().approvedAmount is number && nd().approvedAmount > 0
+        && nd().approvedAmount <= limitOfOwner()
+        && nd().reviewedBy == request.auth.uid
+        && nd().chloeTold.by == request.auth.uid
         && existsAfter(sub('form', 'main'))
-        && existsAfter(/databases/$(database)/documents/signatureUses/$(id));
+        && existsAfter(docPath('signatureUses', id));
       // Staff: sign (drawn on screen or a photo of the signed paper form, saved in signed/main in the same batch).
       allow update: if mine() && from('reviewed', 'signed') && grows()
         && resource.data.get('byHR', false) != true
         && onlyKeys(['signMethod', 'signedAt'])
-        && request.resource.data.signMethod in ['drawn', 'upload']
+        && nd().signMethod in ['drawn', 'upload']
         && existsAfter(sub('signed', 'main'));
       // HR: signed outside the PMS; the fully signed document (signed/copy) is required.
       allow update: if mover() && from('reviewed', 'signed') && grows()
         && onlyKeys(['signMethod', 'signedAt', 'signedCopyAt'])
-        && request.resource.data.signMethod == 'outside'
+        && nd().signMethod == 'outside'
         && existsAfter(sub('signed', 'main')) && existsAfter(sub('signed', 'copy'));
       // HR: add or replace the fully signed document later (status unchanged).
       allow update: if mover() && resource.data.status in ['signed', 'approved', 'paid']
-        && request.resource.data.status == resource.data.status && grows()
+        && nd().status == resource.data.status && grows()
         && onlyKeys(['signedCopyAt']) && existsAfter(sub('signed', 'copy'));
       // HR: approve (pending payment), then paid with type, date and screenshot.
       allow update: if mover() && from('signed', 'approved') && grows()
         && onlyKeys(['approvedAt', 'approvedBy', 'approvedByName'])
-        && request.resource.data.approvedBy == request.auth.uid;
+        && nd().approvedBy == request.auth.uid;
       allow update: if mover() && from('approved', 'paid') && grows()
         && onlyKeys(['paidDate', 'paymentType', 'paidAt', 'paidBy', 'paidByName'])
-        && request.resource.data.paidDate is string && request.resource.data.paidBy == request.auth.uid
-        && request.resource.data.paymentType in ['tng', 'bank']
+        && nd().paidDate is string && nd().paidBy == request.auth.uid
+        && nd().paymentType in ['tng', 'bank']
         && existsAfter(sub('payment', 'main'));
       allow delete: if false;
 
@@ -2338,21 +2350,21 @@ service cloud.firestore {
             || get(advPath(id)).data.status == 'submitted')
           && getAfter(advPath(id)).data.uid != request.auth.uid
           && getAfter(advPath(id)).data.status == 'reviewed'
-          && request.resource.data.uid == getAfter(advPath(id)).data.uid
-          && request.resource.data.createdBy == request.auth.uid
-          && request.resource.data.signature == get(/databases/$(database)/documents/signatures/director).data.image;
+          && nd().uid == getAfter(advPath(id)).data.uid
+          && nd().createdBy == request.auth.uid
+          && nd().signature == get(/databases/$(database)/documents/signatures/director).data.image;
         allow update, delete: if false;
       }
       // How it was signed (main) and the fully signed document (copy): the staff member, HR and Directors read.
       match /signed/{doc} {
-        function isImage() { return request.resource.data.image is string && request.resource.data.image.size() < 700000; }
+        function isImage() { return nd().image is string && nd().image.size() < 700000; }
         allow read: if hrOrDir() || (signedIn() && get(advPath(id)).data.uid == request.auth.uid);
-        allow create: if doc == 'main' && request.resource.data.by == request.auth.uid
+        allow create: if doc == 'main' && nd().by == request.auth.uid
           && get(advPath(id)).data.status == 'reviewed' && getAfter(advPath(id)).data.status == 'signed'
-          && ((get(advPath(id)).data.uid == request.auth.uid && request.resource.data.method in ['drawn', 'upload'] && isImage())
-            || (isHR() && get(advPath(id)).data.uid != request.auth.uid && request.resource.data.method == 'outside'));
+          && ((get(advPath(id)).data.uid == request.auth.uid && nd().method in ['drawn', 'upload'] && isImage())
+            || (isHR() && get(advPath(id)).data.uid != request.auth.uid && nd().method == 'outside'));
         allow create, update: if doc == 'copy' && isHR() && get(advPath(id)).data.uid != request.auth.uid
-          && request.resource.data.by == request.auth.uid && isImage()
+          && nd().by == request.auth.uid && isImage()
           && getAfter(advPath(id)).data.status in ['signed', 'approved', 'paid'];
         allow delete: if false;
       }
@@ -2360,8 +2372,8 @@ service cloud.firestore {
       match /payment/{doc} {
         allow read: if hrOrDir();
         allow create: if isHR() && doc == 'main' && get(advPath(id)).data.uid != request.auth.uid
-          && request.resource.data.by == request.auth.uid
-          && request.resource.data.image is string && request.resource.data.image.size() < 700000
+          && nd().by == request.auth.uid
+          && nd().image is string && nd().image.size() < 700000
           && get(advPath(id)).data.status == 'approved' && getAfter(advPath(id)).data.status == 'paid';
         allow update, delete: if false;
       }
@@ -2369,9 +2381,9 @@ service cloud.firestore {
       match /notes/{noteId} {
         allow read: if isDirector() || (isHR() && get(advPath(id)).data.uid != request.auth.uid);
         allow create: if isHR() && get(advPath(id)).data.uid != request.auth.uid
-          && request.resource.data.keys().hasOnly(['text', 'byName', 'byUid', 'createdAt'])
-          && request.resource.data.byUid == request.auth.uid
-          && request.resource.data.text is string && request.resource.data.text.size() > 0 && request.resource.data.text.size() <= 1000;
+          && newKeysOnly(['text', 'byName', 'byUid', 'createdAt'])
+          && nd().byUid == request.auth.uid
+          && sReq(nd().text, 1000);
         allow update, delete: if false;
       }
     }
@@ -2380,8 +2392,8 @@ service cloud.firestore {
     match /signatures/{id} {
       allow read: if hrOrDir();
       allow create, update: if hrOrDir() && id == 'director'
-        && request.resource.data.keys().hasOnly(['signerName', 'image', 'updatedAt', 'updatedBy', 'updatedByName'])
-        && request.resource.data.signerName is string && request.resource.data.signerName.size() > 0 && request.resource.data.signerName.size() <= 100
+        && newKeysOnly(['signerName', 'image', 'updatedAt', 'updatedBy', 'updatedByName'])
+        && sReq(request.resource.data.signerName, 100)
         && request.resource.data.image is string && request.resource.data.image.size() < 700000
         && request.resource.data.updatedBy == request.auth.uid;
       allow delete: if false;
@@ -2390,7 +2402,7 @@ service cloud.firestore {
     match /signatureUses/{id} {
       allow read: if hrOrDir();
       allow create: if isHR()
-        && request.resource.data.keys().hasOnly(['advanceId', 'ref', 'staffName', 'signerName', 'createdBy', 'createdByName', 'at'])
+        && newKeysOnly(['advanceId', 'ref', 'staffName', 'signerName', 'createdBy', 'createdByName', 'at'])
         && request.resource.data.advanceId == id && request.resource.data.createdBy == request.auth.uid
         && ((!exists(advPath(id)) && getAfter(advPath(id)).data.byHR == true) || get(advPath(id)).data.status == 'submitted')
         && getAfter(advPath(id)).data.status == 'reviewed';
@@ -2413,7 +2425,7 @@ service cloud.firestore {
         && (inArea
             ? (i is int && i >= -1 && i < attPlaces().size() && attNear(lat, lng, attSpot(i))
                 && (name == null || name == (i == -1 ? 'WIDEBED' : attSpot(i).name)))
-            : (attCfg().get('allowOffsite', true) == true && (name == null || (name is string && name.size() <= 200))));
+            : (attCfg().get('allowOffsite', true) == true && (name == null || (sMax(name, 200)))));
     }
     function attPad(n) { return n < 10 ? '0' + string(n) : string(n); }
     // The server's time in Malaysia (UTC+8, no daylight saving).
@@ -2427,22 +2439,46 @@ service cloud.firestore {
     }
     // Draft 0.59: a holiday counts for you unless HR left you out of it (exceptUids).
     function attHolidayForMe(date) {
-      let p = /databases/$(database)/documents/attendanceHolidays/$(date);
+      let p = docPath('attendanceHolidays', date);
       return exists(p) && !(request.auth.uid in get(p).data.get('exceptUids', []));
     }
-    function attWorkDay(date) {
-      return myNow().dayOfWeek() in attCfg().workDays && !attHolidayForMe(date);
+    // Draft 1.34 (from firestoer2): work days and late time come from attendanceSchedules (the person's own, else their
+    // role's, else 'default'; each a list of dated versions, the newest in force wins). No schedule: config/attendance as before.
+    function attVerOn(vs, t) {
+      let n = vs.size();
+      return n >= 1 && vs[n - 1].from <= t ? vs[n - 1].get('days', null)
+        : (n >= 2 && vs[n - 2].from <= t ? vs[n - 2].get('days', null)
+        : (n >= 3 && vs[n - 3].from <= t ? vs[n - 3].get('days', null) : null));
     }
-    function attLate(date) {
+    function attSchedDays(id) {
+      let p = docPath('attendanceSchedules', id);
+      return exists(p) ? attVerOn(get(p).data.get('versions', []), attToday()) : null;
+    }
+    function attMyDays() {
+      let u = attSchedDays('user_' + request.auth.uid);
+      return u != null ? u : attMyDeptDays();
+    }
+    function attMyDeptDays() {
+      let r = attSchedDays('role_' + string(role()));
+      return r != null ? r : attSchedDays('default');
+    }
+    function attPlan(date) {
+      let d = attMyDays();
       let t = myNow();
-      return attWorkDay(date) && t.hours() * 60 + t.minutes() > attCfg().lateAfterMin;
+      let k = string(t.dayOfWeek());
+      let work = (d != null ? k in d : t.dayOfWeek() in attCfg().workDays) && !attHolidayForMe(date);
+      return {'work': work, 'late': work && t.hours() * 60 + t.minutes() > (d != null ? d[k].l : attCfg().lateAfterMin)};
+    }
+    function attPlanOk(data) {
+      let p = attPlan(attToday());
+      return data.offDay == !p.work && ('session' in data || !p.late || data.late == true);
     }
     // Draft 0.52: the session before n (today, this person) exists and is clocked out.
     function attPrevId(n) {
       return n == 2 ? request.auth.uid + '_' + attToday() : request.auth.uid + '_' + attToday() + '_s' + string(n - 1);
     }
     function attPrevClosed(n) {
-      let p = /databases/$(database)/documents/attendance/$(attPrevId(n));
+      let p = docPath('attendance', attPrevId(n));
       return exists(p) && ('clockOut' in get(p).data);
     }
 
@@ -2457,35 +2493,34 @@ service cloud.firestore {
         && get(roleDoc(resource.data.role)).data.get('name', '').lower() == 'maintenance';
       // Clock in (Draft 0.52: several per day).
       allow create: if anyStaff()
-        && request.resource.data.keys().hasOnly(['uid', 'name', 'department', 'role', 'date', 'session', 'clockIn', 'clockInLat',
+        && newKeysOnly(['uid', 'name', 'department', 'role', 'date', 'session', 'clockIn', 'clockInLat',
              'clockInLng', 'clockInAccuracy', 'clockInDistance', 'clockInInArea', 'clockInMocked', 'late', 'lateReason', 'offDay',
              'status', 'platform', 'createdAt', 'updatedAt', 'clockInPlace', 'clockInPlaceIdx'])
-        && request.resource.data.uid == request.auth.uid
-        && request.resource.data.date == attToday()
-        && request.resource.data.clockIn == request.time
-        && request.resource.data.createdAt == request.time
-        && request.resource.data.updatedAt == request.time
-        && request.resource.data.clockInMocked == false
-        && attPlaceOk(request.resource.data.clockInLat, request.resource.data.clockInLng, request.resource.data.clockInInArea,
-             request.resource.data.get('clockInPlaceIdx', -1), request.resource.data.get('clockInPlace', null))
-        && request.resource.data.offDay == !attWorkDay(attToday())
-        && request.resource.data.late is bool
+        && nd().uid == request.auth.uid
+        && nd().date == attToday()
+        && nd().clockIn == request.time
+        && nd().createdAt == request.time
+        && nd().updatedAt == request.time
+        && nd().clockInMocked == false
+        && attPlaceOk(nd().clockInLat, nd().clockInLng, nd().clockInInArea,
+             nd().get('clockInPlaceIdx', -1), nd().get('clockInPlace', null))
+        && attPlanOk(nd())
+        && nd().late is bool
         && ((
-              !('session' in request.resource.data)
+              !('session' in nd())
               && id == request.auth.uid + '_' + attToday()
-              && (!attLate(attToday()) || request.resource.data.late == true)
-              && (request.resource.data.late == false
-                  || (request.resource.data.lateReason is string && request.resource.data.lateReason.size() >= 3
-                      && request.resource.data.lateReason.size() <= 300))
-              && request.resource.data.status == (request.resource.data.offDay ? 'offDay' : (request.resource.data.late ? 'late' : 'present'))
+              && (nd().late == false
+                  || (nd().lateReason is string && nd().lateReason.size() >= 3
+                      && nd().lateReason.size() <= 300))
+              && nd().status == (nd().offDay ? 'offDay' : (nd().late ? 'late' : 'present'))
             ) || (
-              request.resource.data.session is int
-              && request.resource.data.session >= 2 && request.resource.data.session <= 10
-              && id == request.auth.uid + '_' + attToday() + '_s' + string(request.resource.data.session)
-              && attPrevClosed(request.resource.data.session)
-              && request.resource.data.late == false
-              && !('lateReason' in request.resource.data)
-              && request.resource.data.status == (request.resource.data.offDay ? 'offDay' : 'present')
+              nd().session is int
+              && nd().session >= 2 && nd().session <= 10
+              && id == request.auth.uid + '_' + attToday() + '_s' + string(nd().session)
+              && attPrevClosed(nd().session)
+              && nd().late == false
+              && !('lateReason' in nd())
+              && nd().status == (nd().offDay ? 'offDay' : 'present')
             ));
       // Clock out: once, the same Malaysia day, with the server's time (in the area, or Off-site if allowed: Draft 0.54).
       allow update: if anyStaff()
@@ -2493,42 +2528,62 @@ service cloud.firestore {
         && ((
               resource.data.date == attToday()
               && !('clockOut' in resource.data)
-              && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['clockOut', 'clockOutLat', 'clockOutLng',
+              && changed().hasOnly(['clockOut', 'clockOutLat', 'clockOutLng',
                    'clockOutAccuracy', 'clockOutDistance', 'clockOutInArea', 'clockOutMocked', 'updatedAt', 'clockOutPlace', 'clockOutPlaceIdx'])
-              && request.resource.data.clockOut == request.time
-              && request.resource.data.updatedAt == request.time
-              && request.resource.data.clockOutMocked == false
-              && attPlaceOk(request.resource.data.clockOutLat, request.resource.data.clockOutLng, request.resource.data.clockOutInArea,
-                   request.resource.data.get('clockOutPlaceIdx', -1), request.resource.data.get('clockOutPlace', null))
+              && nd().clockOut == request.time
+              && nd().updatedAt == request.time
+              && nd().clockOutMocked == false
+              && attPlaceOk(nd().clockOutLat, nd().clockOutLng, nd().clockOutInArea,
+                   nd().get('clockOutPlaceIdx', -1), nd().get('clockOutPlace', null))
             ) || (
               'clockOut' in resource.data
               && !('workedMinutes' in resource.data)
-              && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['workedMinutes'])
-              && request.resource.data.workedMinutes is int
-              && request.resource.data.workedMinutes >= (resource.data.clockOut.toMillis() - resource.data.clockIn.toMillis()) / 60000 - 1
-              && request.resource.data.workedMinutes <= (resource.data.clockOut.toMillis() - resource.data.clockIn.toMillis()) / 60000 + 1
+              && changed().hasOnly(['workedMinutes'])
+              && nd().workedMinutes is int
+              && nd().workedMinutes >= (resource.data.clockOut.toMillis() - resource.data.clockIn.toMillis()) / 60000 - 1
+              && nd().workedMinutes <= (resource.data.clockOut.toMillis() - resource.data.clockIn.toMillis()) / 60000 + 1
             ));
       // Draft 0.51: HR / Director corrections (PMS Attendance page). Never their own record; the person and the date stay.
       allow create, update: if hrOrDir()
-        && request.resource.data.uid is string && request.resource.data.uid != request.auth.uid
-        && request.resource.data.date is string && request.resource.data.date.matches('^[0-9]{4}-[0-9]{2}-[0-9]{2}$')
-        && (id == request.resource.data.uid + '_' + request.resource.data.date
-            || id == request.resource.data.uid + '_' + request.resource.data.date + '_s' + string(request.resource.data.get('session', 0)))
-        && (resource == null || (resource.data.uid == request.resource.data.uid && resource.data.date == request.resource.data.date))
-        && request.resource.data.keys().hasOnly(['uid', 'name', 'department', 'role', 'date', 'session', 'clockIn', 'clockInLat', 'clockInLng',
+        && nd().uid is string && nd().uid != request.auth.uid
+        && nd().date is string && nd().date.matches('^[0-9]{4}-[0-9]{2}-[0-9]{2}$')
+        && (id == nd().uid + '_' + nd().date
+            || id == nd().uid + '_' + nd().date + '_s' + string(nd().get('session', 0)))
+        && (resource == null || (resource.data.uid == nd().uid && resource.data.date == nd().date))
+        && newKeysOnly(['uid', 'name', 'department', 'role', 'date', 'session', 'clockIn', 'clockInLat', 'clockInLng',
              'clockInAccuracy', 'clockInDistance', 'clockInInArea', 'clockInMocked', 'late', 'lateReason', 'offDay', 'status',
              'platform', 'createdAt', 'updatedAt', 'clockOut', 'clockOutLat', 'clockOutLng', 'clockOutAccuracy', 'clockOutDistance',
              'clockOutInArea', 'clockOutMocked', 'workedMinutes', 'editedBy', 'editedByName', 'editedAt', 'editNote',
              'clockInPlace', 'clockInPlaceIdx', 'clockOutPlace', 'clockOutPlaceIdx'])
-        && request.resource.data.clockIn is timestamp
-        && (!('clockOut' in request.resource.data)
-            || (request.resource.data.clockOut is timestamp && request.resource.data.clockOut > request.resource.data.clockIn))
-        && (!('workedMinutes' in request.resource.data) || request.resource.data.workedMinutes is int)
-        && request.resource.data.status in ['present', 'late', 'offDay']
-        && request.resource.data.editedBy == request.auth.uid
-        && request.resource.data.editedAt == request.time
-        && request.resource.data.editNote is string && request.resource.data.editNote.size() >= 3 && request.resource.data.editNote.size() <= 300;
+        && nd().clockIn is timestamp
+        && (!('clockOut' in nd())
+            || (nd().clockOut is timestamp && nd().clockOut > nd().clockIn))
+        && (!('workedMinutes' in nd()) || nd().workedMinutes is int)
+        && nd().status in ['present', 'late', 'offDay']
+        && nd().editedBy == request.auth.uid
+        && nd().editedAt == request.time
+        && nd().editNote is string && nd().editNote.size() >= 3 && nd().editNote.size() <= 300;
       allow delete: if false;
+      // Draft 1.34 (from firestoer2): one photo on your own late clock-in today (first session only), kept as a small image
+      match /files/{fid} {
+        function attRec() { return get(docPath('attendance', id)).data; }
+        allow read: if hrOrDir() || (anyStaff() && attRec().uid == request.auth.uid);
+        allow create: if anyStaff()
+          && fid == '1'
+          && newKeysOnly(['data', 'w', 'h', 'size', 'name', 'byUid', 'createdAt'])
+          && sMax(nd().data, 700000)
+          && nd().data.matches('^data:image/(jpeg|png|webp);base64,.*')
+          && nd().w is int && nd().h is int
+          && nd().size is int && nd().size <= 700000
+          && sMax(nd().name, 120)
+          && nd().byUid == request.auth.uid
+          && nd().createdAt == request.time
+          && attRec().uid == request.auth.uid
+          && attRec().late == true
+          && attRec().date == attToday()
+          && !('session' in attRec());
+        allow update, delete: if false;
+      }
     }
 
     // Public holidays, kept by HR on the PMS Attendance page. id = YYYY-MM-DD.
@@ -2536,9 +2591,9 @@ service cloud.firestore {
       allow read: if anyStaff();
       // Draft 0.59: exceptUids = staff left out of this holiday (empty or missing = everyone).
       allow create, update: if hrOrDir() && date.matches('^[0-9]{4}-[0-9]{2}-[0-9]{2}$')
-        && request.resource.data.keys().hasOnly(['name', 'exceptUids', 'addedBy', 'addedAt', 'updatedBy', 'updatedAt'])
-        && request.resource.data.name is string && request.resource.data.name.size() <= 80
-        && request.resource.data.get('exceptUids', []) is list && request.resource.data.get('exceptUids', []).size() <= 300;
+        && newKeysOnly(['name', 'exceptUids', 'addedBy', 'addedAt', 'updatedBy', 'updatedAt'])
+        && sMax(request.resource.data.name, 80)
+        && lMax(request.resource.data.get('exceptUids', []), 300);
       allow delete: if hrOrDir() && date.matches('^[0-9]{4}-[0-9]{2}-[0-9]{2}$');
     }
 
@@ -2546,9 +2601,9 @@ service cloud.firestore {
     match /config/attendance {
       allow read: if anyStaff();
       allow write: if hrOrDir()
-        && request.resource.data.keys().hasOnly(['officeName', 'address', 'lat', 'lng', 'radiusM', 'cosLat', 'workStartMin',
+        && newKeysOnly(['officeName', 'address', 'lat', 'lng', 'radiusM', 'cosLat', 'workStartMin',
              'workEndMin', 'lateAfterMin', 'workDays', 'allowOffsite', 'leaveEnabled', 'places', 'updatedBy', 'updatedAt'])
-        && request.resource.data.get('places', []) is list && request.resource.data.get('places', []).size() <= 30
+        && lMax(request.resource.data.get('places', []), 30)
         && request.resource.data.get('allowOffsite', true) is bool
         && request.resource.data.get('leaveEnabled', true) is bool   // Draft 1.14
         && request.resource.data.lat is number && request.resource.data.lng is number
@@ -2556,44 +2611,57 @@ service cloud.firestore {
         && request.resource.data.cosLat is number && request.resource.data.lateAfterMin is int && request.resource.data.workDays is list;
     }
 
+    // Draft 1.34 (from firestoer2): work schedules (HR). id = 'default', 'role_<role>' or 'user_<uid>'; versions = dated
+    // schedules ({ from, days: { '1'..'7': { l: late-after minutes, ... } } }), read by attPlan() above.
+    match /attendanceSchedules/{id} {
+      allow read: if anyStaff();
+      allow create, update: if hrOrDir()
+        && id.matches('^(default|role_[A-Za-z0-9_-]{1,80}|user_[A-Za-z0-9]{1,128})$')
+        && newKeysOnly(['kind', 'key', 'name', 'versions', 'updatedBy', 'updatedAt'])
+        && request.resource.data.versions is list && request.resource.data.versions.size() >= 1
+        && request.resource.data.versions.size() <= 60
+        && request.resource.data.updatedBy == request.auth.uid && request.resource.data.updatedAt == request.time;
+      allow delete: if hrOrDir();
+    }
+
     // ---------------- Staff Attendance: correction requests (Draft 1.14) ----------------
     // The app's "Request a correction" (Attendance details).
     match /attendanceCorrections/{id} {
       allow read: if hrOrDir() || (anyStaff() && resource.data.uid == request.auth.uid);
       allow create: if anyStaff()
-        && request.resource.data.keys().hasOnly(['uid', 'name', 'department', 'date', 'session', 'kind', 'proposedClockIn',
+        && newKeysOnly(['uid', 'name', 'department', 'date', 'session', 'kind', 'proposedClockIn',
              'proposedClockOut', 'note', 'status', 'createdAt', 'updatedAt'])
-        && request.resource.data.uid == request.auth.uid
-        && request.resource.data.name is string && request.resource.data.name.size() <= 120
-        && request.resource.data.department is string && request.resource.data.department.size() <= 120
-        && request.resource.data.date is string && request.resource.data.date.matches('^[0-9]{4}-[0-9]{2}-[0-9]{2}$')
-        && request.resource.data.session is int && request.resource.data.session >= 1 && request.resource.data.session <= 10
-        && request.resource.data.kind in ['clockIn', 'clockOut', 'missingOut', 'location', 'other']
-        && (!('proposedClockIn' in request.resource.data)
-            || (request.resource.data.proposedClockIn is string && request.resource.data.proposedClockIn.matches('^[0-2][0-9]:[0-5][0-9]$')))
-        && (!('proposedClockOut' in request.resource.data)
-            || (request.resource.data.proposedClockOut is string && request.resource.data.proposedClockOut.matches('^[0-2][0-9]:[0-5][0-9]$')))
-        && request.resource.data.note is string && request.resource.data.note.size() >= 5 && request.resource.data.note.size() <= 500
-        && request.resource.data.status == 'pending'
-        && request.resource.data.createdAt == request.time
-        && request.resource.data.updatedAt == request.time;
+        && nd().uid == request.auth.uid
+        && sMax(nd().name, 120)
+        && sMax(nd().department, 120)
+        && nd().date is string && nd().date.matches('^[0-9]{4}-[0-9]{2}-[0-9]{2}$')
+        && nd().session is int && nd().session >= 1 && nd().session <= 10
+        && nd().kind in ['clockIn', 'clockOut', 'missingOut', 'location', 'other']
+        && (!('proposedClockIn' in nd())
+            || (nd().proposedClockIn is string && nd().proposedClockIn.matches('^[0-2][0-9]:[0-5][0-9]$')))
+        && (!('proposedClockOut' in nd())
+            || (nd().proposedClockOut is string && nd().proposedClockOut.matches('^[0-2][0-9]:[0-5][0-9]$')))
+        && nd().note is string && nd().note.size() >= 5 && nd().note.size() <= 500
+        && nd().status == 'pending'
+        && nd().createdAt == request.time
+        && nd().updatedAt == request.time;
       // Withdraw your own while it is waiting.
       allow update: if anyStaff()
         && resource.data.uid == request.auth.uid && resource.data.status == 'pending'
         && changed().hasOnly(['status', 'updatedAt'])
-        && request.resource.data.status == 'withdrawn'
-        && request.resource.data.updatedAt == request.time;
+        && nd().status == 'withdrawn'
+        && nd().updatedAt == request.time;
       // HR / Directors answer someone else's: Fixed (done) or Declined (with a reason).
       allow update: if hrOrDir()
         && resource.data.uid != request.auth.uid && resource.data.status == 'pending'
         && changed().hasOnly(['status', 'resolvedBy', 'resolvedByName', 'resolvedAt', 'resolveNote', 'updatedAt'])
-        && request.resource.data.status in ['done', 'declined']
-        && request.resource.data.resolvedBy == request.auth.uid
-        && request.resource.data.resolvedByName is string && request.resource.data.resolvedByName.size() <= 120
-        && request.resource.data.resolvedAt == request.time
-        && request.resource.data.updatedAt == request.time
-        && request.resource.data.get('resolveNote', '') is string && request.resource.data.get('resolveNote', '').size() <= 300
-        && (request.resource.data.status == 'done' || request.resource.data.get('resolveNote', '').size() >= 3);
+        && nd().status in ['done', 'declined']
+        && nd().resolvedBy == request.auth.uid
+        && sMax(nd().resolvedByName, 120)
+        && nd().resolvedAt == request.time
+        && nd().updatedAt == request.time
+        && sMax(nd().get('resolveNote', ''), 300)
+        && (nd().status == 'done' || nd().get('resolveNote', '').size() >= 3);
       allow delete: if false;
     }
 
@@ -2607,93 +2675,112 @@ service cloud.firestore {
     match /config/leaveTypes {
       allow read: if anyStaff();
       allow write: if hrOrDir()
-        && request.resource.data.keys().hasOnly(['types', 'typeKeys', 'updatedBy', 'updatedByName', 'updatedAt'])
+        && newKeysOnly(['types', 'typeKeys', 'updatedBy', 'updatedByName', 'updatedAt'])
         && request.resource.data.types is list && request.resource.data.types.size() > 0 && request.resource.data.types.size() <= 30
-        && request.resource.data.typeKeys is list && request.resource.data.typeKeys.size() <= 60
+        && lMax(request.resource.data.typeKeys, 60)
         // a key once saved stays, so leave already saved under it stays valid
         && (resource == null || request.resource.data.typeKeys.hasAll(resource.data.get('typeKeys', [])))
         && request.resource.data.updatedBy == request.auth.uid
-        && request.resource.data.updatedByName is string && request.resource.data.updatedByName.size() <= 120
+        && sMax(request.resource.data.updatedByName, 120)
         && request.resource.data.updatedAt == request.time;
     }
 
     // ---------------- Staff Attendance: leave and MC (Draft 1.14) ----------------
     // Approved leave is shown as Leave and is not counted as Absent (app 1.5.0).
     function leaveOk(d) {
-      return d.name is string && d.name.size() <= 120
-        && d.department is string && d.department.size() <= 120
+      return sMax(d.name, 120)
+        && sMax(d.department, 120)
         && d.type is string && d.type in leaveTypeKeys()   // Draft 1.16: HR's own types too
         && d.from is string && d.from.matches('^[0-9]{4}-[0-9]{2}-[0-9]{2}$')
         && d.to is string && d.to.matches('^[0-9]{4}-[0-9]{2}-[0-9]{2}$')
         && d.to >= d.from
         && d.halfDay is bool && (d.halfDay == false || (d.from == d.to && d.days == 0.5))
         && d.days is number && d.days >= 0.5 && d.days <= 60
-        && d.note is string && d.note.size() <= 300
+        && sMax(d.note, 300)
         && d.createdAt == request.time && d.updatedAt == request.time;
     }
     match /attendanceLeave/{id} {
       allow read: if hrOrDir() || (anyStaff() && resource.data.uid == request.auth.uid);
       // Ask for your own leave.
       allow create: if anyStaff()
-        && request.resource.data.keys().hasOnly(['uid', 'name', 'department', 'type', 'from', 'to', 'halfDay', 'days', 'note',
+        && newKeysOnly(['uid', 'name', 'department', 'type', 'from', 'to', 'halfDay', 'days', 'note',
              'status', 'byHR', 'createdAt', 'updatedAt'])
-        && request.resource.data.uid == request.auth.uid
-        && request.resource.data.status == 'pending' && request.resource.data.byHR == false
-        && leaveOk(request.resource.data);
+        && nd().uid == request.auth.uid
+        && nd().status == 'pending' && nd().byHR == false
+        && leaveOk(nd());
       // HR / Directors add leave for someone else, approved at once.
       allow create: if hrOrDir()
-        && request.resource.data.keys().hasOnly(['uid', 'name', 'department', 'type', 'from', 'to', 'halfDay', 'days', 'note',
+        && newKeysOnly(['uid', 'name', 'department', 'type', 'from', 'to', 'halfDay', 'days', 'note',
              'status', 'byHR', 'resolvedBy', 'resolvedByName', 'resolvedAt', 'createdAt', 'updatedAt'])
-        && request.resource.data.uid is string && request.resource.data.uid != request.auth.uid
-        && request.resource.data.status == 'approved' && request.resource.data.byHR == true
-        && request.resource.data.resolvedBy == request.auth.uid
-        && request.resource.data.resolvedByName is string && request.resource.data.resolvedByName.size() <= 120
-        && request.resource.data.resolvedAt == request.time
-        && leaveOk(request.resource.data);
+        && nd().uid is string && nd().uid != request.auth.uid
+        && nd().status == 'approved' && nd().byHR == true
+        && nd().resolvedBy == request.auth.uid
+        && sMax(nd().resolvedByName, 120)
+        && nd().resolvedAt == request.time
+        && leaveOk(nd());
       // Withdraw your own while it is waiting.
       allow update: if anyStaff()
         && resource.data.uid == request.auth.uid && resource.data.status == 'pending'
         && changed().hasOnly(['status', 'updatedAt'])
-        && request.resource.data.status == 'withdrawn'
-        && request.resource.data.updatedAt == request.time;
+        && nd().status == 'withdrawn'
+        && nd().updatedAt == request.time;
       // HR / Directors: approve or decline someone else's waiting request, or cancel an approved one (a reason is needed to decline or cancel).
       allow update: if hrOrDir()
         && resource.data.uid != request.auth.uid
-        && ((resource.data.status == 'pending' && request.resource.data.status in ['approved', 'declined'])
-            || (resource.data.status == 'approved' && request.resource.data.status == 'cancelled'))
+        && ((resource.data.status == 'pending' && nd().status in ['approved', 'declined'])
+            || (resource.data.status == 'approved' && nd().status == 'cancelled'))
         && changed().hasOnly(['status', 'resolvedBy', 'resolvedByName', 'resolvedAt', 'resolveNote', 'updatedAt'])
-        && request.resource.data.resolvedBy == request.auth.uid
-        && request.resource.data.resolvedByName is string && request.resource.data.resolvedByName.size() <= 120
-        && request.resource.data.resolvedAt == request.time
-        && request.resource.data.updatedAt == request.time
-        && request.resource.data.get('resolveNote', '') is string && request.resource.data.get('resolveNote', '').size() <= 300
-        && (request.resource.data.status == 'approved' || request.resource.data.get('resolveNote', '').size() >= 3);
+        && nd().resolvedBy == request.auth.uid
+        && sMax(nd().resolvedByName, 120)
+        && nd().resolvedAt == request.time
+        && nd().updatedAt == request.time
+        && sMax(nd().get('resolveNote', ''), 300)
+        && (nd().status == 'approved' || nd().get('resolveNote', '').size() >= 3);
       allow delete: if false;
+      // Draft 1.34 (from firestoer2): up to 3 photos on a leave request (yours while pending; HR / Directors on someone else's)
+      match /files/{fid} {
+        function leaveAfter() { return getAfter(docPath('attendanceLeave', id)).data; }
+        allow read: if hrOrDir()
+          || (anyStaff() && get(docPath('attendanceLeave', id)).data.uid == request.auth.uid);
+        allow create: if anyStaff()
+          && fid in ['1', '2', '3']
+          && newKeysOnly(['data', 'w', 'h', 'size', 'name', 'byUid', 'createdAt'])
+          && sMax(nd().data, 700000)
+          && nd().data.matches('^data:image/(jpeg|png|webp);base64,.*')
+          && nd().w is int && nd().h is int
+          && nd().size is int && nd().size <= 700000
+          && sMax(nd().name, 120)
+          && nd().byUid == request.auth.uid
+          && nd().createdAt == request.time
+          && ((leaveAfter().uid == request.auth.uid && leaveAfter().status == 'pending')
+              || (hrOrDir() && leaveAfter().uid != request.auth.uid && leaveAfter().status in ['pending', 'approved']));
+        allow update, delete: if false;
+      }
     }
 
     // ---------------- Leave days per person (Draft 1.15) ----------------
     // Set by HR / Directors in the PMS; the attendance app reads your own to show days left.
     function leaveDaysOk(m) {
       return m is map && m.size() <= 30 && m.keys().hasOnly(leaveTypeKeys())   // Draft 1.16: HR's own types too
-        && (!('annual' in m) || (m.annual is number && m.annual >= 0 && m.annual <= 365))
-        && (!('mc' in m) || (m.mc is number && m.mc >= 0 && m.mc <= 365))
-        && (!('emergency' in m) || (m.emergency is number && m.emergency >= 0 && m.emergency <= 365))
-        && (!('unpaid' in m) || (m.unpaid is number && m.unpaid >= 0 && m.unpaid <= 365))
-        && (!('other' in m) || (m.other is number && m.other >= 0 && m.other <= 365));
+        && (!('annual' in m) || (nNeg(m.annual) && m.annual <= 365))
+        && (!('mc' in m) || (nNeg(m.mc) && m.mc <= 365))
+        && (!('emergency' in m) || (nNeg(m.emergency) && m.emergency <= 365))
+        && (!('unpaid' in m) || (nNeg(m.unpaid) && m.unpaid <= 365))
+        && (!('other' in m) || (nNeg(m.other) && m.other <= 365));
     }
     match /leaveEntitlements/{id} {
       // Your own by its id, so asking for a year HR hasn't set yet is allowed (it just doesn't exist).
       allow read: if hrOrDir() || (anyStaff() && id.matches(request.auth.uid + '_[0-9]{4}'));
       allow create, update: if hrOrDir()
-        && request.resource.data.keys().hasOnly(['uid', 'year', 'days', 'note', 'updatedBy', 'updatedByName', 'updatedAt'])
+        && newKeysOnly(['uid', 'year', 'days', 'note', 'updatedBy', 'updatedByName', 'updatedAt'])
         && request.resource.data.uid is string && request.resource.data.uid != request.auth.uid
         && request.resource.data.year is int && request.resource.data.year >= 2020 && request.resource.data.year <= 2100
         && id == request.resource.data.uid + '_' + string(request.resource.data.year)
         && (resource == null || (resource.data.uid == request.resource.data.uid && resource.data.year == request.resource.data.year))
         && leaveDaysOk(request.resource.data.days)
-        && request.resource.data.get('note', '') is string && request.resource.data.get('note', '').size() <= 300
+        && sMax(request.resource.data.get('note', ''), 300)
         && request.resource.data.updatedBy == request.auth.uid
-        && request.resource.data.updatedByName is string && request.resource.data.updatedByName.size() <= 120
+        && sMax(request.resource.data.updatedByName, 120)
         && request.resource.data.updatedAt == request.time;
       allow delete: if false;
     }

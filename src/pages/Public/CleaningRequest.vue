@@ -103,15 +103,16 @@
 
                   <!-- 2 Dec 2026 (Khairul): QR: pay first, then upload the screenshot (required). It goes to Offline Payments for checking. -->
                   <div class="pub-qr" v-if="form.payMethod === 'qr' && qrOk">
+                    <!-- 2 Dec 2026 (Khairul): the QR big and centred, the amount and who it is paid to under it -->
                     <div class="pub-qr-top">
                       <button type="button" class="pub-qr-img" @click="qrFull = true" aria-label="View the QR full screen"><img :src="info.pay.qr" alt="Widebed payment QR"></button>
                       <div class="pub-qr-info">
-                        <span class="pub-small">Pay to</span><b>{{ info.pay.accountName || 'Widebed' }}</b>
-                        <span class="pub-small">Amount</span><b class="pub-qr-amt">{{ 'RM ' + (amount || 0).toFixed(2) }}</b>
-                        <div class="pub-qr-acts">
-                          <a class="btn btn-sm" :href="info.pay.qr" :download="'Widebed-QR' + qrExt">Save QR</a>
-                          <button type="button" class="btn btn-sm" @click="qrFull = true">Full screen</button>
-                        </div>
+                        <b class="pub-qr-amt">{{ 'RM ' + (amount || 0).toFixed(2) }}</b>
+                        <span class="pub-small">to {{ info.pay.accountName || 'Widebed' }}</span>
+                      </div>
+                      <div class="pub-qr-acts">
+                        <a class="btn btn-sm" :href="info.pay.qr" :download="'Widebed-QR' + qrExt">Save QR</a>
+                        <button type="button" class="btn btn-sm" @click="qrFull = true">Full screen</button>
                       </div>
                     </div>
                     <ol class="pub-qr-steps">
@@ -120,6 +121,11 @@
                       <li>Upload the screenshot of your payment below.</li>
                     </ol>
                     <div class="field"><label class="req" for="pubSlip">Payment screenshot</label>
+                      <!-- 2 Dec 2026: a preview of the picked file (from the phone itself, nothing extra is downloaded) -->
+                      <div class="pub-slip-prev" v-if="slip.url">
+                        <button type="button" v-if="!slip.pdf" class="pub-slip-img" @click="slipFull = true" aria-label="View the screenshot full screen"><img :src="slip.url" alt="Your payment screenshot"></button>
+                        <a v-else class="pub-slip-pdf" :href="slip.url" target="_blank" rel="noopener">PDF · {{ slip.name }} <u>Open</u></a>
+                      </div>
                       <label class="pub-up" :class="{ done: slip.done, busy: slip.busy }" for="pubSlip">
                         <input id="pubSlip" type="file" accept="image/*,application/pdf" @change="pickSlip" :disabled="slip.busy">
                         <span v-if="slip.busy">{{ `Uploading… ${slip.pct}%` }}</span>
@@ -140,12 +146,21 @@
                 <p class="pub-small" v-if="info.note">{{ info.note }}</p>
                 <div class="pub-foot">
                   <button type="button" class="btn pub-back" @click="back()">Back</button>
-                  <button class="btn btn-primary pub-send" :disabled="busy">{{ busy ? 'Sending…' : 'Request cleaning' }}</button>
+                  <button class="btn btn-primary pub-send" :class="{ off: !canSend }" :disabled="busy || !canSend">{{ busy ? 'Sending…' : 'Request cleaning' }}</button>
                 </div>
+                <p class="pub-small pub-send-why" v-if="!busy && sendWhy">{{ sendWhy }}</p>
               </div>
             </form>
           </template>
           <p class="pub-small" v-else>You can ask for another cleaning once this one is done.</p>
+
+          <!-- The payment screenshot full screen -->
+          <div class="pub-full" v-if="slipFull && slip.url && !slip.pdf" role="dialog" aria-modal="true" aria-label="Payment screenshot" @click.self="slipFull = false">
+            <div class="pub-full-box">
+              <img class="pub-slip-big" :src="slip.url" alt="Your payment screenshot">
+              <button type="button" class="btn btn-primary" @click="slipFull = false">Close</button>
+            </div>
+          </div>
 
           <!-- The QR full screen (white, so another phone can scan it) -->
           <div class="pub-full" v-if="qrFull && info.pay && info.pay.qr" role="dialog" aria-modal="true" aria-label="Payment QR" @click.self="qrFull = false">
@@ -182,10 +197,19 @@ const dowOf = d => new Date(d + 'T00:00:00Z').getUTCDay();   // 0 = Sunday
 const sundayOf = d => addD(d, -dowOf(d));
 
 export default {
-  data() { return { STATUS_TEXT, DOW, PAY, PAY_TEXT, stage: 'loading', info: null, error: '', busy: false, step: 1, view: 'month', page: 0, slide: 'cal-next', touchX: null, touchY: 0, wheelAt: 0, qrFull: false, slip: { busy: false, done: false, pct: 0, name: '', error: '', payId: '', sig: '' }, form: { date: '', slotId: '', typeId: '', payMethod: '', phone: '', notes: '' } }; },
+  data() { return { STATUS_TEXT, DOW, PAY, PAY_TEXT, stage: 'loading', info: null, error: '', busy: false, step: 1, view: 'month', page: 0, slide: 'cal-next', touchX: null, touchY: 0, wheelAt: 0, qrFull: false, slipFull: false, slip: { busy: false, done: false, pct: 0, name: '', error: '', payId: '', sig: '', url: '', pdf: false }, form: { date: '', slotId: '', typeId: '', payMethod: '', phone: '', notes: '' } }; },
   created() { document.title = 'Cleaning request · Widebed'; this.load(); },
+  beforeUnmount() { if (this.slip.url) URL.revokeObjectURL(this.slip.url); },
   computed: {
     amount() { const a = this.info?.pay?.amount; return Number.isFinite(a) ? a : null; },
+    // 2 Dec 2026: Request cleaning stays grey until a payment is picked (and, for QR, the screenshot is uploaded)
+    sendWhy() {
+      if (!this.form.payMethod) return 'Choose how you will pay.';
+      if (this.form.payMethod === 'qr' && this.slip.busy) return 'Waiting for the screenshot to finish uploading…';
+      if (this.form.payMethod === 'qr' && !this.slip.done) return 'Upload the screenshot of your QR payment first.';
+      return '';
+    },
+    canSend() { return !this.sendWhy; },
     qrOk() { return !!(this.info?.pay?.qrOk && this.info.pay.qr); },
     qrExt() { return /^data:image\/jpe?g/.test(this.info?.pay?.qr || '') ? '.jpg' : '.png'; },
     pickedSlotText() {
@@ -238,6 +262,8 @@ export default {
       if (!/^image\//.test(file.type) && file.type !== 'application/pdf') return (s.error = 'Choose a picture or PDF of your payment.');
       if (file.size > 10 * 1024 * 1024) return (s.error = 'That file is too big (10 MB at most).');
       s.busy = true; s.pct = 0;
+      const was = { url: s.url, pdf: s.pdf };
+      s.url = URL.createObjectURL(file); s.pdf = file.type === 'application/pdf';
       try {
         const r = await fetch('/api/cleaning', { method: 'POST', headers: { 'Content-Type': 'application/json' },
           body: JSON.stringify({ action: 'slip', t: this.$route.params.token, name: file.name, mimeType: file.type, size: file.size, payId: s.payId, sig: s.sig }) });
@@ -252,7 +278,11 @@ export default {
           x.send(file);
         });
         Object.assign(s, { payId: j.payId, sig: j.sig, done: true, name: file.name });
-      } catch (err) { s.error = err.message; }
+        if (was.url) URL.revokeObjectURL(was.url);
+      } catch (err) {
+        s.error = err.message;
+        URL.revokeObjectURL(s.url); Object.assign(s, s.done ? was : { url: '', pdf: false });
+      }
       s.busy = false;
     },
     // One week (or month) back or forward; the grid slides the same way
@@ -310,8 +340,9 @@ export default {
           body: JSON.stringify({ t: this.$route.params.token, ...this.form, ...(qr ? { payId: this.slip.payId, sig: this.slip.sig } : {}) }) });
         const j = await r.json().catch(() => ({}));
         if (!r.ok) throw new Error(j.error || 'Your request could not be sent. Please try again.');
-        this.info = { ...this.info, last: j.last }; this.step = 1; this.qrFull = false;
-        this.slip = { busy: false, done: false, pct: 0, name: '', error: '', payId: '', sig: '' };
+        this.info = { ...this.info, last: j.last }; this.step = 1; this.qrFull = false; this.slipFull = false;
+        if (this.slip.url) URL.revokeObjectURL(this.slip.url);
+        this.slip = { busy: false, done: false, pct: 0, name: '', error: '', payId: '', sig: '', url: '', pdf: false };
         window.scrollTo({ top: 0, behavior: 'smooth' });
       } catch (e) { this.error = e.message; }
       this.busy = false;
@@ -393,16 +424,24 @@ export default {
 .pub-amt { font-size: 15px; color: var(--text); }
 .pub-pay.off { opacity: .5; cursor: not-allowed; }
 .pub-qr { margin-top: 12px; padding: 14px; border: 1px solid var(--border); border-radius: 12px; background: var(--surface); display: grid; gap: 12px; }
-.pub-qr-top { display: flex; gap: 14px; align-items: center; }
-.pub-qr-img { flex: none; width: 132px; height: 132px; padding: 6px; border: 1px solid var(--border); border-radius: 10px; background: #fff; cursor: zoom-in; }
-.pub-qr-img img { width: 100%; height: 100%; object-fit: contain; display: block; }
-.pub-qr-info { display: grid; gap: 1px; min-width: 0; font-size: 14px; }
-.pub-qr-info .pub-small + b { margin-bottom: 6px; overflow-wrap: anywhere; }
-.pub-qr-amt { font-size: 18px; }
-.pub-qr-acts { display: flex; gap: 8px; flex-wrap: wrap; margin-top: 4px; }
+.pub-qr-top { display: flex; flex-direction: column; align-items: center; gap: 10px; text-align: center; }
+.pub-qr-img { width: min(280px, 100%); padding: 8px; border: 1px solid var(--border); border-radius: 12px; background: #fff; cursor: zoom-in; }
+.pub-qr-img img { width: 100%; height: auto; max-height: 420px; object-fit: contain; display: block; }
+.pub-qr-info { display: grid; gap: 2px; min-width: 0; font-size: 14px; }
+.pub-qr-info .pub-small { overflow-wrap: anywhere; }
+.pub-qr-amt { font-size: 22px; }
+.pub-qr-acts { display: flex; gap: 8px; flex-wrap: wrap; justify-content: center; margin-top: 4px; }
 .pub-qr-acts .btn { text-decoration: none; }
 .pub-qr-steps { margin: 0; padding-left: 18px; font-size: 13px; color: var(--text-2); display: grid; gap: 3px; }
 .pub-qr .field { margin: 0; }
+.pub-slip-prev { display: flex; justify-content: center; margin-bottom: 8px; }
+.pub-slip-img { width: min(200px, 100%); padding: 6px; border: 1px solid var(--border); border-radius: 10px; background: #fff; cursor: zoom-in; }
+.pub-slip-img img { display: block; width: 100%; height: auto; max-height: 280px; object-fit: contain; }
+.pub-slip-pdf { padding: 10px 14px; border: 1px solid var(--border); border-radius: 10px; font-size: 13px; color: inherit; text-decoration: none; overflow-wrap: anywhere; }
+.pub-full-box img.pub-slip-big { aspect-ratio: auto; max-height: calc(100vh - 140px); }
+/* Not ready: the theme colour, faded, not clickable */
+.pub-send.off, .pub-send.off:hover { opacity: .45; cursor: not-allowed; box-shadow: none; filter: none; transform: none; }
+.pub-send-why { margin: 8px 0 0; text-align: right; }
 .pub-up { position: relative; display: block; padding: 14px; border: 1.5px dashed var(--border); border-radius: 10px; text-align: center; font-size: 13px; color: var(--text-2); cursor: pointer; }
 .pub-up input { position: absolute; width: 1px; height: 1px; opacity: 0; }
 .pub-up b { display: block; color: var(--accent); font-size: 14px; }
@@ -415,7 +454,6 @@ export default {
 .pub-full-box { background: #fff; color: #111; border-radius: 16px; padding: 20px; width: min(420px, 100%); display: grid; justify-items: center; gap: 6px; text-align: center; }
 .pub-full-box img { width: 100%; max-width: 340px; aspect-ratio: 1; object-fit: contain; }
 .pub-full-box .pub-qr-acts { margin-top: 8px; }
-@media (max-width: 380px) { .pub-qr-top { flex-direction: column; align-items: flex-start; } }
 .pub-help { margin-top: 4px; font-size: 12.5px; color: var(--muted); }
 /* Placeholders are examples: lighter than typed text (16px kept so phones don't zoom in) */
 .pub-card .input::placeholder { color: var(--muted); opacity: .7; }
