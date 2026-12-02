@@ -1,11 +1,4 @@
 rules_version = '2';
-<<<<<<< HEAD
-// Draft 1.32, 2 Dec 2026 (Crane): Working days per department or per person. New attendanceSchedules/{id}
-//   ('default' | 'role_<role>' | 'user_<uid>', versions [{from, days}] oldest first; HR / Directors write, staff read).
-//   Clock-in Off day / Late now use the person's own days and late time for today (person > department > default > config).
-//   Everything else = 1.31.
-=======
->>>>>>> 660c17e43b8c87800e3d5e1904655793fe47e11f
 // Draft 1.31, 2 Dec 2026 (Khairul): Tenant leads: Operations staff (role 'operations') read and work every lead (status, notes,
 //   contact details, Create booking), not only the ones assigned to them (assignedToMe(), offlineInquiries). Everything else = 1.30.
 // Draft 1.30, 2 Dec 2026 (Khairul): Offline Payments delete is no longer Directors only: staff with the new
@@ -2409,40 +2402,12 @@ service cloud.firestore {
       let p = /databases/$(database)/documents/attendanceHolidays/$(date);
       return exists(p) && !(request.auth.uid in get(p).data.get('exceptUids', []));
     }
-    // Draft 1.32: working days per department / person (attendanceSchedules, PMS Attendance > Working days).
-    // versions are oldest first; the one in use is the newest that has started (the PMS keeps at most 2 waiting, so
-    // looking at the newest 3 is enough). days: {'1'..'7': {s, l, e}} (minutes), a missing weekday = rest; null = next level.
-    function attVerOn(vs, t) {
-      let n = vs.size();
-      return n >= 1 && vs[n - 1].from <= t ? vs[n - 1].get('days', null)
-        : (n >= 2 && vs[n - 2].from <= t ? vs[n - 2].get('days', null)
-        : (n >= 3 && vs[n - 3].from <= t ? vs[n - 3].get('days', null) : null));
+    function attWorkDay(date) {
+      return myNow().dayOfWeek() in attCfg().workDays && !attHolidayForMe(date);
     }
-    function attSchedDays(id) {
-      let p = /databases/$(database)/documents/attendanceSchedules/$(id);
-      return exists(p) ? attVerOn(get(p).data.get('versions', []), attToday()) : null;
-    }
-    // Today's days map for me: my own, else my department's (role), else the company default; null = Office settings.
-    function attMyDays() {
-      let u = attSchedDays('user_' + request.auth.uid);
-      return u != null ? u : attMyDeptDays();
-    }
-    function attMyDeptDays() {
-      let r = attSchedDays('role_' + string(role()));
-      return r != null ? r : attSchedDays('default');
-    }
-    // Today for me, worked out once per clock-in (the 1000-expression limit): {work: a working day, late: past my late time}.
-    function attPlan(date) {
-      let d = attMyDays();
+    function attLate(date) {
       let t = myNow();
-      let k = string(t.dayOfWeek());
-      let work = (d != null ? k in d : t.dayOfWeek() in attCfg().workDays) && !attHolidayForMe(date);
-      return {'work': work, 'late': work && t.hours() * 60 + t.minutes() > (d != null ? d[k].l : attCfg().lateAfterMin)};
-    }
-    // Off day must match; the day's first clock-in after the late time must say late (later clock-ins are never late).
-    function attPlanOk(data) {
-      let p = attPlan(attToday());
-      return data.offDay == !p.work && ('session' in data || !p.late || data.late == true);
+      return attWorkDay(date) && t.hours() * 60 + t.minutes() > attCfg().lateAfterMin;
     }
     // Draft 0.52: the session before n (today, this person) exists and is clocked out.
     function attPrevId(n) {
@@ -2475,11 +2440,12 @@ service cloud.firestore {
         && request.resource.data.clockInMocked == false
         && attPlaceOk(request.resource.data.clockInLat, request.resource.data.clockInLng, request.resource.data.clockInInArea,
              request.resource.data.get('clockInPlaceIdx', -1), request.resource.data.get('clockInPlace', null))
-        && attPlanOk(request.resource.data)
+        && request.resource.data.offDay == !attWorkDay(attToday())
         && request.resource.data.late is bool
         && ((
               !('session' in request.resource.data)
               && id == request.auth.uid + '_' + attToday()
+              && (!attLate(attToday()) || request.resource.data.late == true)
               && (request.resource.data.late == false
                   || (request.resource.data.lateReason is string && request.resource.data.lateReason.size() >= 3
                       && request.resource.data.lateReason.size() <= 300))
@@ -2560,19 +2526,6 @@ service cloud.firestore {
         && request.resource.data.lat is number && request.resource.data.lng is number
         && request.resource.data.radiusM is number && request.resource.data.radiusM >= 50 && request.resource.data.radiusM <= 2000
         && request.resource.data.cosLat is number && request.resource.data.lateAfterMin is int && request.resource.data.workDays is list;
-    }
-
-    // Draft 1.32: working days per department / person. Set by HR / Directors (PMS Attendance > Working days); every
-    // staff member reads them (the app works out off days, late time and the Team board from them).
-    match /attendanceSchedules/{id} {
-      allow read: if anyStaff();
-      allow create, update: if hrOrDir()
-        && id.matches('^(default|role_[A-Za-z0-9_-]{1,80}|user_[A-Za-z0-9]{1,128})$')
-        && request.resource.data.keys().hasOnly(['kind', 'key', 'name', 'versions', 'updatedBy', 'updatedAt'])
-        && request.resource.data.versions is list && request.resource.data.versions.size() >= 1
-        && request.resource.data.versions.size() <= 60
-        && request.resource.data.updatedBy == request.auth.uid && request.resource.data.updatedAt == request.time;
-      allow delete: if hrOrDir();
     }
 
     // ---------------- Staff Attendance: correction requests (Draft 1.14) ----------------
@@ -2719,4 +2672,3 @@ service cloud.firestore {
 
   }
 }
-

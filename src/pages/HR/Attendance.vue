@@ -86,7 +86,7 @@
               </tr>
             </thead>
             <tbody v-for="g in report.groups" :key="g.title">
-              <tr class="at-group"><td :colspan="10">{{ g.title }}</td></tr>
+              <tr class="at-group"><td :colspan="10"><span class="at-group-name">{{ g.title }}</span></td></tr>
               <template v-for="p in g.people" :key="p.uid">
                 <!-- person summary -->
                 <tr class="at-person" @click="toggle(p.uid)">
@@ -721,9 +721,12 @@ export default {
 .at-table td { overflow-wrap: break-word; }
 .at-table .pill { white-space: nowrap; }
 .at-pills { display: flex; flex-wrap: wrap; gap: 4px 6px; align-items: center; }
-.at-table th:first-child, .at-table td:first-child { position: sticky; left: 0; z-index: 1; background: var(--card, #fff); }
+.at-table th:first-child, .at-table td:first-child { position: sticky; left: 0; z-index: 1; background: var(--card, #fff);
+  box-shadow: inset -1px 0 0 var(--border), 6px 0 8px -6px rgba(0, 0, 0, .18); }   /* the divider: you can see where Name ends */
 .at-table thead th:first-child { z-index: 3; background: var(--head); }
-.at-table .at-group td { position: sticky; left: 0; }
+/* Department rows: the row scrolls with the table, its name stays put on the left (2 Dec 2026) */
+.at-table .at-group td:first-child { position: static; box-shadow: none; background: var(--head); }
+.at-table .at-group-name { position: sticky; left: 12px; display: inline-block; }
 .at-table .at-today td:first-child { background: var(--accent-soft); }
 .at-table thead th { position: sticky; top: 0; z-index: 2; }
 .at-table td, .at-table th { padding: 9px 12px; }
