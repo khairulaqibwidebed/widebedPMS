@@ -41,8 +41,8 @@
         <textarea class="input hk-note" id="hkNote" v-model="f.note" maxlength="500" placeholder="e.g. Please keep valuables away. Our housekeeper will WhatsApp you before arriving."></textarea></div>
     </section>
 
-    <!-- 2 Dec 2026: saves by itself (not with Save settings) -->
-    <HkCapacity :properties="properties" :cap="cap" @cap="(id, d) => $emit('cap', id, d)" />
+    <!-- 2 Dec 2026: saved with Save settings below -->
+    <HkCapacity ref="capCard" :properties="properties" :cap="cap" @cap="(id, d) => $emit('cap', id, d)" @dirty="v => capDirty = v" />
 
     <section class="card hk-card">
       <div class="card-head"><h2>Cleaning types and points</h2></div>
@@ -97,10 +97,11 @@ export default {
   components: { OptionPicker, HkCapacity },
   props: { cfg: { type: Object, required: true }, properties: { type: Array, required: true }, cap: { type: Object, default: () => ({}) } },
   emits: ['saved', 'cap'],
-  data() { return { DAY_SHORT, f: copy(this.cfg), places: [], placesLoading: true, busy: false, error: '' }; },
+  data() { return { DAY_SHORT, f: copy(this.cfg), places: [], placesLoading: true, busy: false, error: '', capDirty: false }; },
   computed: {
     // Anything changed since the last save (or since the page opened)
-    dirty() { return JSON.stringify(this.f) !== JSON.stringify(this.cfg); }
+    cfgDirty() { return JSON.stringify(this.f) !== JSON.stringify(this.cfg); },
+    dirty() { return this.cfgDirty || this.capDirty; }
   },
   async created() {
     try { const a = await loadAttendanceConfig(); this.places = (a.places || []).map(p => p.name).filter(Boolean); }
@@ -119,15 +120,19 @@ export default {
     async discard() {
       const ok = await askConfirm({ title: 'Discard your changes?', message: 'The settings go back to the last saved version.', confirmText: 'Discard', danger: true });
       if (!ok) return;
-      this.f = copy(this.cfg); this.error = '';
+      this.f = copy(this.cfg); this.$refs.capCard?.reset(); this.error = '';
     },
     async save() {
       this.error = '';
       this.busy = true;
       try {
-        const saved = await saveHkConfig(this.f, me);
-        this.$emit('saved', { ...saved, updatedByName: me.name || '' });
-        this.f = copy({ ...saved, updatedByName: me.name || '' });
+        // One button saves everything: the settings (if changed) and every changed "Cleanings per session" row
+        if (this.cfgDirty) {
+          const saved = await saveHkConfig(this.f, me);
+          this.$emit('saved', { ...saved, updatedByName: me.name || '' });
+          this.f = copy({ ...saved, updatedByName: me.name || '' });
+        }
+        await this.$refs.capCard?.saveAll();
         toast('Settings saved');
       } catch (e) { this.error = e.message && !e.code ? e.message : friendlyError(e, 'save the settings'); }
       this.busy = false;
