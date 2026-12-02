@@ -1,4 +1,10 @@
 rules_version = '2';
+// Draft 1.31, 2 Dec 2026 (Khairul): Tenant leads: Operations staff (role 'operations') read and work every lead (status, notes,
+//   contact details, Create booking), not only the ones assigned to them (assignedToMe(), offlineInquiries). Everything else = 1.30.
+// Draft 1.30, 2 Dec 2026 (Khairul): Offline Payments delete is no longer Directors only: staff with the new
+//   "Offline Payments · Delete payments" tick ('offlinePayDelete.view') plus Offline Payments Full may delete. Everything else = 1.29.
+// Draft 1.29, 1 Dec 2026 (Khairul): Directors and Operations may also read Maintenance staff's clock-ins (Housekeeping Today page).
+//   Maintenance = the custom role whose roles/{id}.name is "Maintenance". The query must filter role == that id. Everything else = 1.28.
 // Widebed PMS Firestore rules. Draft 1.28, 1 Dec 2026: Draft 1.27 (Khairul, GitHub testing) + the newer "Procurement: Inventory" section
 //   (store-room PICs count stock; Procurement or a Director approves, never the person who counted; prices and price history;
 //   items owed on a request; categories with item codes). Comments shortened to keep the file well under the 256 KiB limit.
@@ -157,7 +163,8 @@ service cloud.firestore {
     }
 
     // ---- Operations: inquiries, Create booking, direct bookings ----
-    function assignedToMe(inqId) { return get(docPath('offlineInquiries', inqId)).data.get('assignedToUid', null) == request.auth.uid; }
+    // Draft 1.31: Operations staff work every tenant lead, not only the ones assigned to them (always used behind isOps())
+    function assignedToMe(inqId) { return opsRole() || get(docPath('offlineInquiries', inqId)).data.get('assignedToUid', null) == request.auth.uid; }
     // True only inside the Create booking transaction: offline_{id} doesn't exist before and does after.
     function bookingPaidNow(bId) {
       return bId is string && exists(docPath('offlineBookings', bId))
@@ -814,7 +821,7 @@ service cloud.firestore {
 
     // Directors log inquiries; Finance and Directors read all; IT reads the parent only (no contact details); Operations read and update only the ones…
     match /offlineInquiries/{id} {
-      allow read: if finOrDir() || isIT() || (isOps() && resource.data.assignedToUid == request.auth.uid);
+      allow read: if finOrDir() || isIT() || (isOps() && (opsRole() || resource.data.assignedToUid == request.auth.uid));   // Draft 1.31: Operations read all
       allow create: if isDirector()
         && request.resource.data.loggedByUid == request.auth.uid
         && request.resource.data.status in ['new', 'interested', 'considering', 'uninterested']
@@ -826,7 +833,7 @@ service cloud.firestore {
         && !changed().hasAny(['assignedToUid', 'assignedToName', 'loggedByUid', 'loggedByName', 'createdAt'])
         && request.resource.data.status in ['new', 'interested', 'considering', 'uninterested', 'booked'];
       // The assignee: status, history and (only in Create booking) the tenant and booking links.
-      allow update: if isOps() && resource.data.assignedToUid == request.auth.uid
+      allow update: if isOps() && (opsRole() || resource.data.assignedToUid == request.auth.uid)   // Draft 1.31: any Operations staff
         && changed().hasOnly(['status', 'history', 'updatedAt', 'tenantId', 'bookingId'])
         && request.resource.data.status in ['new', 'interested', 'considering', 'uninterested', 'booked']
         && (bookingMadeNow(id)
@@ -912,7 +919,8 @@ service cloud.firestore {
       // Draft 0.57: Stamp states (a Director copies the property's state onto the record; nothing else changes)
       allow update: if stampOnly();
       // Draft 0.72: only a Director deletes a payment (the page writes an audit line with what it was)
-      allow delete: if isDirector();
+      // Draft 1.30: or staff with the 'offlinePayDelete.view' tick plus Offline Payments Full (no role has it to start)
+      allow delete: if isDirector() || (can('offlinePayDelete.view') && can('offlinePayments.edit'));
     }
     // Draft 1.25: Housekeeping. See the top of this file. KEEP IN STEP WITH lib/cleaning-access.js and lib/cleaning.js.
     function hkAdmin()   { return isDirector() || opsRole(); }
@@ -2415,6 +2423,10 @@ service cloud.firestore {
       allow read: if hrOrDir() || (anyStaff() && (resource == null || resource.data.uid == request.auth.uid));
       // Draft 1.25: Operations read housekeepers' clock-ins (Housekeeping duty calendar). The query must filter role == 'housekeeping'.
       allow read: if (isDirector() || opsRole()) && resource != null && resource.data.get('role', '') == 'housekeeping';
+      // Draft 1.29: and Maintenance staff's clock-ins (the custom role named "Maintenance"). The query must filter role == its id.
+      allow read: if (isDirector() || opsRole()) && resource != null && resource.data.get('role', '') is string
+        && resource.data.get('role', '') != '' && exists(roleDoc(resource.data.role))
+        && get(roleDoc(resource.data.role)).data.get('name', '').lower() == 'maintenance';
       // Clock in (Draft 0.52: several per day).
       allow create: if anyStaff()
         && request.resource.data.keys().hasOnly(['uid', 'name', 'department', 'role', 'date', 'session', 'clockIn', 'clockInLat',

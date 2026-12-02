@@ -151,7 +151,7 @@
           </div>
           <div class="modal-foot" v-if="!editing">
             <!-- 16 Nov 2026: Directors only (Firestore rules 0.72) -->
-            <button type="button" class="btn del-btn" v-if="isDirector" @click="removePayment(view)" :disabled="busy">Delete</button>
+            <button type="button" class="btn del-btn" v-if="canDelete" @click="removePayment(view)" :disabled="busy">Delete</button>
             <button type="button" class="btn" @click="view = null">Close</button>
             <button type="button" class="btn" v-if="hist.length" @click="showHist = !showHist">{{ showHist ? 'Hide history' : 'Change history' }}</button>
             <button type="button" class="btn btn-primary" v-if="canEdit || opsEdit(view)" @click="startEdit">{{ opsEdit(view) ? 'Add details' : 'Edit details' }}</button>
@@ -643,6 +643,8 @@ export default {
     },
     // View and Edit are separate ticks on Staff accounts: View reads the page, Edit also creates and changes payments
     canEdit() { return can(useSession(), 'offlinePayments.edit'); },
+    // 2 Dec 2026: Directors, or the "Offline Payments · Delete payments" tick with Offline Payments Full (rules Draft 1.30)
+    canDelete() { const me = useSession(); return this.isDirector || (can(me, 'offlinePayDelete.view') && can(me, 'offlinePayments.edit')); },
     yearOptions() { const y = new Date().getFullYear(); return Array.from({ length: 5 }, (_, i) => ({ value: String(y - i), label: String(y - i) })); },
     // 25 Nov 2026 (Khairul): a group booking's payment shows as ONE payment in the list. It is still saved as one record per
     // unit (each unit's booking reads its own), joined by groupPayId (older ones: same group, date and receipt folder).
@@ -1271,7 +1273,7 @@ export default {
       } catch (err) { this.formError = friendlyError(err, 'save the changes'); }
       this.busy = false;
     },
-    // Directors: delete a payment for good. The audit line keeps what it was.
+    // Directors, or staff with the Delete payments tick: delete a payment for good. The audit line keeps what it was.
     async removePayment(r) {
       const what = `RM ${(+r.amount || 0).toFixed(2)} on ${r.date || 'no date'}${r.guest ? ` from ${r.guest}` : ''}${r.unitCode ? ` (${r.unitCode})` : ''}`;
       const ok = await askConfirm({ title: 'Delete this payment?', danger: true, confirmText: 'Delete payment',
@@ -1289,7 +1291,7 @@ export default {
           changes: keep.filter(k => r[k] !== undefined && r[k] !== '' && r[k] !== null).map(k => ({ field: k, old: r[k], new: null })) });
         await batch.commit();
         this.rows = this.rows.filter(x => x.id !== r.id); this.view = null; toast('Payment deleted');
-      } catch (e) { this.view = null; this.error = e.code === 'permission-denied' ? 'Deleting was refused. Only Directors can delete payments (Firestore rules 0.72 must be published).' : friendlyError(e, 'delete the payment'); window.scrollTo(0, 0); }
+      } catch (e) { this.view = null; this.error = e.code === 'permission-denied' ? 'Deleting was refused. You need the Offline Payments · Delete payments access (Firestore rules Draft 1.30 must be published).' : friendlyError(e, 'delete the payment'); window.scrollTo(0, 0); }
       this.busy = false;
     },
     async patch(r, data, field, was, more = []) {
