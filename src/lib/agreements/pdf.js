@@ -5,6 +5,7 @@
 // at any zoom or screen size.  mapping = { id, fieldId, page, x, y, w, h, font, size, color, align, multiline, mark, matchValue }
 import { formatValue } from './format.js';
 import { dataUrlToBytes } from './bytes.js';
+import { listItems, readTextLines, findListSlot, BOTTOM_MARGIN, TOP_MARGIN } from './auto-list.js';
 
 // ---------- Showing pages ----------
 let pdfjs = null;
@@ -146,9 +147,36 @@ export async function fillPdf({ templateBytes, fields, mappings, values, loadFil
       page.drawText(line, { x, y: r.top - fit.size * BASELINE - i * fit.size * LINE, size: fit.size, font, color: rgb(cr, cg, cb) });
     });
   }
+  // Special Conditions: printed under the last numbered point of the template, no boxes needed (see auto-list.js).
+  const extra = listItems(fields, values, mappings);
+  if (extra.length) {
+    const doc = await openPdf(templateBytes);
+    let slot = null;
+    try { slot = findListSlot(await readTextLines(doc)); } finally { doc.destroy(); }
+    if (!slot) warnings.add('Special conditions were not added: no "SPECIAL CONDITIONS" heading with numbered points (1. 2. 3.) was found in this PDF. Place the fields on the page by hand instead.');
+    else await drawList(pdf, slot, extra, fontFor, rgb);
+  }
+
   pdf.setProducer('Widebed PMS');
   pdf.setModificationDate(new Date());
   return { bytes: await pdf.save(), warnings: [...warnings] };
+}
+
+// Prints the conditions as numbered points (6., 7., …) where the template's list ends; a new page is added if they don't fit.
+async function drawList(pdf, slot, texts, fontFor, rgb) {
+  let index = slot.page - 1, page = pdf.getPage(index), y = slot.y;
+  const width = slot.right - slot.textX, black = rgb(0, 0, 0);
+  for (let i = 0; i < texts.length; i++) {
+    const { font, text } = await fontFor('Helvetica', texts[i]);
+    const lines = text.split(/\r?\n/).flatMap(p => wrap(font, p.trim(), slot.size, width));
+    if (y - (lines.length - 1) * slot.lineGap < BOTTOM_MARGIN) {
+      page = pdf.insertPage(++index, [page.getWidth(), page.getHeight()]);
+      y = page.getHeight() - TOP_MARGIN;
+    }
+    page.drawText(`${slot.lastNumber + i + 1}.`, { x: slot.numberX, y, size: slot.size, font, color: black });
+    lines.forEach((line, k) => page.drawText(line, { x: slot.textX, y: y - k * slot.lineGap, size: slot.size, font, color: black }));
+    y -= lines.length * slot.lineGap + slot.itemGap;
+  }
 }
 
 async function drawImage(pdf, page, r, field, value, loadFile, warnings) {

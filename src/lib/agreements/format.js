@@ -42,7 +42,9 @@ function textCase(s, c) {
 
 // The type a value really is (a formula takes the type of its answer).
 export const valueType = f => (f.type === 'formula' ? f.resultType || 'number' : f.type);
-export const isBlank = v => v === null || v === undefined || v === '';
+export const isBlank = v => v === null || v === undefined || v === '' || (Array.isArray(v) && !v.some(s => (s && typeof s === 'object') || String(s ?? '').trim()));
+const files = v => (Array.isArray(v) ? v : [v]).filter(x => x && x.id);
+const listLines = v => (Array.isArray(v) ? v : [v]).map(s => String(s ?? '').trim()).filter(Boolean);
 
 export function formatValue(field, value) {
   if (value && typeof value === 'object' && value.error) return value.error;
@@ -54,7 +56,9 @@ export function formatValue(field, value) {
     case 'date': return formatDate(value, fmt.date || 'DD/MM/YYYY');
     case 'checkbox': case 'boolean': return value === true || value === 'true' ? (fmt.yes ?? 'Yes') : (fmt.no ?? 'No');
     case 'signature': return 'Signed';
-    case 'image': case 'file': return value.name || 'File';
+    case 'image': return value.name || 'File';
+    case 'file': return files(value).map(x => x.name || 'File').join(', ');
+    case 'list': return listLines(value).map((s, i) => `${i + 1}. ${textCase(s, fmt.case)}`).join('\n');
     default: return textCase(String(value), fmt.case);
   }
 }
@@ -67,7 +71,9 @@ export function exportValue(field, value) {
   if (t === 'number' || t === 'currency') { const n = Number(value); return Number.isFinite(n) ? n : String(value); }
   if (t === 'checkbox' || t === 'boolean') return value === true || value === 'true' ? 'Yes' : 'No';
   if (t === 'signature') return 'Signed';
-  if (t === 'image' || t === 'file') return value.name || '';
+  if (t === 'image') return value.name || '';
+  if (t === 'file') return files(value).map(x => x.name || 'File').join(', ');
+  if (t === 'list') return listLines(value).join('\n');
   return String(value);
 }
 
@@ -100,5 +106,6 @@ export function parseInput(field, raw) {
     return undefined;
   }
   if (['signature', 'image', 'file', 'formula', 'section', 'note'].includes(t)) return undefined;
+  if (t === 'list') return Array.isArray(raw) ? raw.map(String) : String(raw).split(/\r?\n/).map(s => s.trim()).filter(Boolean);
   return String(raw);
 }

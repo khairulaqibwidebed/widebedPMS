@@ -6,6 +6,7 @@ export const FIELD_TYPES = [
   { type: 'note', label: 'Text block', hint: 'Text to read only, no answer: house rules, terms. Show it on the form or as a link to open' },
   { type: 'text', label: 'Text' },
   { type: 'textarea', label: 'Long text' },
+  { type: 'list', label: 'List (add more)', hint: 'Boxes filled one by one with an "+ Add" button, e.g. Special Conditions' },
   { type: 'email', label: 'Email' },
   { type: 'phone', label: 'Phone' },
   { type: 'number', label: 'Number' },
@@ -18,7 +19,7 @@ export const FIELD_TYPES = [
   { type: 'checkbox', label: 'Tick box' },
   { type: 'signature', label: 'Signature' },
   { type: 'image', label: 'Image' },
-  { type: 'file', label: 'File attachment', hint: 'PDF or photo, e.g. IC copy. Kept with the record, not printed.' },
+  { type: 'file', label: 'File attachment', hint: 'PDFs or photos, e.g. IC front and back. Add as many as needed. Kept with the record, not printed.' },
   { type: 'formula', label: 'Formula', hint: 'Worked out from other fields' }
 ];
 export const TYPE_LABEL = Object.fromEntries(FIELD_TYPES.map(t => [t.type, t.label]));
@@ -72,7 +73,12 @@ export function moveTo(list, from, to) {
   out.splice(from < to ? to - 1 : to, 0, x);
   return out;
 }
-export const isEditableInGrid = f => !['section', 'note', 'formula', 'signature', 'image', 'file'].includes(f.type);
+export const isEditableInGrid = f => !['section', 'note', 'formula', 'signature', 'image', 'file', 'list'].includes(f.type);
+// Files of an attachment field as an array (older records saved a single { id, name, mime }).
+export const fileList = v => (Array.isArray(v) ? v : v ? [v] : []).filter(x => x && x.id);
+export const MAX_FILES = 10;
+// A list field's answers as an array (an older single text answer counts as one item).
+export const listValue = v => (Array.isArray(v) ? v.map(s => String(s ?? '')) : v === '' || v === null || v === undefined ? [] : [String(v)]);
 export const onForm = f => f.onForm !== false;
 
 export function newId(prefix = 'f_') {
@@ -111,6 +117,7 @@ export function defaultValues(fields) {
     else if (f.type === 'number' || f.type === 'currency') v = v === '' ? '' : Number(v);
     else if (f.type === 'checkbox') v = v === true || v === 'true';
     else if (['signature', 'image', 'file'].includes(f.type)) v = '';
+    else if (f.type === 'list') v = [];
     out[f.id] = v;
   }
   return out;
@@ -125,7 +132,7 @@ export function sampleValues(fields) {
     out[f.id] = {
       number: 12, currency: 1500, date: todayISO(), checkbox: true, email: 'name@example.com', phone: '012-345 6789',
       dropdown: f.options?.[0] || '', radio: f.options?.[0] || '', signature: '', image: '', file: '',
-      property: 'Sample Property', unit: 'SP-0101'
+      property: 'Sample Property', unit: 'SP-0101', list: [`${f.label} sample 1`, `${f.label} sample 2`]
     }[f.type] ?? f.label;
   }
   return out;
@@ -151,7 +158,7 @@ export function validate(fields, values) {
   for (const f of fields) {
     if (!hasValue(f) || f.type === 'formula' || !isShown(f, values)) continue;
     const v = values[f.id];
-    const empty = v === '' || v === null || v === undefined || (f.type === 'checkbox' && !v);
+    const empty = v === '' || v === null || v === undefined || (f.type === 'checkbox' && !v) || (f.type === 'file' && !fileList(v).length) || (f.type === 'list' && !listValue(v).some(s => s.trim()));
     if (empty) { if (f.required) errors[f.id] = 'This is required.'; continue; }
     if (f.type === 'email' && !EMAIL.test(v)) errors[f.id] = 'This email address doesn\'t look right.';
     if (f.type === 'phone' && !PHONE.test(v)) errors[f.id] = 'This phone number doesn\'t look right.';

@@ -23,7 +23,7 @@
             <td><b>{{ dayLabel(r.date) }}</b><div class="small hk-soft">{{ r.slotLabel + (r.slotTime ? ' · ' + r.slotTime : '') }}</div></td>
             <td><b>{{ r.unitCode }}</b><div class="small hk-soft">{{ r.propertyName }}</div></td>
             <td>{{ r.tenantName }}<div class="small hk-soft" v-if="r.phone">{{ r.phone }}</div></td>
-            <td>{{ r.typeLabel }}<div class="small hk-soft hk-notes" v-if="r.notes">{{ r.notes }}</div></td>
+            <td>{{ r.typeLabel }}<div class="small hk-soft" v-if="r.payMethod">{{ payLine(r) }}</div><div class="small hk-soft hk-notes" v-if="r.notes">{{ r.notes }}</div></td>
             <td><span class="pill" :class="STATUS[r.status]?.color">{{ STATUS[r.status]?.short || r.status }}</span>
               <div class="small hk-soft" v-if="r.source === 'staff'">Added by {{ r.createdByName }}</div></td>
             <td>{{ r.assignedName || '—' }}</td>
@@ -41,6 +41,12 @@
         <dl class="hk-dl">
           <dt>Tenant</dt><dd>{{ rv.r.tenantName + (rv.r.phone ? ' · ' + rv.r.phone : '') }}</dd>
           <dt>Asked for</dt><dd>{{ dayLabel(rv.r.date) + ', ' + rv.r.slotLabel + (rv.r.slotTime ? ' (' + rv.r.slotTime + ')' : '') + ' · ' + rv.r.typeLabel }}</dd>
+          <!-- 2 Dec 2026 (Khairul): QR = the Offline Payments record from the tenant's screenshot; Cash = the housekeeper's photo on Mark done -->
+          <template v-if="rv.r.payMethod"><dt>Payment</dt><dd>{{ payLine(rv.r) }}
+            <template v-if="rv.r.payMethod === 'qr'"> · <span class="pill" :class="rv.payStatus === 'Checked' ? 'green' : 'amber'">{{ rv.payStatus || 'Sent to Offline Payments' }}</span>
+              <RouterLink v-if="rv.payOpen" class="hk-paylink" :to="{ path: '/Finance/offline-payments' }">Offline Payments</RouterLink></template>
+            <template v-else-if="rv.r.cashPhoto"> · <a :href="rv.r.cashPhoto" target="_blank" rel="noopener">Cash photo</a></template>
+            <template v-else-if="rv.r.status === 'done'"> · <span class="hk-soft">no cash photo</span></template></dd></template>
           <dt v-if="rv.r.notes">Notes</dt><dd v-if="rv.r.notes" class="hk-notes">{{ rv.r.notes }}</dd>
           <dt>Status</dt><dd><span class="pill" :class="STATUS[rv.r.status]?.color">{{ STATUS[rv.r.status]?.label }}</span></dd>
           <template v-if="rv.r.assignedName"><dt>Housekeeper</dt><dd>{{ rv.r.assignedName + (rv.r.assignedByName ? ' (assigned by ' + rv.r.assignedByName + ')' : '') }}</dd></template>
@@ -50,6 +56,7 @@
         </dl>
 
         <template v-if="OPEN.includes(rv.r.status) && !rv.rejecting">
+          <div class="notice warn" v-if="rv.r.payMethod === 'qr' && rv.payStatus && rv.payStatus !== 'Checked'">Finance has not checked this QR payment yet. You can still assign the cleaning.</div>
           <div class="hk-form">
             <FormField id="hkRvDate" label="Day" type="date" v-model="rv.date" req />
             <div class="field"><label id="hkRvSlot">Time slot</label><OptionPicker v-model="rv.slotId" :options="slotOptions" label="Time slot" aria-labelledby="hkRvSlot" /></div>
@@ -108,6 +115,8 @@
 
 <script>
 import { useSession } from '@/stores/session.js';
+import { doc, getDoc } from 'firebase/firestore';
+import { db } from '@/lib/firebase.js';
 import { friendlyError } from '@/lib/finance-data.js';
 import { toast } from '@/lib/toast.js';
 import { notifyUser } from '@/services/notificationService.js';
@@ -173,8 +182,22 @@ export default {
       if (this.rv) this.rv.rosterLoading = false;
     },
     openReview(r) {
-      this.rv = { r, date: r.date, slotId: r.slotId, typeId: r.typeId, uid: r.assignedUid || '', rejecting: false, reason: '', doneMode: false, doneNote: '', error: '', rosterLoading: false };
+      this.rv = { r, date: r.date, slotId: r.slotId, typeId: r.typeId, uid: r.assignedUid || '', rejecting: false, reason: '', doneMode: false, doneNote: '', error: '', rosterLoading: false, payStatus: '', payOpen: false };
       this.loadDay(r.date);
+      this.loadPayStatus(r);
+    },
+    // "QR · RM 100.00" / "Cash after cleaning · RM 100.00"
+    payLine(r) {
+      const amt = Number.isFinite(r.amount) ? ' · RM ' + r.amount.toFixed(2) : '';
+      return (r.payMethod === 'qr' ? 'QR, paid' : 'Cash after cleaning') + amt;
+    },
+    // The QR payment's status on Offline Payments (Pending / Checked). Not everyone may read Offline Payments: then it stays blank.
+    async loadPayStatus(r) {
+      if (r.payMethod !== 'qr' || !r.offlinePaymentId) return;
+      try {
+        const s = await getDoc(doc(db, 'offlinePayments', r.offlinePaymentId));
+        if (this.rv?.r.id === r.id && s.exists()) { this.rv.payStatus = s.data().status || 'Pending'; this.rv.payOpen = true; }
+      } catch { /* no access: "Sent to Offline Payments" shows */ }
     },
     async assign() {
       const v = this.rv; v.error = '';
@@ -220,6 +243,7 @@ export default {
 </script>
 
 <style scoped>
+.hk-paylink { margin-left: 6px; font-size: 13px; }
 .hk-bar { display: flex; justify-content: space-between; align-items: center; gap: 10px; flex-wrap: wrap; margin-bottom: 12px; }
 .hk-tools { display: flex; gap: 8px; flex-wrap: wrap; }
 .hk-tools .input { width: 260px; max-width: 100%; }

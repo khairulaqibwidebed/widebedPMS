@@ -137,7 +137,7 @@
                 <label for="pPh">Placeholder</label>
                 <input id="pPh" class="input" v-model="sel.placeholder">
               </div>
-              <div class="field" v-if="!['signature', 'image', 'file'].includes(sel.type)">
+              <div class="field" v-if="!['signature', 'image', 'file', 'list'].includes(sel.type)">
                 <label for="pDef">Default value</label>
                 <select v-if="hasOptions(sel)" id="pDef" class="input select" v-model="sel.default"><option value="">None</option><option v-for="o in cleanOptions(sel.options)" :key="o" :value="o">{{ o }}</option></select>
                 <select v-else-if="sel.type === 'checkbox'" id="pDef" class="input select" v-model="sel.default"><option value="">Not ticked</option><option value="true">Ticked</option></select>
@@ -146,6 +146,7 @@
               <label class="ag-check-row"><input type="checkbox" v-model="sel.required"> Required to complete</label>
             </template>
             <label class="ag-check-row" v-if="sel.type !== 'note'"><input type="checkbox" :checked="sel.onForm !== false" @change="sel.onForm = $event.target.checked"><span>Show on the form<br><small class="help">Off = a table column only</small></span></label>
+            <label class="ag-check-row" v-if="canList(sel)"><input type="checkbox" :checked="isListField(sel)" @change="sel.autoList = $event.target.checked"><span>Add to Special Conditions<br><small class="help">Prints by itself as the next numbered point in the agreement (e.g. 6.), no need to place it. Left out when empty.</small></span></label>
             <label class="ag-check-row" v-if="sel.onForm !== false"><input type="checkbox" v-model="sel.internalOnly"><span>Staff only<br><small class="help">Hidden on fill-in links for tenants and landlords</small></span></label>
 
             <!-- Show only when -->
@@ -224,6 +225,7 @@ import ConfirmDialog from '@/components/agreements/ConfirmDialog.vue';
 import ChoicesEditor from '@/components/agreements/ChoicesEditor.vue';
 import { startDragScroll } from '@/lib/agreements/drag-scroll.js';
 import { getForm, saveForm, listTemplates } from '@/lib/agreements/data.js';
+import { canList, isListField } from '@/lib/agreements/auto-list.js';
 import { FIELD_TYPES, TYPE_LABEL, RESULT_TYPES, newField, newId, hasOptions, hasValue, labelProblem, sampleValues, isShown,
   cleanOptions, choiceUsers, renameChoice, dropIndex, moveTo } from '@/lib/agreements/fields.js';
 import { computeValues, formulaPlan, toDisplay, refsIn } from '@/lib/agreements/formula.js';

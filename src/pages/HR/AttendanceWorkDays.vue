@@ -1,6 +1,11 @@
 <template>
   <!-- Attendance > Working days (2 Dec 2026, Crane; rules Draft 1.32). Company default, each department (PMS role) and each
        person can have their own working days and hours, changed from a date so earlier weeks never move. -->
+  <div class="notice error wd-rules" v-if="access === 'permission-denied'">
+    <b>Working days can't be read or saved yet.</b> Firestore is still using rules without Draft 1.32 (attendanceSchedules).
+    Publish <code>firestore.rules</code> or <code>firestore-compact.rules</code> in Firebase console &gt; Firestore &gt; Rules (line 2 must say Draft 1.32),
+    then reload this page. If the PMS runs on the Firestore emulator, restart the emulator so it loads the new rules file.
+  </div>
   <div class="wd">
     <aside class="card wd-side">
       <div class="wd-side-head">
@@ -19,20 +24,18 @@
 
       <div class="wd-group">Departments</div>
       <button v-for="r in deptList" :key="r.key" type="button" class="wd-item" :class="{ on: isSel('role', r.key) }" @click="select('role', r.key, r.name)">
-        <span class="wd-item-top"><b>{{ r.name }}</b><span class="muted">{{ r.own ? countText(r.days) : 'Default' }}</span></span>
+        <span class="wd-item-top"><b>{{ r.name }}</b><span v-if="r.next" class="wd-next-label">{{ `${countText(r.nextDays)} from ${shortDate(r.next)}` }}</span><span v-else class="muted">{{ r.own ? countText(r.days) : 'Default' }}</span></span>
         <span class="wd-strip">
-          <span v-for="d in WEEKDAYS" :key="d" class="wd-d" :class="r.days[d] ? 'w' : 'r'">{{ DAY_LETTER[d] }}</span>
-          <span v-if="r.next" class="pill amber wd-next">{{ `Change ${shortDate(r.next)}` }}</span>
+          <span v-for="d in WEEKDAYS" :key="d" class="wd-d" :class="(r.next ? r.nextDays : r.days)[d] ? 'w' : 'r'">{{ DAY_LETTER[d] }}</span>
         </span>
       </button>
       <p class="wd-empty" v-if="!deptList.length">No departments match.</p>
 
       <div class="wd-group"><span>People with their own days</span><span>{{ peopleList.length }}</span></div>
       <button v-for="p in peopleList" :key="p.uid" type="button" class="wd-item" :class="{ on: isSel('user', p.uid) }" @click="select('user', p.uid, p.name)">
-        <span class="wd-item-top"><b>{{ p.name }}</b><span class="muted">{{ p.dept }}</span></span>
+        <span class="wd-item-top"><b>{{ p.name }}</b><span v-if="p.next" class="wd-next-label">{{ `From ${shortDate(p.next)}` }}</span><span v-else class="muted">{{ p.dept }}</span></span>
         <span class="wd-strip">
-          <span v-for="d in WEEKDAYS" :key="d" class="wd-d" :class="p.days[d] ? 'w' : 'r'">{{ DAY_LETTER[d] }}</span>
-          <span v-if="p.next" class="pill amber wd-next">{{ `Change ${shortDate(p.next)}` }}</span>
+          <span v-for="d in WEEKDAYS" :key="d" class="wd-d" :class="(p.next ? p.nextDays : p.days)[d] ? 'w' : 'r'">{{ DAY_LETTER[d] }}</span>
         </span>
       </button>
       <div class="wd-add">
@@ -148,7 +151,7 @@
 import OptionPicker from '@/components/OptionPicker.vue';
 import { useSession } from '@/stores/session.js';
 import { friendlyError } from '@/lib/finance-data.js';
-import { WEEKDAYS, DAY_LONG, DAY_LETTER, schedIdOf, versionOn, daysFor, officeDays, patternText, nextMonday, saveScheduleChange, removeScheduleChange } from './workdays.js';
+import { WEEKDAYS, DAY_LONG, DAY_LETTER, schedIdOf, versionOn, daysFor, officeDays, patternText, nextMonday, saveScheduleChange, removeScheduleChange, schedulesAccess, saveError } from './workdays.js';
 
 const pad = n => String(n).padStart(2, '0');
 const toTime = m => `${pad(Math.floor(m / 60))}:${pad(m % 60)}`;
@@ -172,7 +175,7 @@ export default {
   emits: ['saved', 'error'],
   data() {
     return {
-      WEEKDAYS, DAY_LONG, DAY_LETTER, search: '', adding: false, busy: false,
+      WEEKDAYS, DAY_LONG, DAY_LETTER, search: '', adding: false, busy: false, access: 'ok',
       sel: { kind: 'default', key: '', name: 'Everyone else' },
       from: nextMonday(this.today), draft: this.blankDraft(), week: nextMonday(addDays(this.today, -7))
     };
@@ -185,14 +188,14 @@ export default {
       return [...keys].map(key => {
         const sc = this.scheds[schedIdOf('role', key)];
         const v = versionOn(sc, this.today);
-        return { key, name: this.deptLabel(key) || key, own: !!(v && v.days), days: this.nowDays('role', key), next: this.nextOf(sc) };
+        return { key, name: this.deptLabel(key) || key, own: !!(v && v.days), days: this.nowDays('role', key), next: this.nextOf(sc), nextDays: this.nextDaysOf('role', key, sc) };
       }).filter(r => !this.q || r.name.toLowerCase().includes(this.q)).sort((a, b) => a.name.localeCompare(b.name));
     },
     peopleList() {
       return Object.values(this.scheds).filter(x => x.kind === 'user' && x.versions.some(v => v.days && (v.from >= this.today || versionOn(x, this.today) === v)))
         .map(x => {
           const st = this.staff.find(s => s.uid === x.key);
-          return { uid: x.key, name: st?.name || x.name || 'Former staff', dept: this.deptLabel(st?.role) || '', days: this.nowDays('user', x.key), next: this.nextOf(x) };
+          return { uid: x.key, name: st?.name || x.name || 'Former staff', dept: this.deptLabel(st?.role) || '', days: this.nowDays('user', x.key), next: this.nextOf(x), nextDays: this.nextDaysOf('user', x.key, x) };
         }).filter(p => !this.q || p.name.toLowerCase().includes(this.q) || p.dept.toLowerCase().includes(this.q))
         .sort((a, b) => a.name.localeCompare(b.name));
     },
@@ -247,10 +250,16 @@ export default {
       });
     }
   },
+  // The table is filled from what applies on "Starts from" as soon as the page has the settings, and again whenever
+  // the settings or the saved working days change (so it never sits on the blank all-Rest start).
   watch: {
-    scheds() { this.loadDraft(); }
+    scheds() { this.loadDraft(); },
+    cfg: { handler() { this.loadDraft(); }, deep: true }
   },
-  mounted() { this.loadDraft(); },
+  async created() {
+    this.loadDraft();
+    this.access = await schedulesAccess();   // shows the "rules not published" box below when Firestore says no
+  },
   methods: {
     wdOf, addDays,
     blankDraft() { return Object.fromEntries(WEEKDAYS.map(d => [d, { on: false, s: '09:00', l: '09:10', e: '18:00' }])); },
@@ -267,6 +276,8 @@ export default {
       return daysFor(this.scheds, this.cfg, '\u0000', '', day).days;
     },
     nowDays(kind, key) { return this.daysAt(kind, key, this.today); },
+    // The days from the next waiting change (the sidebar shows these, tagged "3 days from 7 Dec"), or {} when none is waiting.
+    nextDaysOf(kind, key, sc) { const n = this.nextOf(sc); return n ? this.daysAt(kind, key, n) : {}; },
     select(kind, key, name) {
       this.sel = { kind, key, name }; this.adding = false;
       const next = this.nextOf(this.scheds[schedIdOf(kind, key)]);
@@ -308,7 +319,7 @@ export default {
           existing: this.schedNow, today: this.today, me: useSession() });
         this.$emit('saved', follow ? `${this.sel.name} follows the department again from ${this.longDate(this.from)}.`
           : `Working days for ${this.sel.name} saved, from ${this.longDate(this.from)}.`);
-      } catch (e) { this.$emit('error', e.code ? friendlyError(e, 'save the working days') : e.message); }
+      } catch (e) { this.$emit('error', saveError(e) || (e.code ? friendlyError(e, 'save the working days') : e.message)); }
       this.busy = false;
     },
     async cancelChange(from) {
@@ -317,7 +328,7 @@ export default {
         await removeScheduleChange({ sched: this.schedNow, from, me: useSession() });
         if (this.from === from) this.from = nextMonday(this.today);
         this.$emit('saved', `The change from ${this.longDate(from)} was cancelled.`);
-      } catch (e) { this.$emit('error', e.code ? friendlyError(e, 'cancel the change') : e.message); }
+      } catch (e) { this.$emit('error', saveError(e) || (e.code ? friendlyError(e, 'cancel the change') : e.message)); }
       this.busy = false;
     }
   }
@@ -341,6 +352,10 @@ export default {
 .wd-d.w { background: var(--accent-soft); color: var(--accent); }
 .wd-d.r { background: var(--head); color: var(--muted); text-decoration: line-through; }
 .wd-next { margin-left: 4px; font-size: 11px; }
+/* The selected card is tinted with --accent-soft, the same as a working-day chip, so chips there get a white face and an outline. */
+.wd-item.on .wd-d.w { background: var(--card, #fff); box-shadow: inset 0 0 0 1px var(--accent); }
+.wd-item.on .wd-d.r { background: rgba(0, 0, 0, .05); }
+.wd-next-label { margin-left: 4px; padding: 2px 7px; border-radius: 999px; background: #FDF1DC; color: #8A5A00; font-size: 11px; font-weight: 600; white-space: nowrap; }
 .wd-empty { padding: 8px 16px; margin: 0; font-size: 13px; color: var(--muted); }
 .wd-add { padding: 12px 16px 4px; }
 .wd-add-btn { width: 100%; justify-content: center; }
@@ -352,7 +367,8 @@ export default {
 .wd-table-wrap { padding: 8px 20px 0; overflow-x: auto; }
 .wd-table { min-width: 620px; }
 .wd-table td { vertical-align: middle; }
-.wd-time { width: 118px; height: 36px; }
+.wd-time { width: 140px; min-width: 140px; height: 36px; }
+.wd-rules { margin-bottom: 16px; line-height: 1.5; }
 .wd-seg { display: inline-flex; padding: 3px; gap: 2px; border-radius: 8px; background: var(--head); }
 .wd-seg button { border: 0; background: none; height: 30px; padding: 0 12px; border-radius: 6px; font: inherit; font-size: 13px; color: var(--muted); cursor: pointer; }
 .wd-seg button.on { background: var(--card, #fff); color: var(--text, inherit); font-weight: 600; box-shadow: 0 1px 2px rgba(0, 0, 0, .12); }

@@ -7,3 +7,6 @@ claude.md
 .claude/
 context.md
 docs/
+firebase/firestoer2*
+firebase-debug.log
+*.log
