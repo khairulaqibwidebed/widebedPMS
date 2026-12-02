@@ -50,7 +50,7 @@
               <button v-for="f in g.items" :key="f.id" type="button" class="ag-chipbtn" :class="{ on: armed === f.id }" draggable="true"
                 :title="armed === f.id ? 'Now click on the page' : 'Drag onto the page, or click then click the page'"
                 @dragstart="startDrag($event, f)" @click="armed = armed === f.id ? '' : f.id">
-                <span v-if="f.type === 'formula'" class="ds-fx">ƒ</span>{{ f.label }}<small>{{ placedCount(f.id) || '' }}</small>
+                <span v-if="f.type === 'formula'" class="ds-fx">ƒ</span>{{ f.label }}<small :title="!placedCount(f.id) && isListField(f) ? 'Prints by itself under the Special Conditions list' : ''">{{ placedCount(f.id) || (isListField(f) ? 'auto' : '') }}</small>
               </button>
             </div>
           </template>
@@ -74,6 +74,11 @@
                     <img v-if="isImage(m) && preview && imageSrc(m)" :src="imageSrc(m)" alt="">
                     <span class="ds-text">{{ boxText(m) }}</span>
                     <span class="ds-handle" @pointerdown.stop="startMove($event, m, 'resize')" aria-hidden="true"></span>
+                  </div>
+                  <div v-if="autoSlot && autoSlot.page === i + 1 && autoTexts.length" class="ds-auto" :style="autoStyle(width, size)" title="Special Conditions print here by themselves">
+                    <div v-for="(t, k) in autoTexts" :key="k" class="ds-auto-item" :style="{ marginBottom: autoSlot.itemGap * width / size.w + 'px' }">
+                      <span class="ds-auto-n" :style="{ left: (autoSlot.numberX - autoSlot.textX) * width / size.w + 'px' }">{{ autoSlot.lastNumber + k + 1 }}.</span>{{ t }}
+                    </div>
                   </div>
                 </div>
               </template>
@@ -187,6 +192,7 @@ import { FIELD_TYPES, newField, newId, placeable, hasOptions, labelProblem, samp
 import { computeValues } from '@/lib/agreements/formula.js';
 import { FONTS, LINE, openPdf, mappingText } from '@/lib/agreements/pdf.js';
 import { loadFile } from '@/lib/agreements/drive.js';
+import { isListField, listItems, readTextLines, findListSlot } from '@/lib/agreements/auto-list.js';
 import { uploadTemplateFile, templateFromMaster, offPage } from '@/lib/agreements/templates.js';
 import { useUndo, useAutosave } from '@/lib/agreements/history.js';
 import { startDragScroll } from '@/lib/agreements/drag-scroll.js';
@@ -261,7 +267,7 @@ const clamp = (v, lo, hi) => Math.min(Math.max(v, lo), hi);
 function defaultBox(f) {
   if (f.type === 'checkbox') return { w: 12, h: 12, mark: 'X', matchValue: '', align: 'center' };
   if (f.type === 'signature' || f.type === 'image') return { w: 160, h: 60 };
-  if (f.type === 'textarea') return { w: 300, h: 28, multiline: true };
+  if (f.type === 'textarea' || f.type === 'list') return { w: 300, h: 28, multiline: true };
   return { w: 200, h: 14 };
 }
 function placeAt(fieldId, page, rx, ry) {
@@ -400,6 +406,21 @@ function imageSrc(m) {
   const v = previewValues.value[m.fieldId];
   return typeof v === 'string' && v.startsWith('data:image/') ? v : '';
 }
+// Special Conditions that print by themselves: found in the PDF's text, shown under its last numbered point.
+const autoSlot = shallowRef(null);
+watch(doc, async d => { autoSlot.value = null; if (d) { try { autoSlot.value = findListSlot(await readTextLines(d)); } catch (e) { console.warn(e); } } });
+const autoTexts = computed(() => {
+  const fields = form.value?.fields || [];
+  if (preview.value) return listItems(fields, previewValues.value, mappings.value);
+  return fields.filter(isListField).filter(f => !mappings.value.some(m => m.fieldId === f.id)).map(f => f.label);
+});
+function autoStyle(width, size) {
+  const k = width / size.w, s = autoSlot.value;
+  return {
+    left: s.textX * k + 'px', top: (size.h - s.y - s.size * 0.95) * k + 'px', width: (s.right - s.textX) * k + 'px',
+    fontSize: s.size * k + 'px', lineHeight: s.lineGap / s.size
+  };
+}
 function boxStyle(m, width, size) {
   const font = FONTS[m.font] || FONTS.Helvetica;
   return {
@@ -503,4 +524,7 @@ label.btn.disabled { opacity: .55; pointer-events: none; }
 .ds-color { padding: 2px 4px; height: 40px; }
 .ds-align { margin-bottom: 0; }
 .ds-keys { margin-top: 12px; line-height: 1.8; }
+.ds-auto { position: absolute; pointer-events: none; font-family: Helvetica, Arial, sans-serif; color: #000; outline: 1px dashed var(--accent); outline-offset: 3px; background: rgba(255, 200, 80, .12); white-space: pre-wrap; }
+.ds-auto-item { position: relative; }
+.ds-auto-n { position: absolute; }
 </style>

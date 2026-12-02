@@ -44,7 +44,7 @@ const property = [
   { type: 'radio', label: 'Carpark', options: ['Yes', 'No'] },
   { type: 'dropdown', label: 'Permitted Use', options: ['Residential', 'Mixed-Use', 'Short-Term Stay'] }
 ];
-const special = [S('Special Conditions'), ...[1, 2, 3, 4, 5].map(n => ({ type: 'textarea', label: `Special Condition ${n}` }))];
+const special = [S('Special Conditions'), { type: 'list', label: 'Special Condition List', help: 'Each one prints as the next numbered point in Schedule B.' }];
 
 export const STARTERS = [
   { key: 'general', name: 'General Tenancy', fields: [...tenant, ...landlord, ...property, ...special,
