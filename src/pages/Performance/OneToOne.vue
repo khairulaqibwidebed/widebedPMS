@@ -253,7 +253,7 @@
 // The form is the PDF drawn by lib/performance/oneToOnePdf.js (laid out like HR's Word template); what you see is what prints.
 import { listQuarters } from '@/lib/performance/quarters.js';
 import { loadSession, loadVenues, saveVenues, formData, longDate, fileName, cleanVenues, DEFAULT_VENUES, TOPIC, LEAVE_TYPES, emptyLeave,
-  BEHAVIOURS, ACTIONS, ATTENDED_BY, emptyNotes, cleanNotes, notesFilled, formRecord, loadForms, saveForm } from '@/lib/performance/oneToOne.js';
+  BEHAVIOURS, ACTIONS, ATTENDED_BY, COH_SORTS, emptyNotes, cleanNotes, notesFilled, formRecord, loadForms, saveForm } from '@/lib/performance/oneToOne.js';
 import { askConfirm } from '@/lib/confirm.js';
 import { buildOneToOnePdf } from '@/lib/performance/oneToOnePdf.js';
 import { CJK_FONT_URL } from '@/lib/agreements/pdf.js';
@@ -262,9 +262,10 @@ import logoUrl from '@/assets/widebed-vacation-rentals.jpg';
 
 const todayKey = () => { const d = new Date(Date.now() + 8 * 3600 * 1000); return d.toISOString().slice(0, 10); };   // Malaysia day
 const LOCAL_KEY = 'wb.oneToOne.venues';
-// Code of Honor marks sort (26 Nov 2026), kept on this computer
+// Code of Honor marks sort (26 Nov 2026). 2 Dec 2026: saved with each form (notes.cohSort) and used on the PDF too; the last
+// one picked on this computer is where a new (never saved) form starts.
 const SORT_KEY = 'wb.oneToOne.cohSort';
-const SORTS = [{ key: 'form', label: 'Form order' }, { key: 'high', label: 'High to low' }, { key: 'low', label: 'Low to high' }];
+const SORTS = COH_SORTS;
 const readSort = () => { try { const v = localStorage.getItem(SORT_KEY); return SORTS.some(o => o.key === v) ? v : 'form'; } catch { return 'form'; } };
 // The scale on page 2, as a reminder under each behaviour (1 → 3 → 5)
 const BEHAVIOUR_HINT = { positive: 'I can’t → I will try → No problem', passionate: 'No energy → Normal → Full of energy', accountability: 'Never complete → Late → Always complete' };
@@ -279,7 +280,7 @@ export default {
       TOPIC, LEAVE_TYPES, BEHAVIOURS, ACTIONS, ATTENDED_BY, topic: TOPIC, edit: { staffName: '', position: '', ic: '', leave: emptyLeave(), notes: emptyNotes() },
       // Saved forms (25 Nov 2026): saved = { uid: record } for this quarter; snapshot = the form as last loaded or saved, to tell unsaved changes
       saved: {}, formsLocked: false, saving: false, snapshot: '', pending: null, writeOpen: false,
-      cohOpen: false, filter: 'all', BEHAVIOUR_HINT, SORTS, cohSort: readSort()   // 25 Nov 2026 redesign: marks closed until Show; All / Not saved / Saved
+      cohOpen: false, filter: 'all', BEHAVIOUR_HINT, SORTS   // 25 Nov 2026 redesign: marks closed until Show; All / Not saved / Saved
     };
   },
   computed: {
@@ -292,17 +293,9 @@ export default {
       const n = this.rows.filter(r => this.saved[r.uid]).length;
       return [{ key: 'all', label: 'All', count: this.rows.length }, { key: 'unsaved', label: 'Not saved', count: this.rows.length - n }, { key: 'saved', label: 'Saved', count: n }];
     },
-    // The marks in the picked order; questions with no mark yet always go last
-    cohList() {
-      const qs = (this.form?.questions || []).map((q, i) => ({ ...q, i }));
-      if (this.cohSort === 'form') return qs;
-      const dir = this.cohSort === 'high' ? -1 : 1;
-      return qs.sort((a, b) => {
-        const am = a.mark === '' ? null : Number(a.mark), bm = b.mark === '' ? null : Number(b.mark);
-        if (am === null || bm === null) return (am === null) - (bm === null) || a.i - b.i;
-        return (am - bm) * dir || a.i - b.i;
-      });
-    },
+    // The picked order (saved with the form); the form data already holds the marks in it, as the PDF does
+    cohSort() { return this.edit.notes?.cohSort || 'form'; },
+    cohList() { return this.form?.questions || []; },
     cohSub() {
       const f = this.form;
       if (!f || !f.raters) return 'No colleague has rated this person yet.';
@@ -380,7 +373,7 @@ export default {
           leave: { ...emptyLeave(), ...(r.leave || {}) }, notes: cleanNotes(r.notes, r.staffName || sel.name) };
       } else {
         this.topic = TOPIC;
-        this.edit = { staffName: sel.name, position: sel.position, ic: sel.ic || '', leave: emptyLeave(), notes: emptyNotes(sel.name) };
+        this.edit = { staffName: sel.name, position: sel.position, ic: sel.ic || '', leave: emptyLeave(), notes: { ...emptyNotes(sel.name), cohSort: readSort() } };
       }
       this.snapshot = this.current;
     },
@@ -452,7 +445,8 @@ export default {
 
     // "Abdullah (Erwin)" -> "AE"
     initials(name) { return String(name || '').replace(/[()]/g, ' ').split(/\s+/).filter(Boolean).slice(0, 2).map(w => w[0]).join('').toUpperCase() || '?'; },
-    setSort(key) { this.cohSort = key; try { localStorage.setItem(SORT_KEY, key); } catch { /* private window: just this visit */ } },
+    // Changes this form (Save keeps it) and the PDF preview; remembered on this computer as the start for new forms
+    setSort(key) { this.edit.notes.cohSort = key; try { localStorage.setItem(SORT_KEY, key); } catch { /* private window: just this visit */ } },
     resetEdits() { this.edit = { ...this.edit, staffName: this.sel.name, position: this.sel.position, ic: this.sel.ic || '' }; this.topic = TOPIC; },   // the leave and write-in boxes stay
 
     // ---- The PDF ----
@@ -504,7 +498,7 @@ export default {
 .oo-chip.on { background: var(--accent); border-color: var(--accent); color: #fff; }   /* 26 Nov 2026: theme colour, was black */
 .oo-list { list-style: none; margin: 0; padding: 0; overflow-y: auto; flex: 1; border-top: 1px solid var(--line); }
 .oo-row { display: flex; align-items: center; gap: 12px; width: 100%; padding: 10px 14px; border: 0; border-bottom: 1px solid var(--line); background: none; font: inherit; color: var(--text); text-align: left; cursor: pointer; }
-.oo-row:hover { background: var(--head); }
+.oo-row:hover { background: #F7F8FA; }
 .oo-row.on { background: var(--accent-soft); box-shadow: inset 3px 0 0 var(--accent); }
 .oo-av { flex: none; width: 36px; height: 36px; border-radius: 50%; display: grid; place-items: center; font-size: 12px; font-weight: 700; background: var(--chip); color: var(--text-2); }
 .oo-row.on .oo-av { background: var(--accent); color: #fff; }
@@ -514,10 +508,10 @@ export default {
 .oo-who small { font-size: 12px; color: var(--text-2); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .oo-side { display: flex; flex-direction: column; align-items: flex-end; gap: 4px; }
 .oo-n { font-size: 11px; font-weight: 700; padding: 2px 8px; border-radius: 999px; font-variant-numeric: tabular-nums; }
-.oo-n.green { background: var(--green-soft); color: var(--green); }
-.oo-n.amber { background: var(--amber-soft); color: var(--amber); }
+.oo-n.green { background: #e3f6ea; color: #15803d; }
+.oo-n.amber { background: #fff4dc; color: #8a5300; }
 .oo-n.grey { background: var(--chip); color: var(--text-2); }
-.oo-saved { font-size: 11px; font-weight: 600; color: var(--green); white-space: nowrap; }
+.oo-saved { font-size: 11px; font-weight: 600; color: #15803d; white-space: nowrap; }
 .oo-key { margin: 0; padding: 10px 16px 12px; font-size: 11px; border-top: 1px solid var(--line); }
 .oo-empty { padding: 18px; text-align: center; }
 
@@ -529,8 +523,8 @@ export default {
 .oo-title h2 { margin: 0; font-size: 21px; font-weight: 700; }
 .oo-badges { display: flex; gap: 8px; margin-top: 6px; flex-wrap: wrap; }
 .oo-badge { font-size: 12px; font-weight: 600; padding: 3px 10px; border-radius: 999px; background: var(--chip); color: var(--text-2); }
-.oo-badge.amber { background: var(--amber-soft); color: var(--amber); }
-.oo-badge.green { background: var(--green-soft); color: var(--green); }
+.oo-badge.amber { background: #fff4dc; color: #8a5300; }
+.oo-badge.green { background: #e3f6ea; color: #15803d; }
 .oo-badge.accent { background: var(--accent-soft); color: var(--accent); }
 .oo-acts { display: flex; gap: 8px; align-items: center; flex-wrap: wrap; }
 .oo-acts .btn { height: 40px; }
@@ -538,13 +532,13 @@ export default {
 .oo-save { padding: 0 22px; }
 .oo-status { display: inline-flex; align-items: center; gap: 6px; font-size: 12px; font-weight: 600; margin-right: 4px; white-space: nowrap; }
 .oo-status i { width: 8px; height: 8px; border-radius: 50%; background: currentColor; }
-.oo-status.green { color: var(--green); }
-.oo-status.amber { color: var(--amber); }
-.oo-status.amber i { background: var(--amber); }
+.oo-status.green { color: #15803d; }
+.oo-status.amber { color: #8a5300; }
+.oo-status.amber i { background: #d97706; }
 .oo-status.grey { color: var(--text-2); }
 .oo-facts { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 12px; margin-top: 18px; }
 @media (max-width: 760px) { .oo-facts { grid-template-columns: repeat(2, minmax(0, 1fr)); } }
-.oo-facts > div { display: grid; gap: 4px; min-width: 0; background: var(--head); border-radius: 10px; padding: 12px 14px; }
+.oo-facts > div { display: grid; gap: 4px; min-width: 0; background: #F7F8FA; border-radius: 10px; padding: 12px 14px; }
 .oo-facts b { font-size: 15px; font-weight: 600; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .oo-facts b.muted { font-size: 13px; font-weight: 500; color: var(--muted); }
 .oo-lbl { font-size: 11px; font-weight: 600; color: var(--text-2); }
@@ -602,7 +596,7 @@ export default {
 .oo-bar-name { flex: 0 0 170px; font-size: 13px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .oo-bar { flex: 1; height: 8px; border-radius: 999px; background: var(--chip); overflow: hidden; }
 .oo-bar span { display: block; height: 100%; border-radius: 999px; background: var(--accent); }
-.oo-bar span.low { background: var(--amber); }
+.oo-bar span.low { background: #d97706; }
 .oo-bar-mark { flex: 0 0 30px; text-align: right; font-size: 13px; font-variant-numeric: tabular-nums; }
 
 /* Write-in boxes */

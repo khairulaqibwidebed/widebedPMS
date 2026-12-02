@@ -5,7 +5,11 @@
 // 26 Nov 2026 (Crane, leave, rules Drafts 1.14 / 1.15): a working day with approved leave and no clock-in is Leave (type),
 // never Absent; a Leave (days) column next to Absent; Absent counts from each person's own start (HR details join date,
 // else users/{uid}.joinDate, else their first clock-in) and never before the first day the app was used; config.leaveEnabled.
+// 2 Dec 2026 (Crane, rules Draft 1.32): working days and hours can differ per department or per person, and change from a
+// date (workdays.js, attendanceSchedules). Every "is it a working day / when does work start" below asks planFor() for that
+// person and that day; Office settings' workDays and hours are only the fallback.
 // Times are Malaysia time (UTC+8, no daylight saving) whatever the computer is set to.
+import { planFor } from './workdays.js';
 import { db } from '@/lib/firebase.js';
 import { collection, doc, getDoc, getDocs, query, where, orderBy, limit, writeBatch, serverTimestamp, Timestamp, deleteDoc, deleteField } from 'firebase/firestore';
 import { audit } from '@/lib/finance-data.js';
@@ -201,10 +205,9 @@ export function groupDays(records) {
 }
 
 // kind: present | late | offDay | holiday | missing | noClockOut | clockedIn
-export function buildRows({ records, staff, holidays, cfg, from, to, today, firstDay }) {
+export function buildRows({ records, staff, holidays, cfg, from, to, today, firstDay, scheds = {} }) {
   const rows = [];
   const byKey = groupDays(records);
-  const workDays = new Set(cfg.workDays || DEFAULT_CFG.workDays);
   for (const [key, d] of byKey) {
     const kind = d.open ? (d.date === today ? 'clockedIn' : 'noClockOut') : (d.status || 'present');
     rows.push({ key, date: d.date, uid: d.uid, name: d.name, role: d.role, rec: d, kind, holiday: holidayFor(holidays, d.date, d.uid) });
@@ -213,9 +216,9 @@ export function buildRows({ records, staff, holidays, cfg, from, to, today, firs
   if (firstDay) {
     const start = from > firstDay ? from : firstDay, end = to < today ? to : today;
     for (const day of start <= end ? daysBetween(start, end) : []) {
-      if (day >= today || !workDays.has(weekday(day))) continue;
+      if (day >= today) continue;
       for (const s of staff) {
-        if (holidayFor(holidays, day, s.uid)) continue;
+        if (!planFor(scheds, cfg, s.uid, s.role, day).work || holidayFor(holidays, day, s.uid)) continue;
         if (!byKey.has(`${s.uid}_${day}`)) rows.push({ key: `${s.uid}_${day}`, date: day, uid: s.uid, name: s.name, role: s.role, rec: null, kind: 'missing', holiday: '' });
       }
     }
@@ -250,16 +253,17 @@ export function summary(rows) {
 // ---------- Corrections (HR and Directors; never their own record) ----------
 // Sets one clock-in (and its clock-out, if given) by hand, with a note for the audit log. [session] picks which of the
 // day's clock-ins (1 = the first, which also decides Late / Off day; a missing day is always 1).
-export function correctionFor({ row, session = 1, inTime, outTime, note, cfg, holidays, me, staffMember }) {
+export function correctionFor({ row, session = 1, inTime, outTime, note, cfg, holidays, me, staffMember, scheds = {} }) {
   const date = row.date;
   const n = session > 1 ? session : 1;
   const inMs = atMy(date, inTime);
   const outMs = outTime ? atMy(date, outTime) : null;
   if (!Number.isFinite(inMs)) throw new Error('Enter the clock-in time.');
   if (outTime && !(outMs > inMs)) throw new Error('Clock-out must be after clock-in.');
-  const workDay = (cfg.workDays || DEFAULT_CFG.workDays).includes(weekday(date)) && !holidayFor(holidays, date, row.uid);
+  const plan = planFor(scheds, cfg, row.uid, staffMember?.role || row.role, date);   // that person's own days (2 Dec 2026)
+  const workDay = plan.work && !holidayFor(holidays, date, row.uid);
   const d = myDate(inMs), mins = d.getUTCHours() * 60 + d.getUTCMinutes();
-  const late = n === 1 && workDay && mins > cfg.lateAfterMin;
+  const late = n === 1 && workDay && mins > plan.late;
   const prev = (row.rec?.sessions || (row.rec ? [row.rec] : [])).find(x => sessionOf(x) === n) || {};
   const data = {
     uid: row.uid, date, ...(n > 1 ? { session: n } : {}),
@@ -379,12 +383,10 @@ const hoursMins = m => (m >= 60 ? `${Math.floor(m / 60)} Hours ${m % 60} Mins` :
 
 // leave: Map('{uid}_{day}' -> { label, half }) of approved leave (leave.js leaveByDay). starts: { uid: 'YYYY-MM-DD' } each
 // person's own start (leave.js startDates); Absent never counts before it, nor before firstDay (the app's first use).
-export function dailyReport({ records, staff, holidays, cfg, from, to, today, firstDay, deptLabel, staffFilter = '', deptFilter = '', leave = null, starts = null }) {
+// scheds: attendanceSchedules (workdays.js loadSchedules): each person's own working days and hours, per day.
+export function dailyReport({ records, staff, holidays, cfg, from, to, today, firstDay, deptLabel, staffFilter = '', deptFilter = '', leave = null, starts = null, scheds = {} }) {
   const days = daysBetween(from, to);
   const byDay = groupDays(records);
-  const workDays = new Set(cfg.workDays || DEFAULT_CFG.workDays);
-  const shift = `A ${hhOf(cfg.workStartMin)}-${hhOf(cfg.workEndMin)}`;
-  const required = requiredMinutes(cfg);
 
   // Everyone active, plus anyone with records in these dates (e.g. someone who has since left).
   const people = new Map(staff.map(s => [s.uid, { ...s }]));
@@ -400,7 +402,10 @@ export function dailyReport({ records, staff, holidays, cfg, from, to, today, fi
     const rows = days.map(key => {
       const d = byDay.get(`${p.uid}_${key}`);
       const hol = holidayFor(holidays, key, p.uid);
-      const workDay = workDays.has(weekday(key)) && !hol;
+      const plan = planFor(scheds, cfg, p.uid, p.role, key);
+      const workDay = plan.work && !hol;
+      const shift = `A ${hhOf(plan.start)}-${hhOf(plan.end)}`;
+      const required = plan.work ? plan.required : requiredMinutes(cfg);
       const base = { key, date: reportDate(key), uid: p.uid, name: p.name, role: p.role, holiday: hol, workDay, att: d || null };
       const lv = leave?.get(`${p.uid}_${key}`) || null;
       const lvText = lv ? `Leave (${lv.label}${lv.half ? ', half day' : ''})` : '';
@@ -416,7 +421,7 @@ export function dailyReport({ records, staff, holidays, cfg, from, to, today, fi
       // Clocked in: one In / Out pair per clock-in. Off-site = clocked in or out away from the office (Draft 0.54).
       const startMin = myMinutes(d.sessions[0].clockIn);
       const late = !!d.sessions[0].late;
-      const lateMin = late && startMin != null ? Math.max(0, startMin - cfg.workStartMin) : null;
+      const lateMin = late && startMin != null ? Math.max(0, startMin - plan.start) : null;
       const dayMin = d.open ? null : (d.workedMinutes || 0);   // no minutes until every clock-in has its clock-out
       const fullDay = dayMin != null && dayMin >= required;
       const pairs = d.sessions.map((x, i) => {
@@ -427,8 +432,8 @@ export function dailyReport({ records, staff, holidays, cfg, from, to, today, fi
         let outResult = outOff ? 'Off-site' : 'Normal', outFill = outOff ? 'CCFFFF' : '', outKind = outOff ? 'offsite' : 'normal';
         if (outMin == null) { outResult = key === today ? 'Not yet' : 'Missing'; outFill = key === today ? '' : 'FF8080'; outKind = key === today ? 'open' : 'missing'; }
         // Leave Early only when the day is short of a full day (540 minutes); 8:30 – 17:30 is Normal
-        else if (isLast && workDay && outMin < cfg.workEndMin && !fullDay) {
-          outResult = `Leave Early ${hoursMins(cfg.workEndMin - outMin)}${outOff ? ' · Off-site' : ''}`; outFill = 'FFFFCC'; outKind = 'early';
+        else if (isLast && workDay && outMin < plan.end && !fullDay) {
+          outResult = `Leave Early ${hoursMins(plan.end - outMin)}${outOff ? ' · Off-site' : ''}`; outFill = 'FFFFCC'; outKind = 'early';
         }
         return {
           n: i + 1, session: sessionOf(x), rec: x, edited: !!x.editNote, inOff, outOff,

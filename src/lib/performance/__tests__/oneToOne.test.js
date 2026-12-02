@@ -105,3 +105,20 @@ describe('Saved form and write-in boxes (25 Nov 2026)', () => {
     expect(f.notes.acknowledgedBy).toBe('Aina');
   });
 });
+
+describe('Code of Honor order (2 Dec 2026)', () => {
+  const qs = [{ title: 'A', mark: '4.0' }, { title: 'B', mark: '4.5' }, { title: 'C', mark: '' }, { title: 'D', mark: '3.5' }, { title: 'E', mark: '4.5' }];
+  it('sorts high to low or low to high; no mark last; ties keep the form order', () => {
+    expect(O.sortQuestions(qs, 'high').map(q => q.title)).toEqual(['B', 'E', 'A', 'D', 'C']);
+    expect(O.sortQuestions(qs, 'low').map(q => q.title)).toEqual(['D', 'A', 'B', 'E', 'C']);
+    expect(O.sortQuestions(qs, 'form').map(q => q.title)).toEqual(['A', 'B', 'C', 'D', 'E']);
+    expect(O.sortQuestions(qs, 'nonsense').map(q => q.title)).toEqual(['A', 'B', 'C', 'D', 'E']);
+  });
+  it('is kept in the saved notes (unknown values become form order)', () => {
+    expect(O.cleanNotes({ cohSort: 'high' }).cohSort).toBe('high');
+    expect(O.cleanNotes({ cohSort: 'x' }).cohSort).toBe('form');
+    expect(O.cleanNotes({}).cohSort).toBe('form');
+    const rec = O.formRecord({ quarterId: 'q', uid: 'u', date: '2026-12-02', venue: '', topic: '', edit: { staffName: 'Aina', leave: {}, notes: { cohSort: 'low' } } });
+    expect(rec.notes.cohSort).toBe('low');
+  });
+});

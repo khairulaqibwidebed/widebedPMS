@@ -129,7 +129,7 @@ export async function buildOneToOnePdf(data, opts = {}) {
   [1, 2, 3, 4, 5].forEach(k => vline(X0 + Math.ceil(k / 2) * tW + Math.floor(k / 2) * mW, cT + hdrH, cB - avgH));
   vline(X0 + WIDTH - mW, cB - avgH, cB);
   const hW = text('Code of Honor', X0 + 5, cT + 4, { font: F.b, size: 9.5 });
-  if (data.raters) text(`(average from ${data.raters}${data.expected ? ` of ${data.expected}` : ''} colleague${data.raters === 1 ? '' : 's'}, on a scale of 1 to 5)`, X0 + 10 + hW, cT + 5, { font: F.i, size: 8, maxW: WIDTH - hW - 16 });
+  if (data.raters) text(`(average from ${data.raters}${data.expected ? ` of ${data.expected}` : ''} colleague${data.raters === 1 ? '' : 's'}, on a scale of 1 to 5${{ high: ', highest first', low: ', lowest first' }[nt.cohSort] || ''})`, X0 + 10 + hW, cT + 5, { font: F.i, size: 8, maxW: WIDTH - hW - 16 });
   q.forEach((item, k) => {
     const col = Math.floor(k / qRows), row = k % qRows;
     const x = X0 + col * (tW + mW), top = cT + hdrH + row * rowH + (rowH - 8.5) / 2;
