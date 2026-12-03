@@ -74,6 +74,12 @@ export function syncTask(taskId, { note = '', checklist = [], completed, started
 // Resolves { taskId (null for a Completed ticket that never had a card), columnId, column (its name, e.g. 'DOING'), status ('open'|'progress'|'done') }.
 export const syncIssue = id => sendToTasks('issue', { data: { id } });
 
+// Aircon Service (3 Dec 2026): units of this property due for a service (an aircon Overdue or Due soon; never-serviced units
+// are left out) get a card on the property's board in the TMS workspace "Aircon Services". Only the property ID is sent: the
+// TMS reads the units and service records itself with your sign-in. Directors, Operations and Maintenance.
+// Resolves { boardId, due, created, updated, completed, reopened, unchanged }.
+export const syncAircon = propertyId => sendToTasks('aircon', { data: { propertyId } });
+
 // The property boards of the TMS Maintenance workspace: the Property list when raising or editing a ticket (every
 // ticket's card goes on its property's board). [{ id, name, pmsPropertyId }]
 export const maintenanceBoards = async () => (await sendToTasks('maintenanceBoards')).boards || [];
