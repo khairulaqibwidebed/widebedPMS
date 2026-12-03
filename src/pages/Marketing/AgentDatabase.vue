@@ -25,20 +25,28 @@
       <Paged :items="shown" v-slot="{ pageRows }">
         <div class="table-wrap">
           <!-- 24 Nov 2026 (Khairul): fixed column widths, everything after Agent centred -->
-          <table class="table agt-list">
-            <colgroup><col style="width:22%"><col style="width:14%"><col style="width:13%"><col style="width:13%"><col style="width:11%"><col v-if="lines" style="width:12%"><col style="width:10%"><col style="width:5%"></colgroup>
+          <table class="table agt-list cards-tablet">
+            <colgroup><col style="width:20%"><col style="width:15%"><col style="width:15%"><col style="width:13%"><col style="width:12%"><col v-if="lines" style="width:12%"><col style="width:9%"><col style="width:4%"></colgroup>
             <thead><tr><th>Agent</th><th>Agency</th><th>Mobile</th><th>Email</th><th>Commission</th><th v-if="lines">Unpaid commission</th><th>Bank</th><th></th></tr></thead>
             <tbody>
-              <tr class="clickable" v-for="a in pageRows" :key="a.id" @click="openView(a)">
-                <td class="ag-cut"><div class="strong" :title="a.name">{{ a.name }}</div><div class="muted small" :title="a.company">{{ a.company || '—' }}</div></td>
+              <tr class="clickable m-row" v-for="a in pageRows" :key="a.id" @click="openView(a)">
+                <td class="ag-cut ct-title"><div class="strong" :title="a.name">{{ a.name }}</div><div class="muted small" :title="a.company">{{ a.company || '—' }}</div></td>
                 <td><span class="pill nowrap" :class="agencyColor(a)">{{ agencyLabel(a) }}</span></td>
                 <td class="nowrap">{{ a.mobile || '—' }}</td>
                 <td class="ag-cut"><div :title="a.email">{{ a.email || '—' }}</div></td>
-                <td class="nowrap"><template v-if="a.commDaily != null || a.commMonthly != null || a.commYearly != null"><div>{{ `Daily ${pctText(a.commDaily)}` }}</div><div>{{ `Monthly ${pctText(a.commMonthly)}` }}</div><div>{{ `Yearly ${pctText(a.commYearly)}` }}</div></template><span class="muted" v-else>Not set</span></td>
+                <td class="nowrap ag-multi"><template v-if="a.commDaily != null || a.commMonthly != null || a.commYearly != null"><div>{{ `Daily ${pctText(a.commDaily)}` }}</div><div>{{ `Monthly ${pctText(a.commMonthly)}` }}</div><div>{{ `Yearly ${pctText(a.commYearly)}` }}</div></template><span class="muted" v-else>Not set</span></td>
                 <!-- 24 Nov 2026 (Khairul): what is still owed to the agent, from their booking commission lines -->
-                <td v-if="lines" class="nowrap"><template v-if="sumOf(a.id).nUnpaid"><div class="strong">{{ rm(sumOf(a.id).unpaid) }}</div><div class="muted small">{{ `${sumOf(a.id).nUnpaid} booking${sumOf(a.id).nUnpaid > 1 ? 's' : ''}` }}</div></template><span class="muted" v-else>—</span></td>
-                <td class="nowrap">{{ a.bankName || '—' }}<div class="muted small" v-if="a.acctLast4">{{ `···${a.acctLast4}` }}</div></td>
+                <td v-if="lines" class="nowrap ag-multi"><template v-if="sumOf(a.id).nUnpaid"><div class="strong">{{ rm(sumOf(a.id).unpaid) }}</div><div class="muted small">{{ `${sumOf(a.id).nUnpaid} booking${sumOf(a.id).nUnpaid > 1 ? 's' : ''}` }}</div></template><span class="muted" v-else>—</span></td>
+                <td class="nowrap ag-multi">{{ a.bankName || '—' }}<div class="muted small" v-if="a.acctLast4">{{ `···${a.acctLast4}` }}</div></td>
                 <td class="chev-col"><ViewChevron :label="`Open ${a.name}`" @click.stop="openView(a)" /></td>
+                <td class="ct-m"><div class="mc"><div class="mc-body">
+                  <div class="mc-top"><span class="mc-title">{{ a.name }}</span><span class="mc-tags"><span class="pill nowrap" :class="agencyColor(a)">{{ agencyLabel(a) }}</span></span></div>
+                  <div class="mc-sub" v-if="a.company">{{ a.company }}</div>
+                  <div class="mc-sub" v-if="a.mobile || a.email">{{ [a.mobile, a.email].filter(Boolean).join(' · ') }}</div>
+                  <div class="mc-sub" v-if="a.commDaily != null || a.commMonthly != null || a.commYearly != null">{{ `Daily ${pctText(a.commDaily)} · Monthly ${pctText(a.commMonthly)} · Yearly ${pctText(a.commYearly)}` }}</div>
+                  <div class="mc-sub" v-if="a.bankName">{{ [a.bankName, a.acctLast4 ? `···${a.acctLast4}` : ''].filter(Boolean).join(' ') }}</div>
+                  <div class="mc-warn" v-if="lines && sumOf(a.id).nUnpaid">{{ `Unpaid ${rm(sumOf(a.id).unpaid)} · ${sumOf(a.id).nUnpaid} booking${sumOf(a.id).nUnpaid > 1 ? 's' : ''}` }}</div>
+                </div><ViewChevron :label="`Open ${a.name}`" @click.stop="openView(a)" /></div></td>
               </tr>
               <SkeletonRows v-if="loading && !agents.length" table :cols="lines ? 8 : 7" />
               <tr v-show="!loading && !shown.length"><td :colspan="lines ? 8 : 7" class="muted">{{ agents.length ? 'No agents match this search.' : canEdit ? 'No agents yet. Use + Add agent.' : 'No agents yet.' }}</td></tr>
@@ -658,6 +666,21 @@ export default {
 .agt-list th, .agt-list td { text-align: center; vertical-align: middle; }
 .agt-list th:first-child, .agt-list td:first-child { text-align: left; }
 .agt-list .ag-cut > div { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+/* 3 Dec 2026: desktop: tighter cells and two-line headings so columns don't run into each other; narrower than 52rem scrolls in its box */
+@media (min-width: 1024.02px) {
+  .agt-list { min-width: 52rem; }
+  .agt-list.table th, .agt-list.table td { padding-left: 0.5rem; padding-right: 0.5rem; }
+  .agt-list.table th { white-space: normal; }
+}
+/* 3 Dec 2026: phone and tablet cards fit the screen: name over agency name, long values wrap, two-line values stack on the right */
+@media (max-width: 1024px) {
+  .agt-list.table td { text-align: right; }
+  .agt-list.table td.ct-title { flex-direction: column; align-items: flex-start; gap: 2px; text-align: left; }
+  .agt-list .ag-cut > div { white-space: normal; overflow-wrap: anywhere; min-width: 0; max-width: 100%; }
+  .agt-list.table td.ag-multi { display: grid; grid-template-columns: max-content minmax(0, 1fr); gap: 0 0.75rem; }
+  .agt-list.table td.ag-multi::before { grid-row: 1 / span 3; max-width: none; white-space: nowrap; }
+  .agt-list.table td.ag-multi > * { grid-column: 2; justify-self: end; }
+}
 .ag-comm-table { table-layout: fixed; width: 100%; }
 .ag-comm-table th, .ag-comm-table td { vertical-align: middle; }   /* 24 Nov 2026 (Khairul): centred height-wise too */
 .ag-comm-table .ag-cut > div { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }

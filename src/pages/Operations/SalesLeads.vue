@@ -7,7 +7,7 @@
       <div>
         <div class="page-head">
           <div>
-            <h1>Tenant leads</h1>
+            <h1>Tenant Leads</h1>
             <div class="sub">{{ canAssign ? 'Log offline inquiries and assign each one to an Operations member to follow up.' : 'Log offline inquiries. A Director assigns each one to an Operations member to follow up.' }}</div>
           </div>
         </div>
@@ -27,7 +27,7 @@
               <tbody>
                 <template v-for="ld in pageRows" :key="ld.id">
                   <!-- 25 Nov 2026 (Khairul): the whole row opens the inquiry; chevron instead of View / Assign (assigning stays in the drop-down) -->
-                  <tr class="clickable" @click="go('lead', ld.id)">
+                  <tr class="clickable m-row" @click="go('lead', ld.id)">
                     <td>{{ ld.id }}</td>
                     <td>
                       <span v-if="canSeeContact(ld)">{{ ld.contactName || '—' }}</span>
@@ -49,6 +49,17 @@
                     <td><span class="pill lead-pill" :class="STATUS[ld.status][1]">{{ STATUS[ld.status][0] }}</span></td>
                     <td>{{ short(ld.updated) }}</td>
                     <td class="chev-col"><ViewChevron :label="`Open inquiry ${ld.id}`" @click.stop="go('lead', ld.id)" /></td>
+                    <!-- 3 Dec 2026 (Khairul): phone card (shared .mc styles in app.css) -->
+                    <td class="ct-m"><div class="mc"><div class="mc-body">
+                      <div class="mc-top"><span class="mc-title"><template v-if="canSeeContact(ld)">{{ ld.contactName || '—' }}</template><span class="masked" v-else>Hidden</span></span><span class="mc-tags"><span class="pill lead-pill" :class="STATUS[ld.status][1]">{{ STATUS[ld.status][0] }}</span></span></div>
+                      <div class="mc-sub">{{ [ld.id, ld.source, ld.tenantId].filter(Boolean).join(' · ') }}</div>
+                      <div class="mc-sub" v-if="ld.lookingFor">{{ ld.lookingFor }}</div>
+                      <select class="select m-assign" aria-label="Assign to" v-if="!ld.assignedTo && canAssign" @click.stop @change="assign(ld, $event.target.value)" :disabled="busy">
+                        <option value="">{{ staff.length ? 'Assign to…' : 'No Operations staff yet' }}</option>
+                        <option v-for="s in staff" :key="s.uid" :value="s.uid">{{ s.name }}</option>
+                      </select>
+                      <div class="mc-line"><b v-if="ld.assignedTo">{{ ld.assignedTo }}</b><span class="muted" v-else>{{ canAssign ? 'Not assigned' : 'Waiting for a Director' }}</span><span class="muted">{{ `Updated ${short(ld.updated)}` }}</span></div>
+                    </div><ViewChevron :label="`Open inquiry ${ld.id}`" @click.stop="go('lead', ld.id)" /></div></td>
                   </tr>
                 </template>
                 <SkeletonRows v-if="loading && !shown().length" table :cols="8" />
@@ -697,6 +708,7 @@ export default {
 .lead-search { flex: 1 1 320px; max-width: 460px; height: 40px; }
 /* 25 Nov 2026 (Khairul): status pills stay on one line, e.g. Interested (Pending payment) */
 .lead-pill { white-space: nowrap; }
+.m-assign { width: 100%; margin-top: 0.25rem; }
 /* Log inquiry popup (16 Nov 2026): sections split by a line instead of cards */
 .form-card.in-pop { gap: 0; background: none; }
 .form-card.in-pop > section { padding: 16px 0; border-top: 1px solid var(--border); }

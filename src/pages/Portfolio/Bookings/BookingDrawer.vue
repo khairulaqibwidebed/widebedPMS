@@ -830,6 +830,7 @@ export default {
 @media (max-width: 640px) { .ub-line { grid-template-columns: 1fr 1fr; } }
 .bk-where { font-size: 0.875rem; font-weight: 400; margin: 0; }   /* 20 Nov 2026: property, unit and source beside the booking no. */
 .bk-tabs { margin: -0.375rem 0 1.125rem; overflow: visible; }   /* 20 Nov 2026 (Khairul): no sticking or scrolling; the tabs stay in place */
+@media (max-width: 600px) { .bk-tabs { overflow-x: auto; overflow-y: hidden; } }   /* 3 Dec 2026: on phones only the tab row swipes sideways, not the whole popup */
 .bk-grid { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); column-gap: 1rem; }
 .bk-grid > .form-sec, .bk-grid > .help, .bk-grid > .field:has(textarea) { grid-column: 1 / -1; }
 @media (max-width: 640px) { .bk-grid { grid-template-columns: 1fr; } }

@@ -3,7 +3,7 @@
     <div class="loading-bar" v-show="loading"></div>
     <div class="page-head">
       <div>
-        <h1>Final performance approval</h1>
+        <h1>Final Approval</h1>
         <div class="sub">Review every component before locking the quarter. Finalizing is permanent — corrections after this are auditable revisions.</div>
       </div>
       <div class="head-tools">

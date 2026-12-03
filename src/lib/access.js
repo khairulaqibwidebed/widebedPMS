@@ -10,8 +10,11 @@
 // Every page that can be ticked. group = heading in the tick table.
 // viewOnly = only a View box (nothing to change on the page). editOnly = everyone views it; only Edit is tickable.
 // editTo = pages that still open with View, but whose sidebar item shows only with Edit (navPerm below).
-// Order and groups follow the sidebar (6 Nov 2026): Portfolio, Leads & Agreements, Accounting, then the rest.
+// Order and groups follow the sidebar (3 Dec 2026): Performance, Portfolio, Sales & Leasing, Site Ops, Accounting, Staff Center.
+// The table shows groups in the order they first appear here. Moving rows changes nothing saved: the keys stay the same.
 export const PAGES = [
+  // 3 Dec 2026: Final Approval added to `to` (router.js already needs this tick for it; the sidebar showed it to HR without the tick)
+  { key: 'performance',      label: 'Performance Management',        group: 'Performance', to: ['/Performance/quarters', '/Performance/approval'] },
   // 16 Nov 2026 (Khairul): "Owners, Properties & Bookings" split into three rows, each with its own access level.
   { key: 'owners',           label: 'Owners',                        group: 'Portfolio',   to: ['/Portfolio/owners'] },
   // 23 Nov 2026 (Khairul): two tabs of the owner form get their own tick (one level each). KEEP IN STEP WITH ownerCredsOk()
@@ -20,7 +23,6 @@ export const PAGES = [
   { key: 'ownerPayouts',     label: 'Units & payouts',             group: 'Portfolio',   to: [], viewOnly: true, sub: true },
   { key: 'portfolio',        label: 'Properties, Units and Fees & Rates', group: 'Portfolio', to: ['/Portfolio/properties', '/Portfolio/fees-rates'], editTo: ['/Portfolio/fees-rates'] },
   { key: 'bookings',         label: 'Bookings',                      group: 'Portfolio',   to: ['/Portfolio/bookings'] },
-  { key: 'bookingForms',     label: 'Utility Lodgment Form & New booking',                 group: 'Portfolio',   to: ['/Operations/booking-forms'], viewOnly: true },
   { key: 'offlinePayments',  label: 'Offline Payments',              group: 'Portfolio',   to: ['/Finance/offline-payments'] },
   // 2 Dec 2026 (Khairul): delete a payment for good (was Directors only). No role has it to start; also needs Offline Payments Full.
   // KEEP IN STEP WITH offlinePayments/{id} allow delete in firestore.rules (Draft 1.30).
@@ -35,38 +37,38 @@ export const PAGES = [
   // tenant portal (PMS-Assist). Directors only to start; no role has it in its preset. Saved by the Owner Portal server
   // (api/tenant.js canSettings), not Firestore rules: KEEP IN STEP there.
   { key: 'tenantPortal',     label: 'Tenant portal settings (days after check-out)', group: 'Portfolio', to: [], editOnly: true },
-  { key: 'newOwnerListings', label: 'Owner Leads',                   group: 'Leads & Agreements', to: ['/Procurement/listing-flow', '/Procurement/owner-leads'] },
-  { key: 'offlineInquiries', label: 'Tenant Leads',                  group: 'Leads & Agreements', to: ['/Operations/offline-inquiries'] },
+  // 17 Nov 2026: Google Drive Folders (Settings). Base: see the page and the link check. Full: set a state's folder, create
+  // unit folders, change a property's units folder. KEEP IN STEP WITH driveFolders in firestore.rules and api/drive.js.
+  { key: 'driveFolders',     label: 'Branch Management',             group: 'Portfolio', to: ['/Settings/branches', '/Settings/states'] },   // 23 Nov 2026: was Google Drive Folders (same key)
+  { key: 'newOwnerListings', label: 'Owner Leads',                   group: 'Sales & Leasing', to: ['/Procurement/listing-flow', '/Procurement/owner-leads'] },
+  { key: 'offlineInquiries', label: 'Tenant Leads',                  group: 'Sales & Leasing', to: ['/Operations/offline-inquiries'] },
+  // 20 Nov 2026 (Khairul): Marketing > Agent Database. Base: the list and agent profiles. Full: add, edit and see bank details.
+  // KEEP IN STEP WITH agents/{id} in firestore.rules (Draft 0.94).
+  { key: 'agents',           label: 'Agent Database',                group: 'Sales & Leasing',   to: ['/Marketing/agents'] },
   // 25 Nov 2026 (Khairul): Agreements and Renewals get their own ticks (were open to every role with this group). Base: see the
   // records / renewals. Full: fill in, edit, generate, send links, archive (Agreements); start renewal, renew, not renewing,
   // people in charge (Renewals). Screen only: firestore.rules are not changed. Older lists: AGR_MARK / agreementsUpgrade().
-  { key: 'agreements',       label: 'Agreements (records, fill in)', group: 'Leads & Agreements', to: ['/Agreements'] },
-  { key: 'renewals',         label: 'Agreement renewals',            group: 'Leads & Agreements', to: ['/Agreements/renewals'] },
-  { key: 'agreementSetup',   label: 'Agreement Setup (forms, templates, formulas)', group: 'Leads & Agreements', to: ['/Agreements/setup'], viewOnly: true },
-  { key: 'ezeeUpload',       label: 'Upload eZee Report',            group: 'Accounting',     to: ['/Finance/upload'] },
-  { key: 'expenses',         label: 'Expenses & Others',             group: 'Accounting',     to: ['/Finance/expenses'] },
-  { key: 'monthEnd',         label: 'Month-End Payout',              group: 'Accounting',     to: ['/Finance/month-end'] },
-  { key: 'invoices',         label: 'Invoices & Receipts',           group: 'Accounting',     to: ['/Finance/invoices'] },
-  // 30 Nov 2026 (Khairul): staff claims. Base: read every claim. Full: check, pay and attach the payment slip. The Director approves
-  // (Directors only, not a tick). KEEP IN STEP WITH claims/{id} in firestore.rules (Draft 1.22).
-  { key: 'claims',           label: 'Claims (check and pay)',        group: 'Accounting',     to: ['/Finance/claims'] },
-  { key: 'reports',          label: 'Reports',                       group: 'Accounting',     to: ['/Reports'] },
-  { key: 'playbook',         label: 'Playbook (Onboarding, Business Model)', group: 'Content', to: [], editOnly: true },
-  { key: 'sops',             label: 'HR SOP pages',                  group: 'Content',     to: [], editOnly: true },
-  // 18 Nov 2026 (Khairul): post, edit and delete What's New updates (was Directors only). No role has it to start.
-  // KEEP IN STEP WITH updates/{id} in firestore.rules.
-  { key: 'whatsNew',         label: "What's New (post, edit, delete updates)", group: 'Content', to: [], editOnly: true },
-  // 20 Nov 2026 (Khairul): Marketing > Agent Database. Base: the list and agent profiles. Full: add, edit and see bank details.
-  // KEEP IN STEP WITH agents/{id} in firestore.rules (Draft 0.94).
-  { key: 'agents',           label: 'Agent Database',                group: 'Marketing',   to: ['/Marketing/agents'] },
+  { key: 'agreements',       label: 'Agreements (records, fill in)', group: 'Sales & Leasing', to: ['/Agreements'] },
+  { key: 'renewals',         label: 'Agreement renewals',            group: 'Sales & Leasing', to: ['/Agreements/renewals'] },
+  { key: 'agreementSetup',   label: 'Agreement Setup (forms, templates, formulas)', group: 'Sales & Leasing', to: ['/Agreements/setup'], viewOnly: true },
+  { key: 'bookingForms',     label: 'Utility Forms & New booking',                 group: 'Site Ops',   to: ['/Operations/booking-forms'], viewOnly: true },
   // 30 Nov 2026: Procurement > Inventory. Base: stock, item pages and the movement log. Full: receive stock, hand items
   // over (photo), stock counts, add and edit items. Everyone requests items without this (Request Items page).
   // KEEP IN STEP WITH presetFor() in firestore.rules (Draft 1.20).
-  { key: 'inventory',        label: 'Inventory',                     group: 'Procurement', to: ['/Procurement/inventory'] },
-  { key: 'performance',      label: 'Performance Management',        group: 'Performance', to: ['/Performance/quarters'] },
-  // 17 Nov 2026: Google Drive Folders (Settings). Base: see the page and the link check. Full: set a state's folder, create
-  // unit folders, change a property's units folder. KEEP IN STEP WITH driveFolders in firestore.rules and api/drive.js.
-  { key: 'driveFolders',     label: 'Branch Management',             group: 'Company Settings', to: ['/Settings/branches', '/Settings/states'] },   // 23 Nov 2026: was Google Drive Folders (same key)
+  { key: 'inventory',        label: 'Inventory',                     group: 'Site Ops', to: ['/Procurement/inventory'] },
+  { key: 'ezeeUpload',       label: 'eZee Upload',            group: 'Accounting',     to: ['/Finance/upload'] },
+  { key: 'expenses',         label: 'Expenses & Others',             group: 'Accounting',     to: ['/Finance/expenses'] },
+  { key: 'monthEnd',         label: 'Owner Payouts',              group: 'Accounting',     to: ['/Finance/month-end'] },
+  { key: 'invoices',         label: 'Invoices & Receipts',           group: 'Accounting',     to: ['/Finance/invoices'] },
+  // 30 Nov 2026 (Khairul): staff claims. Base: read every claim. Full: check, pay and attach the payment slip. The Director approves
+  // (Directors only, not a tick). KEEP IN STEP WITH claims/{id} in firestore.rules (Draft 1.22).
+  { key: 'claims',           label: 'Staff Claims (check and pay)',        group: 'Accounting',     to: ['/Finance/claims'] },
+  { key: 'reports',          label: 'Reports',                       group: 'Accounting',     to: ['/Reports'] },
+  { key: 'playbook',         label: 'Playbook (Onboarding, Business Model)', group: 'Staff Center', to: [], editOnly: true },
+  { key: 'sops',             label: 'SOP pages',                  group: 'Staff Center',     to: [], editOnly: true },
+  // 18 Nov 2026 (Khairul): post, edit and delete What's New updates (was Directors only). No role has it to start.
+  // KEEP IN STEP WITH updates/{id} in firestore.rules.
+  { key: 'whatsNew',         label: "What's New (post, edit, delete updates)", group: 'Staff Center', to: [], editOnly: true },
   // 17 Nov 2026: shown only on the AI Agent role (aiOnly). Everyone else reads these through their role.
   { key: 'aiIssues',         label: 'Issues (tickets and replies)',  group: 'AI Agent only', to: [], viewOnly: true, aiOnly: true },
   { key: 'aiAnnouncements',  label: 'Announcements',                 group: 'AI Agent only', to: [], viewOnly: true, aiOnly: true },
@@ -76,7 +78,29 @@ export const PAGES = [
 // One row per page on Roles and Staff accounts (16 Nov 2026): a dropdown of access levels instead of a tick.
 // The saved names stay '<key>.view' (Base) and '<key>.edit' (Full), so the sidebar and security rules read them as before.
 // sub: shown indented under the row above (23 Nov 2026: the owner form's Credentials and Units & payouts under Owners)
-export const ACCESS_ROWS = PAGES.filter(p => !p.aiOnly).map(p => ({ id: p.key, label: p.label, group: p.group, keys: [p.key], sub: !!p.sub }));
+// 3 Dec 2026 (Khairul): one short line under each row in the access table (was one long note per group).
+// Shown on Roles and Staff accounts; not on the AI Agent's rows.
+export const ROW_HELP = {
+  performance: 'Quarters and Final Approval. Everyone still sees their own results without this.',
+  owners: 'Base: names and contact. Full: add and edit owners.',
+  ownerCreds: 'See IC, date of birth, address and bank details. With Owners Full, change them.',
+  ownerPayouts: 'The owner\'s units, carried forward and payout history.',
+  portfolio: 'Base: see properties and units. Full: change them and open Fees & Rates.',
+  bookings: 'Base: stay dates, deposit and payments. Full: change them and see guest details.',
+  offlinePayments: 'Full also lets them change the finance data.',
+  offlinePayDelete: 'Remove a payment for good. Needs Offline Payments Full too.',
+  earlyTermination: 'End a booking early and record the deposit refund. Needs Bookings too. Only Directors can undo it.',
+  bookingSettings: 'The gear on Bookings: invoice header, default T&Cs and bank details.',
+  tenantPortal: 'How many days after check-out tenants can still sign in to the tenant portal.',
+  driveFolders: 'Base: see branches, their links, staff and Drive folders. Full: edit branches and folders.',
+  agents: 'Base: agents and their contact details. Full: add and edit agents, see bank account numbers.',
+  agreements: 'Base: see the records. Full: fill in, edit, generate and send agreements.',
+  renewals: 'Base: see the renewals list. Full: renew, mark not renewing, set who is in charge.',
+  agreementSetup: 'Change forms, formulas, templates and where fields print.',
+  bookingForms: 'Fill in the utility and property inspection forms, and add new bookings.',
+  inventory: 'Base: stock, item pages and the movement log. Full: receive, hand over, count and edit items.'
+};
+export const ACCESS_ROWS = PAGES.filter(p => !p.aiOnly).map(p => ({ id: p.key, label: p.label, group: p.group, keys: [p.key], sub: !!p.sub, help: ROW_HELP[p.key] || '' }));
 // The AI Agent's rows (17 Nov 2026): every page that has a view level (not the Content edit-only rows), plus the AI-only rows.
 // The AI only ever gets None or Base (view).
 // Left out for the AI: payments and finance (Khairul 17 Nov 2026: not needed), people's work or personal records, and
@@ -117,16 +141,11 @@ export function setRowLevel(perms, row, level) {
 }
 export const rowPerms = row => row.keys.flatMap(k => { const p = PAGES.find(x => x.key === k); return p.viewOnly ? [k + '.view'] : p.editOnly ? [k + '.edit'] : [k + '.view', k + '.edit']; });
 
-// One line under some groups in the access table, so it's clear what a level really gives.
+// One line under some groups in the access table, for what applies to the whole group (3 Dec 2026: page details moved to ROW_HELP).
 export const GROUP_NOTES = {
+  'Site Ops': 'Everyone can request items without Inventory access.',
   Accounting: 'Any Accounting page lets them read the finance data. Any Accounting Full lets them change it.',
-  Portfolio: 'Owners Base: names and contact only. Owners Full: can add and edit owners. Owners · Credentials: see (and with Full, change) IC, date of birth, address and bank details. Owners · Units & payouts: the owner\'s units, carried forward and payout history. Bookings Base: stay dates, deposit and payments; Full: can change them and see guest details. Offline Payments Full also lets them change the finance data. Offline Payments · Delete payments: remove a payment for good (needs Offline Payments Full too). Early termination: end a booking early (move-out date, reason, the notice from the tenant) and record the deposit refund; they also need Bookings to open the booking. Only Directors can undo it. Booking settings: the gear on Bookings (invoice header, the default T&Cs and bank details). Tenant portal settings: change how many days after check-out tenants can still sign in to the tenant portal.',
-  Content: 'Everyone can read these. Full lets them change the text (What\'s New: post, edit and delete updates).',
-  'Leads & Agreements': 'Agreements Base: see the records. Full: fill in, edit, generate and send agreements. Renewals Base: see the renewals list. Full: start renewals, renew, mark not renewing and set who is in charge. Agreement Setup lets them change forms, formulas, templates and where fields print.',
-  'Company Settings': 'Branch Management Base: see the branches, their properties, links and staff, and each state\'s Drive folder. Full: add and edit branches, set a state\'s folder, create unit folders and change a property\'s units folder.',
-  Marketing: 'Agent Database Base: the list of agents and their contact details. Full: add and edit agents and see their bank account number.',
-  Procurement: 'Inventory Base: stock levels, item pages and the movement log. Full: receive stock, hand items over (with a photo), do stock counts and add or edit items. Everyone can request items without this access.',
-  Performance: 'Quarterly performance management (quarters, COH, KPI, TMS administration). Everyone can still see their own results without this access.'
+  'Staff Center': 'Everyone can read these. Full lets them change the text.'
 };
 
 const both = key => [key + '.view', key + '.edit'];

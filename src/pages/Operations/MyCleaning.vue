@@ -187,7 +187,7 @@ export default {
 .kpis.k3 { grid-template-columns: repeat(3, minmax(0,1fr)); }
 .mc-soft { color: var(--text-2); }
 .mc-small { font-size: 13px; }
-.mc-grid { display: grid; grid-template-columns: minmax(0, 1fr) 360px; gap: 16px; align-items: start; }
+.mc-grid { display: grid; grid-template-columns: minmax(0, 1fr) min(360px, 38%); gap: 16px; align-items: start; }
 .mc-main { min-width: 0; }
 .mc-sec { margin-bottom: 16px; }
 .mc-top { margin-bottom: 1.5rem; }

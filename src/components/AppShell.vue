@@ -99,7 +99,7 @@
       </div>
       <!-- 2 Dec 2026: a page whose route has meta.viewKey stays mounted while only its tab / query changes (it follows $route itself);
            every other page is rebuilt on each address change as before -->
-      <RouterView :key="$route.meta.viewKey || $route.fullPath" />
+      <RouterView :key="pageKey($route)" />
     </div>
     <!-- Phone tab bar (24 Nov 2026): the pages everyone uses most, one thumb away. Every role has Dashboard, Issues and
          Notifications. Shown on phones only (app.css hides it while a pop-up, side panel or full-screen form is open, or
@@ -218,6 +218,13 @@ export default {
     this.mq.removeEventListener('change', this.onMq);
   },
   methods: {
+    // Which page instance the address belongs to. keepTabs: only ?tab= changing keeps the page (and its data) as it is;
+    // any other change in the address still opens it afresh (3 Dec 2026)
+    pageKey(r) {
+      if (r.meta.viewKey) return r.meta.viewKey;
+      if (!r.meta.keepTabs) return r.fullPath;
+      return r.path + JSON.stringify(Object.entries(r.query).filter(([k]) => k !== 'tab').sort());
+    },
     applyUpdate,
     // This device stops getting the person's pushes, then sign out
     async signOutHere() { await forgetDevice(); await logOut(); },

@@ -600,6 +600,14 @@ export default {
 @media (max-width: 560px) {
   .sa-steps small { display: none; }
 }
+/* 3 Dec 2026: on phones the name keeps the first line with the close button; History and the status drop to a second line */
+@media (max-width: 600px) {
+  .sa-head { flex-wrap: wrap; gap: 8px 12px; padding: 14px 16px 12px; }
+  .sa-title { flex: 1 1 calc(100% - 100px); }
+  .sa-title h2 { overflow-wrap: anywhere; }
+  .sa-head .cp-x { order: 1; }
+  .sa-head > .btn, .sa-head > .sa-pill { order: 2; }
+}
 .detail { white-space: pre-wrap; font-size: 13px; background: var(--hover); border: 1px solid var(--line); border-radius: 8px; padding: 12px; }
 .detail.reject { background: var(--red-soft); border-color: transparent; }
 .row-btns { display: flex; gap: 8px; justify-content: flex-end; flex-wrap: wrap; }

@@ -34,6 +34,7 @@
 .pf .grid-3 { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 0 14px; }
 .pf .info-grid { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 0 32px; }
 .pf .table td.nw { white-space: nowrap; }
+@media (max-width: 600px) { .pf .table td.nw { white-space: normal; } }   /* 3 Dec 2026: phone cards wrap instead of spilling out */
 .pf .drawer .field { align-content: start; }
 .pf .history-list .row { font-size: 12px; }
 .pf .from-listing { margin: 0 0 12px; padding: 8px 10px; border-radius: 8px; background: var(--accent-soft); color: var(--text-2); }
@@ -41,3 +42,9 @@
 .pf .audit-tbl { table-layout: fixed; width: 100%; }
 .pf .audit-tbl td { vertical-align: top; overflow-wrap: anywhere; }
 .pf .audit-tbl .chg + .chg { margin-top: 2px; }
+
+/* 3 Dec 2026: Audit log phone card: each change on its own line instead of side by side past the card */
+@media (max-width: 600px) {
+  .pf .table.audit-tbl td[data-label="Change"] { flex-direction: column; align-items: flex-start; gap: 0.25rem; text-align: left; }
+  .pf .audit-tbl .chg { max-width: 100%; overflow-wrap: anywhere; white-space: normal; }
+}

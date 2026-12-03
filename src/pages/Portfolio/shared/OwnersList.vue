@@ -96,6 +96,8 @@ export default {
 
 <style scoped>
 .st-seg { margin: 0; width: 280px; flex: none; }
+/* 3 Dec 2026: on a phone the switch goes under the heading, full width */
+@media (max-width: 600px) { .card-head:has(> .st-seg) { flex-wrap: wrap; gap: 0.5rem; } .st-seg { width: 100%; } }
 .toolbar .ol-search { flex: 1; max-width: none; }
 .dash { color: var(--muted); opacity: .6; }
 .more { margin-left: 6px; font-size: 12px; color: var(--muted); white-space: nowrap; }

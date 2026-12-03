@@ -35,7 +35,7 @@
               <thead><tr><th>Unit</th><th>Arrangement</th><th class="num">Total receivable</th><th class="num">Payout</th><th>Sent</th><th>Look at</th><th class="num"></th></tr></thead>
               <tbody>
                 <template v-for="a in g.items" :key="a.id">
-                  <tr class="clickable" :class="{ 'hand-row': a.handChanges }" @click="view(a)">
+                  <tr class="clickable m-row" :class="{ 'hand-row': a.handChanges }" @click="view(a)">
                     <td><b>{{ a.unitCode }}</b></td>
                     <td>{{ a.snapshot?.arrangementLabel || '—' }}</td>
                     <td class="num">{{ amt(a.snapshot?.totals?.totalReceivable) }}</td>
@@ -43,6 +43,13 @@
                     <td>{{ `${a.submittedByName || 'Accounting'} · ${stamp(a.submittedAt)}` }}</td>
                     <td><span class="pill red" v-if="a.payout < 0">Negative balance</span> <span class="pill amber" v-if="a.again">Revision after reopen</span> <span class="pill amber hand-pill" v-if="a.handChanges">{{ handText(a.handChanges) }}</span></td>
                     <td class="num"><button class="editlink" @click.stop="view(a)">Review</button></td>
+                    <!-- 3 Dec 2026 (Khairul): phone card; tap to review -->
+                    <td class="ct-m"><div class="mc-body">
+                      <div class="mc-top"><span class="mc-title">{{ a.unitCode }}</span><b class="sa-m-amt" :class="a.payout < 0 ? 'neg-amt' : ''">{{ `RM ${amt(a.payout)}` }}</b></div>
+                      <div class="mc-sub">{{ `${a.snapshot?.arrangementLabel || '—'} · receivable ${amt(a.snapshot?.totals?.totalReceivable)}` }}</div>
+                      <div class="mc-sub">{{ `${a.submittedByName || 'Accounting'} · ${stamp(a.submittedAt)}` }}</div>
+                      <div class="sa-m-tags" v-if="a.payout < 0 || a.again || a.handChanges"><span class="pill red" v-if="a.payout < 0">Negative balance</span><span class="pill amber" v-if="a.again">Revision after reopen</span><span class="pill amber hand-pill" v-if="a.handChanges">{{ handText(a.handChanges) }}</span></div>
+                    </div></td>
                   </tr>
                 </template>
               </tbody>
@@ -61,12 +68,17 @@
             <thead><tr><th>Unit</th><th>Property</th><th class="num">Payout</th><th>Result</th><th>When</th></tr></thead>
             <tbody>
               <template v-for="a in pageRows" :key="a.id">
-                <tr>
+                <tr class="m-row">
                   <td><b>{{ a.unitCode }}</b></td>
                   <td>{{ propertyName(a.propertyId) }}</td>
                   <td class="num">{{ amt(a.payout) }}</td>
                   <td><span class="pill" :class="a.status === 'approved' ? 'green' : 'amber'">{{ a.status === 'approved' ? `Approved by ${a.approvedByName || '—'}` : `Sent back: ${a.returnReason || ''}` }}</span></td>
                   <td>{{ stamp(a.status === 'approved' ? a.approvedAt : a.returnedAt) }}</td>
+                  <td class="ct-m"><div class="mc-body">
+                    <div class="mc-top"><span class="mc-title">{{ a.unitCode }}</span><b class="sa-m-amt">{{ `RM ${amt(a.payout)}` }}</b></div>
+                    <div class="mc-sub">{{ `${propertyName(a.propertyId)} · ${stamp(a.status === 'approved' ? a.approvedAt : a.returnedAt)}` }}</div>
+                    <div class="sa-m-tags"><span class="pill" :class="a.status === 'approved' ? 'green' : 'amber'">{{ a.status === 'approved' ? `Approved by ${a.approvedByName || '—'}` : `Sent back: ${a.returnReason || ''}` }}</span></div>
+                  </div></td>
                 </tr>
               </template>
               <tr v-show="!shownHistory.length"><td colspan="5" class="muted">{{ historyLoaded ? 'Nothing approved or sent back in this month.' : 'Loading…' }}</td></tr>
@@ -106,11 +118,11 @@
           </div>
           <h3 class="t">{{ `Bookings · ${(s.lines || []).length}` }}</h3>
           <div class="table-wrap">
-            <table class="table">
+            <table class="table sa-lines">
               <thead><tr><th>Reservation</th><th>Source</th><th>Check-in</th><th>Check-out</th><th class="num">Nights</th><th class="num">Guest paid</th><th class="num">Owner share</th></tr></thead>
               <tbody>
                 <template v-for="l in (s.lines || [])" :key="l.reservationNo">
-                  <tr :class="{ 'hand-line': l.manual || l.moved }"><td>{{ l.reservationNo }} <span class="pill amber" v-if="l.manual">Manual</span> <span class="pill amber" v-if="l.moved">{{ 'Moved from ' + l.moved }}</span></td><td>{{ l.source }}</td><td>{{ dmy(l.arrival) }}</td><td>{{ dmy(l.departure) }}</td><td class="num">{{ l.nights }}</td><td class="num">{{ amt(l.guestPaid) }}</td><td class="num"><b>{{ amt(l.pto) }}</b></td></tr>
+                  <tr class="m-row" :class="{ 'hand-line': l.manual || l.moved }"><td>{{ l.reservationNo }} <span class="pill amber" v-if="l.manual">Manual</span> <span class="pill amber" v-if="l.moved">{{ 'Moved from ' + l.moved }}</span></td><td>{{ l.source }}</td><td>{{ dmy(l.arrival) }}</td><td>{{ dmy(l.departure) }}</td><td class="num">{{ l.nights }}</td><td class="num">{{ amt(l.guestPaid) }}</td><td class="num"><b>{{ amt(l.pto) }}</b></td><td class="ct-m"><div class="mc-body"><div class="mc-top"><span class="mc-title">{{ l.reservationNo }}</span><span class="mc-tags"><span class="pill amber" v-if="l.manual">Manual</span><span class="pill amber" v-if="l.moved">{{ 'Moved from ' + l.moved }}</span></span></div><div class="mc-sub">{{ `${l.source} · ${l.nights} ${l.nights === 1 ? 'night' : 'nights'}` }}</div><div class="mc-sub">{{ `${dmy(l.arrival)} to ${dmy(l.departure)} · guest paid ${amt(l.guestPaid)}` }}</div><div class="mc-line"><span>Owner share</span><b>{{ `RM ${amt(l.pto)}` }}</b></div></div></td></tr>
                 </template>
                 <tr v-show="!(s.lines || []).length"><td colspan="7" class="muted">No bookings checked out this month.</td></tr>
               </tbody>
@@ -365,4 +377,18 @@ h3.t { font-size: 14px; margin: 4px 0 8px; }
   .hand-note { margin-bottom: 12px; }
   .hand-note div { font-size: 13px; margin-top: 2px; }
   .hand-line td { background: rgba(232, 161, 0, .12); }
+  /* 3 Dec 2026: phones */
+  @media (max-width: 600px) {
+    .sa-kpis { grid-template-columns: repeat(3, minmax(0, 1fr)) !important; }
+    .sa-kpis .kpi { padding: 10px; }
+    .sa-kpis .hint { display: none; }
+    .sa-group .card-head { flex-wrap: wrap; gap: 8px; }
+    .sa-group .card-head .btn { width: 100%; }
+    .sa-m-amt { flex: none; white-space: nowrap; font-size: 0.9375rem; font-variant-numeric: tabular-nums; }
+    .sa-m-tags { display: flex; flex-wrap: wrap; gap: 4px; margin-top: 4px; }
+    .sa-m-tags .pill { white-space: normal; }
+    .hand-row td.ct-m { box-shadow: none; }
+    .table tr.hand-row, .table tr.hand-line { border-left: 4px solid #E8A100; }
+    .hand-line td.ct-m { background: transparent; }
+  }
 </style>

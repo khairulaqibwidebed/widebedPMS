@@ -1,7 +1,7 @@
 <template>
   <main class="content soft-page">
     <div class="page-head">
-      <div><h1>My claims</h1><div class="sub">Claim back money you spent for the company, or ask HR for part of your salary early (Salary advance tab).</div></div>
+      <div><h1>My Claims</h1><div class="sub">Claim back money you spent for the company, or ask HR for part of your salary early (Salary advance tab).</div></div>
     </div>
 
     <div class="tabs" v-if="!intern">
@@ -107,6 +107,7 @@ export default {
   components: { DriveFiles, SalaryAdvance },
   mixins: [liveMixin],
   data() { return { intern: !!me.intern, tab: !me.intern && this.$route.query.tab === 'advances' ? 'advances' : 'claims', TYPES, STEP, PAY_METHODS, list: [], loading: true, loadErr: '', okMsg: '', newOpen: false, newId: '', f: blank(), err: '', busy: false, sel: null, actErr: '' }; },
+  watch: { '$route.query.tab'(t) { if (this.$route.path === '/Claims') this.tab = !this.intern && t === 'advances' ? 'advances' : 'claims'; } },
   mounted() {
     this.liveUse('mine', watchMyClaims(me.user.uid, rows => {
       this.list = rows; this.loading = false;

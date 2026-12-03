@@ -3,7 +3,7 @@
     <div class="loading-bar" v-show="loading"></div>
     <div class="page-head">
       <div>
-        <h1>KPI management</h1>
+        <h1>KPI Management</h1>
         <div class="sub">Self-assessment, review and discussion. Each employee's KPI weightages must total 100% before activation.</div>
       </div>
       <div class="head-tools">

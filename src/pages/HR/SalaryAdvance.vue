@@ -1,7 +1,7 @@
 <template>
   <component :is="embedded ? 'div' : 'main'" class="soft-page" :class="{ content: !embedded }">
     <div class="page-head" v-if="!embedded">
-      <div><h1>Salary advance</h1><div class="sub">Ask HR for part of your salary early. How it works: <RouterLink to="/HR/sops/advance">Advance SOP</RouterLink></div></div>
+      <div><h1>Salary Advance</h1><div class="sub">Ask HR for part of your salary early. How it works: <RouterLink to="/HR/sops/advance">Advance SOP</RouterLink></div></div>
     </div>
 
     <section class="card" v-if="intern">
@@ -157,6 +157,12 @@ export default {
     return { intern: !!me.intern, staffSide, isDirector, tab, STATUS, STEP, SIGN_METHOD, PAY_TYPES, limit: null, list: [], loading: true, loadErr: '',
       newOpen: false, amount: '', reason: '', err: '', okMsg: '', busy: false, sel: null, actErr: '',
       signWay: 'drawn', padDrawn: false, agree: false, upload: null, signed: null, copy: null };
+  },
+  watch: {
+    '$route.query.tab'(t) {
+      if (this.embedded || !this.staffSide || this.$route.path !== '/HR/salary-advance') return;
+      this.tab = TABS.includes(t) && (t !== 'log' || this.isDirector) ? t : 'requests';
+    }
   },
   async mounted() {
     // Staff without the HR tabs now use My Claims > Salary advance (old links and notifications land there)

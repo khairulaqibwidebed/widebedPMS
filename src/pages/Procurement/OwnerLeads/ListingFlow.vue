@@ -16,7 +16,7 @@
     <NewLead v-if="newOpen" :properties="properties" @cancel="closeNew" @saved="onNewSaved" @dirty="v => newDirty = v" />
 
     <template v-if="mode === 'listing' && l && d">
-      <div class="ol-head">
+      <div class="page-head ol-head">
         <div class="ol-head-main">
           <router-link class="ol-back" to="/Procurement/listing-flow">
             <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M15 18l-6-6 6-6" /></svg>
@@ -124,8 +124,8 @@
     <div class="card ol-empty" v-else-if="mode === 'listing'"><SkeletonRows :rows="4" /></div>
     <!-- Nothing open: every owner lead, as a table or cards (13 Nov 2026: Owner Leads and Listing Flow are one page) -->
     <template v-else>
-      <div class="ol-home-head">
-        <div><h1>Owner Leads</h1><p class="muted">View all owner leads from New to Live. Open any lead to update its listing step by step.</p>
+      <div class="page-head ol-home-head">
+        <div><h1>Owner Leads</h1><p class="sub">View all owner leads from New to Live. Open any lead to update its listing step by step.</p>
           <div class="ov-live"><LiveStatus :status="liveStatus.list?.status" :last-updated="liveStatus.list?.lastUpdated" />
             <LiveStatus v-if="readsLeads" :status="liveStatus.leads?.status" :last-updated="liveStatus.leads?.lastUpdated" time /></div></div>
         <div class="head-tools">
@@ -905,8 +905,7 @@ export default {
 .ol-home-head > .head-tools { flex: none; margin-left: auto; }
 .ov-live { display: flex; gap: 0.875rem; margin-top: 0.25rem; }
 .page-note { color: var(--muted); font-size: 0.75rem; margin-top: 0.875rem; }
-.ol-home-head h1 { margin: 0; font-size: 1.5rem; }
-.ol-home-head p { margin: 0.25rem 0 0; font-size: 0.875rem; }
+.ol-home-head p { margin: 0.375rem 0 0; }
 
 .ol-empty p { margin: 0; color: var(--muted); }
 .tms-sending { display: grid; gap: 0.5rem; padding: 0.75rem 0.875rem; border: 1px solid var(--line); border-radius: 0.75rem; background: var(--surface); font-size: 0.8125rem; color: var(--text-2); }

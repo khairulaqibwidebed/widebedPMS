@@ -1,13 +1,12 @@
 <template>
   <main class="content">
     <div class="loading-bar" v-show="loading"></div>
+    <!-- 3 Dec 2026: page heading added (the page had none; it matches the sidebar) -->
+    <div class="page-head"><div><h1>COH Reviews</h1><div class="sub">Code of Honor reviews for the quarter.</div></div></div>
 
-    <div class="pills" role="group" style="margin-bottom:12px;" v-if="canManageQuestions">
-      <button class="pill-btn" :class="{ on: tab === 'evaluate' }" @click="tab = 'evaluate'">Evaluate</button>
-      <button class="pill-btn" :class="{ on: tab === 'monitor' }" @click="tab = 'monitor'">Team overview</button>
-      <button class="pill-btn" :class="{ on: tab === 'questions' }" @click="tab = 'questions'">Manage questions</button>
-      <button class="pill-btn" :class="{ on: tab === 'housekeeping' }" @click="tab = 'housekeeping'">Assigned raters</button>
-      <button class="pill-btn" :class="{ on: tab === 'settings' }" @click="tab = 'settings'">Settings</button>
+    <!-- 3 Dec 2026: the shared page tabs (app.css .tabs), same as Leave; the open tab is in the address (?tab=) -->
+    <div class="tabs" role="tablist" aria-label="COH Reviews" v-if="canManageQuestions">
+      <button type="button" role="tab" v-for="t in COH_TABS" :key="t.key" :class="{ on: tab === t.key }" :aria-selected="String(tab === t.key)" @click="tab = t.key">{{ t.label }}</button>
     </div>
 
 
@@ -373,6 +372,7 @@
 
 <script setup>
 import { ref, reactive, computed, watch, onMounted, nextTick } from 'vue';
+import { useRoute, useRouter } from 'vue-router';
 import RatingPicker from '@/components/RatingPicker.vue';
 import FormField from '@/components/FormField.vue';
 import CohGroupsSettings from '@/components/CohGroupsSettings.vue';
@@ -396,6 +396,9 @@ const session = useSession();
 // generic performance.edit tick (that tick still governs Quarters/KPI/TMS admin elsewhere).
 const canManageQuestions = computed(() => session.role === 'director' || session.role === 'hr');
 const tab = ref('evaluate');
+const COH_TABS = [{ key: 'evaluate', label: 'Evaluate' }, { key: 'monitor', label: 'Team overview' }, { key: 'questions', label: 'Manage questions' },
+  { key: 'housekeeping', label: 'Assigned raters' }, { key: 'settings', label: 'Settings' }];
+const route = useRoute(), router = useRouter();
 
 const loading = ref(true);
 const saving = ref(false);
@@ -580,7 +583,18 @@ async function load() {
     await loadAnswered();
   } catch (e) { error.value = e.message; } finally { loading.value = false; }
 }
-onMounted(load);
+// 3 Dec 2026: after loading, open the tab in the address (Directors and HR only); switching tabs writes it back
+onMounted(async () => {
+  await load();
+  const t = route.query.tab;
+  if (canManageQuestions.value && t !== 'evaluate' && COH_TABS.some(x => x.key === t)) tab.value = t;
+});
+watch(() => route.query.tab, t => {
+  if (route.path !== '/Performance/coh') return;
+  const v = canManageQuestions.value && COH_TABS.some(x => x.key === t) ? t : 'evaluate';
+  if (v !== tab.value) tab.value = v;
+});
+watch(tab, t => { if ((route.query.tab || 'evaluate') === t) return; const q = { ...route.query }; if (t === 'evaluate') delete q.tab; else q.tab = t; router.replace({ query: q }); });
 
 // ---- Assigned raters (17 Nov 2026 Housekeeping; 19 Nov 2026 Interns, Housekeeping, General), HR and Directors ----
 const hk = reactive({ quarterId: '', parts: [], groups: [], roleOf: () => '', nameOf: () => '', isIntern: () => false, general: [], pairs: {}, dirty: false, loading: false, saving: false, error: '', ok: '' });

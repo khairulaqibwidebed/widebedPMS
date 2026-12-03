@@ -3,15 +3,22 @@
     <div class="loading-bar" v-show="loading"></div>
     <div class="page-head">
       <div>
-        <h1>Audit log</h1>
+        <h1>Audit Log</h1>
         <div class="sub">Every change made in the PMS: who, when, what changed and why. Directors only.</div>
       </div>
       <span class="chip">Read-only</span>
     </div>
 
-    <div class="toolbar">
-      <input class="input" type="search" placeholder="Search who, unit, reason…" v-model="search" aria-label="Search">
+    <div class="toolbar audit-tools">
+      <input class="input" type="search" :placeholder="'Search who, unit…'" v-model="search" aria-label="Search">
       <OptionPicker v-model="area" :options="AREAS.map(a => ({ value: a.key, label: a.key === 'all' ? `All (${entries.length})` : `${a.label} (${countArea(a.key)})` }))" label="Area" />
+    </div>
+
+    <div class="notice error" v-if="error">{{ error }}</div>
+    <!-- 3 Dec 2026 (Khairul): search only covers what is loaded; this loads older entries until it finds more -->
+    <div class="older" v-if="filtering && (more || olderNote)">
+      <button type="button" class="btn" v-if="more" @click="searchOlder()" :disabled="loading">{{ hunting ? `Searching… ${hunted} older checked` : 'Search older' }}</button>
+      <span class="help" role="status">{{ olderNote || `Only the ${entries.length} loaded entries are searched${oldest ? `, back to ${oldest}` : ''}.` }}</span>
     </div>
 
     <section class="card">
@@ -22,7 +29,7 @@
           <thead><tr><th>When</th><th>Who</th><th>Action</th><th>Record</th><th>Changes</th><th>Reason</th></tr></thead>
           <tbody>
             <template v-for="e in pageRows" :key="e.id">
-              <tr>
+              <tr class="m-row">
                 <td class="when">{{ stamp(e.at) }}</td>
                 <td class="who"><span>{{ e.userName || 'Unknown' }}</span><small>{{ ROLE_LABEL[e.role] || '' }}</small></td>
                 <td>{{ actionText(e.action) }}</td>
@@ -37,6 +44,18 @@
                   </div>
                 </td>
                 <td class="reason">{{ e.reason || '—' }}</td>
+                <!-- 3 Dec 2026: phone card -->
+                <td class="ct-m"><div class="mc-body">
+                  <div class="mc-title">{{ actionText(e.action) }}</div>
+                  <div class="mc-sub">{{ [e.userName || 'Unknown', ROLE_LABEL[e.role] || ''].filter(Boolean).join(' · ') }}</div>
+                  <div class="mc-sub">{{ stamp(e.at) }}</div>
+                  <div class="chg m-chg" v-if="(e.changes || []).length">
+                    <span v-for="(c, i) in (e.changes || []).slice(0, 6)" :key="i"><b>{{ c.field }}</b>: <span>{{ changeText(e, c) }}</span></span>
+                    <span class="muted" v-if="(e.changes || []).length > 6">{{ `+ ${(e.changes || []).length - 6} more` }}</span>
+                  </div>
+                  <div class="mc-sub" v-if="e.reason">{{ `Reason: ${e.reason}` }}</div>
+                  <div class="ent" v-if="entityText(e)">{{ entityText(e) }}</div>
+                </div></td>
               </tr>
             </template>
             <tr v-show="!loading && !shown().length"><td colspan="6" class="muted">{{ entries.length ? 'No entries match. Load more to search further back.' : 'No changes recorded yet.' }}</td></tr>
@@ -47,7 +66,7 @@
       <div class="card-foot">
         <span>Entries can't be edited or deleted. Personal details (IC, bank, phone, email, address) are never shown here, only that they changed.</span>
         <span class="muted" v-show="loading && entries.length">Loading more…</span>
-        <button class="btn" v-show="more && shown().length <= 10" @click="loadMore()" :disabled="loading">Load more</button>
+        <button class="btn" v-show="more" @click="loadMore()" :disabled="loading">{{ loading ? 'Loading…' : 'Load older entries' }}</button>
       </div>
     </section>
   </main>
@@ -60,7 +79,8 @@ import { db, ROLE_LABEL } from '@/lib/firebase.js';
 import { friendlyError } from '@/lib/finance-data.js';
 import OptionPicker from '@/components/OptionPicker.vue';
 
-const PAGE = 50;
+const HUNT_MAX = 1000;   // most older entries one press of Search older reads
+const PAGE = 200;   // 3 Dec 2026 (Khairul): was 50, which only reached back a short while. Older entries: Load more
 const AREAS = [{ key: 'all', label: 'All' }, { key: 'money', label: 'Expenses & Ctrip' }, { key: 'units', label: 'Units & rates' },
   { key: 'owners', label: 'Owners' }, { key: 'statements', label: 'Statements & month-end' }, { key: 'uploads', label: 'Uploads' }, { key: 'staff', label: 'Staff accounts' },
   { key: 'ops', label: 'Inquiries & issues' }, { key: 'hr', label: 'HR & Playbook' }];
@@ -93,9 +113,15 @@ const val = v => v == null || v === '' ? '(blank)' : typeof v === 'boolean' ? (v
 export default {
   components: { OptionPicker },
   data() {
-    return { AREAS, ROLE_LABEL, entries: [], last: null, more: false, loading: true, error: '', search: '', area: 'all' };
+    return { AREAS, ROLE_LABEL, entries: [], last: null, more: false, loading: true, error: '', search: '', area: 'all', hunting: false, hunted: 0, olderNote: '' };
   },
+  computed: {
+    filtering() { return !!this.search.trim() || this.area !== 'all'; },
+    oldest() { const e = this.entries[this.entries.length - 1]; return e ? this.stamp(e.at) : ''; }
+  },
+  watch: { search() { this.olderNote = ''; }, area() { this.olderNote = ''; } },
   async mounted() { await this.loadMore(); },
+  beforeUnmount() { this.gone = true; },
   methods: {
     // Reaching the last loaded page fetches the next batch by itself
     onPage({ page, last }) { if (page >= last && this.more && !this.loading) this.loadMore(); },
@@ -110,6 +136,22 @@ export default {
         this.more = snap.docs.length === PAGE;
       } catch (e) { this.error = friendlyError(e, 'load the audit log'); }
       this.loading = false;
+    },
+    // Loads 200 older entries at a time until something new matches, the log ends, or HUNT_MAX have been read.
+    // Stops if the search or area is changed while it runs.
+    async searchOlder() {
+      if (this.loading) return;
+      const asked = `${this.search}|${this.area}`, before = this.shown().length, start = this.entries.length;
+      this.hunting = true; this.hunted = 0; this.olderNote = '';
+      while (this.more && !this.gone && this.hunted < HUNT_MAX && this.shown().length === before && `${this.search}|${this.area}` === asked) {
+        await this.loadMore();
+        if (this.error) break;
+        this.hunted = this.entries.length - start;
+      }
+      this.hunting = false;
+      if (this.error || `${this.search}|${this.area}` !== asked) return;
+      const found = this.shown().length - before, back = this.oldest ? ` Searched back to ${this.oldest}.` : '';
+      this.olderNote = (found ? `Found ${found} more in ${this.hunted} older entries.` : this.more ? `Nothing new in ${this.hunted} older entries. Press Search older to go further.` : 'Nothing new. The whole log has been searched.') + back;
     },
     areaOf(e) { const p = String(e.action || '').split('.')[0]; return AREA_OF[p] || (String(e.entity || '').startsWith('users/') ? 'staff' : 'other'); },
     countArea(k) { return this.entries.filter(e => this.areaOf(e) === k).length; },
@@ -153,4 +195,9 @@ export default {
     .reason { font-size: 12px; color: var(--text-2); max-width: 220px; }
     .page-note { color: var(--muted); font-size: 12px; margin-top: 14px; }
     .table td { vertical-align: top; }
+    /* 3 Dec 2026 (Khairul): phones: the search fills the row, the Area filter sits at the right edge */
+    @media (max-width: 600px) { .audit-tools { flex-wrap: nowrap; } .audit-tools > .input { flex: 1 1 auto; min-width: 0; max-width: none; } .audit-tools > :last-child { flex: none; margin-left: auto; } }
+    .older { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 12px; margin-bottom: 12px; }
+    .older .help { margin: 0; flex: 1 1 14rem; }
+    @media (max-width: 600px) { .m-chg { overflow-wrap: anywhere; margin-top: 4px; padding-top: 6px; border-top: 1px solid var(--line); } }
 </style>

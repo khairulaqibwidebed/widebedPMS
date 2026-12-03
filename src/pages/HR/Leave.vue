@@ -271,7 +271,17 @@ export default {
   },
   watch: {
     // A notification clicked while already on this page (?tab=…) switches the tab
-    '$route.query.tab'(t) { if (this.manager && TABS.includes(t)) { if (t === 'types') this.openTypes(); else this.tab = t; } }
+    '$route.query.tab'(t) {
+      if (!this.manager || this.$route.path !== '/HR/leave') return;
+      const v = TABS.includes(t) ? t : 'requests';
+      if (v === this.tab) return;
+      if (v === 'types') this.openTypes(); else this.tab = v;
+    },
+    // The picked tab goes into the address, so refresh and Back keep it (3 Dec 2026)
+    tab(t) {
+      if (!this.manager || this.$route.path !== '/HR/leave') return;
+      if ((this.$route.query.tab || 'requests') !== t) this.$router.replace({ query: { ...this.$route.query, tab: t } });
+    }
   },
   async mounted() {
     const want = String(this.$route.query.tab || '');
