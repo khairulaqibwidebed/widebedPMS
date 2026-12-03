@@ -97,7 +97,9 @@
           <button type="button" class="btn btn-primary upd-btn" :disabled="reloadingApp" @click="reloadingApp = true; applyUpdate()" ref="updBtn">{{ reloadingApp ? 'Reloading…' : 'Reload now' }}</button>
         </div>
       </div>
-      <RouterView :key="$route.fullPath" />
+      <!-- 2 Dec 2026: a page whose route has meta.viewKey stays mounted while only its tab / query changes (it follows $route itself);
+           every other page is rebuilt on each address change as before -->
+      <RouterView :key="$route.meta.viewKey || $route.fullPath" />
     </div>
     <!-- Phone tab bar (24 Nov 2026): the pages everyone uses most, one thumb away. Every role has Dashboard, Issues and
          Notifications. Shown on phones only (app.css hides it while a pop-up, side panel or full-screen form is open, or

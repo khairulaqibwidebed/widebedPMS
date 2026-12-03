@@ -107,10 +107,53 @@
          one staff on the roster. Every change saves at once; there is no Save button here. The address keeps ?day=YYYY-MM-DD. -->
     <div class="hk-today" v-else-if="dayView">
       <div class="toolbar hk-t-bar">
-        <button type="button" class="btn" @click="stepDay(-1)" aria-label="Previous day">‹ Prev</button>
-        <span class="hk-t-date"><b id="hkDayTitle">{{ dayLabel(dayView) + ' ' + dayView.slice(0, 4) }}</b><span class="pill red" v-if="dayView === today">Today</span></span>
-        <button type="button" class="btn" @click="stepDay(1)" aria-label="Next day">Next ›</button>
-        <button type="button" class="btn" :disabled="dayView === today" @click="goDay(today)">Today</button>
+        <!-- 2 Dec 2026: the day is a calendar button (Month and Year tabs) to jump to any day; arrows still step one day -->
+        <div class="hk-dp" v-click-outside="() => { dp.open = false }" v-esc="() => { dp.open = false }">
+          <button type="button" class="btn hk-dp-step" @click="stepDay(-1)" aria-label="Previous day">‹</button>
+          <button type="button" class="hk-t-date" :aria-expanded="String(dp.open)" aria-haspopup="dialog" @click="toggleDp">
+            <svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="3" y="5" width="18" height="16" rx="2"/><path d="M3 10h18M8 3v4M16 3v4"/></svg>
+            <b id="hkDayTitle">{{ dayLabel(dayView) + ' ' + dayView.slice(0, 4) }}</b><span class="pill red" v-if="dayView === today">Today</span>
+            <span class="hk-dp-caret" :class="{ on: dp.open }" aria-hidden="true">&#9662;</span>
+          </button>
+          <button type="button" class="btn hk-dp-step" @click="stepDay(1)" aria-label="Next day">›</button>
+          <!-- .stop: switching Month/Year removes the clicked button, which would look like a click outside -->
+          <div class="hk-dp-pop" v-if="dp.open" role="dialog" aria-label="Choose a day" @click.stop>
+            <div class="seg slide hk-dp-tabs" role="tablist">
+              <button type="button" role="tab" :aria-selected="String(dp.tab === 'month')" :class="{ on: dp.tab === 'month' }" @click="dp.tab = 'month'">Month</button>
+              <button type="button" role="tab" :aria-selected="String(dp.tab === 'year')" :class="{ on: dp.tab === 'year' }" @click="dp.tab = 'year'">Year</button>
+            </div>
+            <template v-if="dp.tab === 'month'">
+              <div class="hk-dp-bar">
+                <button type="button" class="btn btn-sm" @click="dp.cal = shiftMonth(dp.cal, -1)" aria-label="Previous month">‹</button>
+                <button type="button" class="hk-dp-title" @click="dp.year = +dp.cal.slice(0, 4); dp.tab = 'year'">{{ monthName(dp.cal) }}</button>
+                <button type="button" class="btn btn-sm" @click="dp.cal = shiftMonth(dp.cal, 1)" aria-label="Next month">›</button>
+              </div>
+              <div class="hk-dp-grid">
+                <span class="hk-dp-w" v-for="(w, i) in ['S', 'M', 'T', 'W', 'T', 'F', 'S']" :key="i">{{ w }}</span>
+                <template v-for="d in monthGrid(dp.cal)" :key="d">
+                  <span v-if="d.slice(0, 7) !== dp.cal"></span>
+                  <button v-else type="button" class="hk-dp-d" :class="{ on: d === dayView, today: d === today }" :aria-current="d === dayView ? 'date' : null"
+                    @click="pickDp(d)">{{ +d.slice(8, 10) }}</button>
+                </template>
+              </div>
+            </template>
+            <template v-else>
+              <div class="hk-dp-bar">
+                <button type="button" class="btn btn-sm" @click="dp.year--" aria-label="Previous year">‹</button>
+                <b class="hk-dp-title">{{ dp.year }}</b>
+                <button type="button" class="btn btn-sm" @click="dp.year++" aria-label="Next year">›</button>
+              </div>
+              <div class="hk-dp-months">
+                <button v-for="(m, i) in MONTHS" :key="m" type="button" class="hk-dp-m"
+                  :class="{ on: dp.year + '-' + pad2(i + 1) === dayView.slice(0, 7), today: dp.year + '-' + pad2(i + 1) === today.slice(0, 7) }"
+                  @click="dp.cal = dp.year + '-' + pad2(i + 1); dp.tab = 'month'">{{ m }}</button>
+              </div>
+            </template>
+            <div class="hk-dp-foot">
+              <button type="button" class="btn btn-sm" :disabled="dayView === today" @click="pickDp(today)">Today</button>
+            </div>
+          </div>
+        </div>
         <input class="input hk-dsearch" type="search" v-model.trim="dayQ" placeholder="Search property, staff or unit" aria-label="Search property, staff or unit">
         <span class="hk-save-state" :class="{ err: dayErr, ok: !dayErr && daySaved && !dayBusy }" aria-live="polite">{{ dayBusy ? 'Saving…' : dayErr ? 'Not saved' : daySaved ? 'Saved: ' + daySaved : '' }}</span>
         <div class="seg inline hk-t-seg" role="group" aria-label="Show by">
@@ -123,7 +166,10 @@
       <div class="notice error" v-show="dayErr">{{ dayErr }}</div>
       <div class="notice warn" v-show="actualError">{{ actualError }}</div>
 
-      <div class="hk-day-empty" v-if="loading" role="status">Loading the duty roster…</div>
+      <!-- 2 Dec 2026: skeleton cards while the day's roster loads -->
+      <div class="hk-sk-cards" v-if="loading" role="status" aria-label="Loading the duty roster">
+        <div class="card hk-sk-card" v-for="c in 6" :key="c"><span class="sk" style="width: 55%; height: 14px"></span><span class="sk" style="width: 85%"></span><span class="sk" style="width: 70%"></span></div>
+      </div>
       <template v-else>
         <div class="hk-day-empty" v-if="!housekeepers.length && !maint.length">No housekeepers yet. HR adds them on Settings > Staff Accounts with the Housekeeping role.</div>
         <template v-else>
@@ -206,6 +252,26 @@
                       <button type="button" class="btn hk-sm" v-if="unitAll" @click="unitAll = false">Show only units with staff</button>
                       <button type="button" class="btn hk-sm" v-else-if="unitStaffed(selRow).length < unitsOf(selRow.id).length" @click="unitAll = true">{{ 'Show all ' + unitsOf(selRow.id).length + ' units' }}</button>
                     </div>
+                  </div>
+                  <!-- 2 Dec 2026: cleanings per session at this property on this day (tenant portal). Set this day only, or use the
+                       property's setting (Settings > Cleanings per session). -->
+                  <div class="hk-pd-cap">
+                    <div class="hk-cap-slots">
+                      <span class="hk-cap-lbl">Cleaning sessions</span>
+                      <span class="pill" :class="s.used >= s.cap ? 'red' : 'green'" v-for="s in capSlots" :key="s.id">{{ s.label + ': ' + s.used + ' of ' + s.cap + ' booked' }}</span>
+                      <span class="hk-none">{{ (capNow.override ? 'This day: ' : 'Property setting: ') + ruleText(capNow) }}</span>
+                    </div>
+                    <div class="hk-cap-edit">
+                      <label class="hk-cap-lbl" :for="'hkCapM' + selRow.id">This day</label>
+                      <select class="input hk-cap-sel" :id="'hkCapM' + selRow.id" v-model="capF.mode">
+                        <option value="">Property setting</option><option value="hard">Hard</option><option value="soft">Soft</option>
+                      </select>
+                      <input v-if="capF.mode === 'hard'" class="input hk-cap-num" type="number" min="0" max="50" v-model.number="capF.hard" aria-label="Cleanings per session this day">
+                      <input v-if="capF.mode === 'soft'" class="input hk-cap-num" type="number" min="-50" max="50" v-model.number="capF.offset" aria-label="Plus or minus housekeepers this day">
+                      <span class="hk-none" v-if="capF.mode">{{ capF.mode === 'hard' ? 'per session' : 'on duty ' + (Number(capF.offset) >= 0 ? '+' : '-') + ' ' + Math.abs(Number(capF.offset) || 0) }}</span>
+                      <button type="button" class="btn hk-sm" :disabled="capBusy || !capChanged" @click="saveDayCap">{{ capBusy ? 'Saving…' : 'Save' }}</button>
+                    </div>
+                    <div class="notice error" v-if="capErr">{{ capErr }}</div>
                   </div>
                   <div class="hk-pd-bar">
                     <span class="hk-pu-leg"></span>
@@ -455,7 +521,7 @@ import { clock, loadConfig as loadAttendanceCfg, DEFAULT_CFG as ATT_DEFAULT } fr
 
 // Minutes since midnight now, Malaysia time
 const nowMinMY = () => { const [h, m] = new Intl.DateTimeFormat('en-GB', { timeZone: 'Asia/Kuala_Lumpur', hour: '2-digit', minute: '2-digit', hourCycle: 'h23' }).format(new Date()).split(':').map(Number); return h * 60 + m; };
-import { loadRoster, saveRosterDay, copyWeek, loadActual, loadRoleStaff, propertyOfPlace, HK_PATH, myDay, mondayOf, weekOf, addDays, isoDow, dayLabel, weekLabel } from '@/lib/cleaning.js';
+import { loadRoster, saveRosterDay, copyWeek, loadActual, loadRoleStaff, propertyOfPlace, HK_PATH, myDay, mondayOf, weekOf, addDays, isoDow, dayLabel, weekLabel, capOf, slotCap, usedFor, ruleText, setDayCapacity } from '@/lib/cleaning.js';
 import { maintenanceRoleId } from '@/lib/maintenance.js';
 
 // 1 Dec 2026: month calendars start on Sunday (week view stays Monday to Sunday)
@@ -476,14 +542,30 @@ const me = useSession();
 
 export default {
   components: { OptionPicker, Avatar, MonthPicker },
-  props: { mode: { type: String, default: 'today' }, cfg: { type: Object, required: true }, properties: { type: Array, required: true }, units: { type: Array, default: () => [] }, housekeepers: { type: Array, required: true }, requests: { type: Array, required: true } },
+  props: { mode: { type: String, default: 'today' }, cfg: { type: Object, required: true }, properties: { type: Array, required: true }, units: { type: Array, default: () => [] }, housekeepers: { type: Array, required: true }, requests: { type: Array, required: true }, cap: { type: Object, default: () => ({}) } },
+  emits: ['cap'],
   data() {
     const today = myDay();
     let view = 'week';
     try { if (localStorage.getItem('hkRosterView') === 'month') view = 'month'; } catch { /* storage blocked */ }
-    return { today, view, monday: mondayOf(today), month: today.slice(0, 7), openDay: '', dayView: '', dayTab: 'property', staffPop: null, daySel: '', dayExtra: [], dayBusy: false, dayErr: '', daySaved: '', roster: {}, actualMap: {}, error: '', actualError: '', busy: false, edit: null, add: null, maint: [], loading: false, spAll: false, dayQ: '', dayFilter: 'all', rowAll: {}, selCard: '', tileCols: 1, unitAll: false, lateAfter: ATT_DEFAULT.lateAfterMin, nowMin: nowMinMY(), maintRole: '', maintTracked: false };
+    return { today, view, monday: mondayOf(today), month: today.slice(0, 7), openDay: '', dayView: '', dayTab: 'property', staffPop: null, daySel: '', dayExtra: [], dayBusy: false, dayErr: '', daySaved: '', roster: {}, actualMap: {}, error: '', actualError: '', busy: false, edit: null, add: null, maint: [], loading: false, spAll: false, dayQ: '', dayFilter: 'all', rowAll: {}, selCard: '', tileCols: 1, unitAll: false, lateAfter: ATT_DEFAULT.lateAfterMin, nowMin: nowMinMY(), maintRole: '', maintTracked: false,
+      capF: { mode: '', hard: 2, offset: 0 }, capBusy: false, capErr: '',
+      dp: { open: false, tab: 'month', cal: today.slice(0, 7), year: +today.slice(0, 4) }, MONTHS: ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'] };
   },
   computed: {
+    // 2 Dec 2026: the selected property's session limit on the day shown, and how full each session is
+    capNow() { return this.selRow && this.dayView ? capOf(this.cap[this.selRow.id], this.dayView) : capOf(null, ''); },
+    capSlots() {
+      if (!this.selRow || !this.dayView) return [];
+      const pid = this.selRow.id, d = this.dayView, hk = new Set(this.housekeepers.map(p => p.uid));
+      return this.cfg.slots.map(s => ({ id: s.id, label: s.label, cap: slotCap(this.capNow, this.roster[d] || [], hk, pid, s.id), used: usedFor(this.requests, pid, d, s.id) }));
+    },
+    capKey() { return (this.selRow?.id || '') + '|' + this.dayView + '|' + JSON.stringify(this.selRow ? this.cap[this.selRow.id]?.days?.[this.dayView] || null : null); },
+    capChanged() {
+      const n = this.capNow, f = this.capF;
+      if (!f.mode) return n.override;
+      return !n.override || f.mode !== n.mode || (f.mode === 'hard' ? f.hard !== n.hard : f.offset !== n.offset);
+    },
     // Week: Mon to Sun. Month: whole weeks around the month (days outside it are shown empty).
     days() { return this.mode === 'plan' && this.view === 'month' ? monthGrid(this.month) : weekOf(this.monday); },
     monthLabel() { return monthName(this.month); },
@@ -631,6 +713,7 @@ export default {
     shiftOptions() { return [{ value: 'full', label: 'Full day' }, ...this.cfg.slots.map(s => ({ value: s.id, label: s.label }))]; }
   },
   watch: {
+    capKey: { handler() { const n = this.capNow; this.capF = { mode: n.override ? n.mode : '', hard: n.hard, offset: n.offset }; this.capErr = ''; }, immediate: true },
     loadKey: { handler() { this.openDay = ''; this.load(); }, immediate: true },
     '$route.query.day': { handler(d) { this.showDay(d); }, immediate: true },
     // Add duty: a property taken off also takes off its units
@@ -655,6 +738,19 @@ export default {
   },
   beforeUnmount() { clearInterval(this._tick); document.removeEventListener('click', this._outside); window.removeEventListener('resize', this._resize); },
   methods: {
+    ruleText,
+    // This day only, for the selected property ('' = back to the property setting)
+    async saveDayCap() {
+      const row = this.selRow, d = this.dayView; if (!row || !d) return;
+      if (d < this.today) { this.capErr = 'This day is already past.'; return; }
+      this.capErr = ''; this.capBusy = true;
+      try {
+        const f = this.capF, data = await setDayCapacity(row.id, d, f.mode ? { mode: f.mode, hard: f.hard, offset: f.offset } : null, this.cap[row.id], me);
+        this.$emit('cap', row.id, data);
+        toast(f.mode ? `${row.name}: set for ${dayLabel(d)}` : `${row.name}: back to the property setting`);
+      } catch (e) { this.capErr = e.message && !e.code ? e.message : friendlyError(e, 'save the session limit'); }
+      this.capBusy = false;
+    },
     dayLabel, weekLabel, mondayOf, weekOf, monthGrid, shiftMonth, monthName,
     move(n) { this.monday = addDays(this.monday, n); },
     thisWeek() { this.monday = mondayOf(this.today); },
@@ -708,6 +804,10 @@ export default {
     // ----- Day page (?day=YYYY-MM-DD in the address) -----
     openDayView(d) { this.openDay = ''; this.$router.push({ path: `${HK_PATH}/today`, query: { day: d } }); },
     closeDayView() { const q = { ...this.$route.query }; delete q.day; this.$router.push({ query: q }); },
+    // Day picker (Today tab): opens on the shown day's month
+    toggleDp() { this.dp = { ...this.dp, open: !this.dp.open, tab: 'month', cal: this.dayView.slice(0, 7), year: +this.dayView.slice(0, 4) }; },
+    pickDp(d) { this.dp.open = false; this.goDay(d); },
+    pad2: n => String(n).padStart(2, '0'),
     stepDay(n) { this.$router.replace({ query: { ...this.$route.query, day: addDays(this.dayView, n) } }); },
     // Follows the address: shows the day, loads its month or week if it isn't loaded, picks the first person
     showDay(d) {
@@ -996,6 +1096,9 @@ export default {
 </script>
 
 <style scoped>
+.hk-sk-cards { display: grid; grid-template-columns: repeat(auto-fill, minmax(280px, 1fr)); gap: 12px; }
+.hk-sk-card { display: grid; gap: 10px; align-content: start; min-height: 120px; padding: 14px; }
+.hk-sk-card .sk { height: 10px; }
 .hk-bar { display: flex; justify-content: space-between; align-items: center; gap: 10px; flex-wrap: wrap; margin-bottom: 12px; }
 .hk-week { display: flex; align-items: center; gap: 6px; flex-wrap: wrap; }
 .hk-wk-label { margin-left: 6px; }
@@ -1310,7 +1413,32 @@ thead .hk-name { background: var(--head); }
 .hk-today { display: flex; flex-direction: column; font-size: 14px; }
 .hk-t-bar { align-items: center; gap: 8px; }
 .hk-t-bar .btn { height: 2.25rem; font-size: 14px; }
-.hk-t-date { display: inline-flex; align-items: center; gap: 8px; min-width: 11rem; justify-content: center; padding: 0 0.875rem; height: 2.25rem; border: 1px solid var(--accent); border-radius: 0.625rem; background: var(--accent-soft); color: var(--accent); font-size: 14px; white-space: nowrap; }
+.hk-t-date { display: inline-flex; align-items: center; gap: 8px; min-width: 13rem; justify-content: center; padding: 0 0.875rem; height: 2.25rem; border: 1px solid var(--accent); border-radius: 0.625rem; background: var(--accent-soft); color: var(--accent); font: inherit; font-size: 14px; white-space: nowrap; cursor: pointer; transition: box-shadow .15s ease; }
+.hk-t-date:hover { box-shadow: 0 0 0 3px var(--accent-soft); }
+/* Day picker: Month and Year tabs (2 Dec 2026) */
+.hk-dp { position: relative; display: inline-flex; align-items: center; gap: 6px; }
+.hk-dp-step { width: 2.25rem; padding: 0 !important; font-size: 18px !important; }
+.hk-dp-caret { font-size: 11px; transition: transform .2s ease; }
+.hk-dp-caret.on { transform: rotate(180deg); }
+.hk-dp-pop { position: absolute; top: calc(100% + 6px); left: 0; z-index: 30; width: 300px; padding: 12px; border: 1px solid var(--border); border-radius: 12px; background: var(--surface, #fff);
+  box-shadow: 0 10px 30px rgba(0,0,0,.12); animation: hkDpIn .15s ease; }
+@keyframes hkDpIn { from { opacity: 0; transform: translateY(-4px); } to { opacity: 1; transform: none; } }
+.hk-dp-tabs { margin-bottom: 10px; }
+.hk-t-bar .hk-dp-pop .btn { height: 2rem; font-size: 13px; }
+.hk-dp-bar { display: flex; align-items: center; justify-content: space-between; margin-bottom: 8px; }
+.hk-dp-title { border: 0; background: none; font: inherit; font-size: 14px; font-weight: 700; color: var(--text); padding: 4px 8px; border-radius: 6px; }
+button.hk-dp-title { cursor: pointer; } button.hk-dp-title:hover { background: var(--head, #f3f4f6); }
+.hk-dp-grid { display: grid; grid-template-columns: repeat(7, 1fr); gap: 2px; }
+.hk-dp-w { text-align: center; font-size: 11px; color: var(--text-2); padding: 4px 0; }
+.hk-dp-d, .hk-dp-m { border: 1px solid transparent; border-radius: 8px; background: none; font: inherit; color: var(--text); cursor: pointer; transition: background .12s ease; }
+.hk-dp-d { height: 36px; font-size: 13px; }
+.hk-dp-months { display: grid; grid-template-columns: repeat(3, 1fr); gap: 6px; }
+.hk-dp-m { height: 44px; font-size: 14px; }
+.hk-dp-d:hover, .hk-dp-m:hover { background: var(--head, #f3f4f6); }
+.hk-dp-d.today, .hk-dp-m.today { border-color: var(--accent); }
+.hk-dp-d.on, .hk-dp-m.on { background: var(--accent); border-color: var(--accent); color: #fff; font-weight: 600; }
+.hk-dp-foot { display: flex; justify-content: flex-end; margin-top: 10px; padding-top: 10px; border-top: 1px solid var(--border); }
+@media (prefers-reduced-motion: reduce) { .hk-dp-pop { animation: none; } .hk-dp-caret { transition: none; } }
 .hk-t-date .pill { background: var(--surface); }
 .hk-t-bar .hk-dsearch { width: 16rem; max-width: 100%; }
 .hk-t-add { margin-left: auto; }
@@ -1443,6 +1571,11 @@ thead .hk-name { background: var(--head); }
 .hk-pd-head b { font-size: 16px; }
 .hk-pd-ppl { padding: 0 1rem 0.75rem; }
 .hk-pd .hk-pc-units { margin: 0; }
+.hk-pd-cap { display: grid; gap: 8px; padding: 0.75rem 1rem; border-top: 1px solid var(--border); }
+.hk-cap-slots, .hk-cap-edit { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
+.hk-cap-lbl { font-size: 13px; font-weight: 600; color: var(--text-2); }
+.hk-cap-sel { width: 150px; height: 2rem; padding-top: 0; padding-bottom: 0; }
+.hk-cap-num { width: 80px; height: 2rem; }
 .hk-pd-bar { display: flex; align-items: center; gap: 12px; flex-wrap: wrap; padding: 0.75rem 1rem; border-top: 1px solid var(--border); background: var(--head); }
 .hk-pd-bar .hk-pu-leg { padding: 0; margin-right: auto; }
 .hk-pd-bar .btn { height: 2rem; }

@@ -196,7 +196,8 @@ export default {
   data() {
     const q = this.$route.query;
     return {
-      MONTH_PAY, acc: portfolioAccess(me.role, me), canForms: can(me, 'bookingForms.view'), canSettings: can(me, 'bookingSettings.edit'),
+      MONTH_PAY, acc: portfolioAccess(me.role, me), canForms: can(me, 'bookingForms.view'), canSettings: can(me, 'bookingSettings.edit') || can(me, 'tenantPortal.edit'),   // 2 Dec 2026: or only the Tenant portal tab
+     
       // ?id=offline_BK-0001 (the link after a Reservation form is saved) opens that booking once the list is loaded
       openId: q.id || '',
       propertyId: q.property || lastProperty(true) || 'all', asOf: q.month || monthOffset(0),

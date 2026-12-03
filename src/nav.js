@@ -10,7 +10,7 @@
 // Tickable pages a role can't view are dropped by navFor(), so one list can serve several roles.
 import { can, navPerm } from './lib/access.js';
 import { canAircon, AIRCON_PATH } from './lib/aircon.js';
-import { canHousekeeping, isHousekeeper, HK_PATH, CR_PATH, MY_TASKS_PATH } from './lib/cleaning-access.js';
+import { canHousekeeping, isHousekeeper, HK_PATH, MY_TASKS_PATH } from './lib/cleaning-access.js';   // 2 Dec 2026: Cleaning Requests is a Housekeeping tab
 
 const P = (label, to = null, icon = 'dot') => ({ label, to, icon });
 const G = (label, icon, items) => ({ label, icon, items });
@@ -22,7 +22,6 @@ const TOP = { items: [P('Dashboard', '/Dashboard', 'dashboard'), P('Issues', '/O
 // Directors and Operations; My Cleaning Tasks: housekeepers (lib/cleaning-access.js). A role with none of them gets no group.
 // Placed after Marketing (where a role has no Marketing group, at the same spot: after Procurement).
 const HK_MAINT = G('Facilities', 'wrench', [{ ...P('Housekeeping', HK_PATH, 'brush'), only: canHousekeeping },
-  { ...P('Cleaning Requests', CR_PATH, 'clipboard'), only: canHousekeeping },
   { ...P('My Cleaning Tasks', MY_TASKS_PATH, 'listChecks'), only: isHousekeeper }, { ...P('Aircon Service', AIRCON_PATH, 'wind'), only: canAircon }]);
 // Owners, Properties and Bookings follow the Portfolio tick; Booking Forms, Offline Payments and Bulk Upload their own ticks.
 const PORTFOLIO = G('Portfolio', 'layers', [P('Owners', '/Portfolio/owners', 'user'), P('Properties', '/Portfolio/properties', 'building'),

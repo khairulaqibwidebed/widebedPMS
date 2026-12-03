@@ -24,7 +24,7 @@ const KINDS = { 'offline-payments': 'Offline Payments', 'utility-bills': 'Utilit
   expenses: 'Expenses', issues: 'Issues', listings: 'New Owner Listings', sops: 'HR SOPs', 'owner-payments': 'Owner Payments',
   announcements: 'HR Announcements', complaints: 'Staff Complaints', dcomplaints: 'Director Complaints',
   agents: 'Agent Business Cards', terminations: 'Tenancy Notices', 'agent-commissions': 'Agent Commission Payments',
-  claims: 'Claims', 'claim-slips': 'Claims', 'cleaning-cash': 'Cleaning Cash Payments' };   // cleaning-cash: 2 Dec 2026 (the housekeeper's photo of a cash payment, on Mark done)   // 30 Nov 2026: staff claim receipts, and Finance's proof of payment slips   // agent-commissions: 24 Nov 2026 (pay slips of agent commissions)   // agents: 20 Nov 2026 (Marketing > Agent Database); terminations: 20 Nov 2026 (the tenant's notice on an early termination)
+  claims: 'Claims', 'claim-slips': 'Claims', 'cleaning-cash': 'Cleaning Cash Payments', 'cleaning-photos': 'Cleaning Photos' };   // cleaning-photos: 2 Dec 2026 (optional photos of the unit after cleaning, on Mark done)   // cleaning-cash: 2 Dec 2026 (the housekeeper's photo of a cash payment, on Mark done)   // 30 Nov 2026: staff claim receipts, and Finance's proof of payment slips   // agent-commissions: 24 Nov 2026 (pay slips of agent commissions)   // agents: 20 Nov 2026 (Marketing > Agent Database); terminations: 20 Nov 2026 (the tenant's notice on an early termination)
 // Which Google account an area uses: 'hr' = HR's own Drive (DRIVE_HR_SCRIPT_*), everything else the company Drive.
 const ACCOUNT = { complaints: 'hr', dcomplaints: 'hr' };
 // 11 Nov 2026: which complaint kind each area holds, and its ref format
@@ -411,7 +411,7 @@ async function checkComplaint(user, recordId, action, area) {
   return f;
 }
 
-// ---- For other server functions (2 Dec 2026): api/cleaning.js, the tenant cleaning link, which has no PMS sign-in. ----
+// ---- For other server functions (2 Dec 2026). Was used by api/cleaning.js (the old tenant cleaning link, removed 2 Dec 2026); no caller now. ----
 // The caller checks who may upload (there: a valid tenant link). Company Drive only.
 // Opens an upload into <kind>/<month>/"<label> (<last 5 of recordId>)"; the browser PUTs the file to uploadUrl.
 export async function serverUploadSession({ kind, recordId, label = '', name = 'file', mimeType = 'application/octet-stream', origin = '' }) {

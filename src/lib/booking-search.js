@@ -6,9 +6,10 @@ import { reactive } from 'vue';
 import { collection, query } from 'firebase/firestore';
 import { db } from '@/lib/firebase.js';
 import { scoped, getScoped } from '@/lib/property-scope.js';
-import { loadGuestName } from '@/lib/portfolio-data.js';
+import { loadGuestContact } from '@/lib/portfolio-data.js';
 
 export const guestNames = reactive({});   // bookingId -> name ('' when none / not allowed)
+export const guestPhones = reactive({});  // bookingId -> phone (2 Dec 2026, same read as the name)
 let kept = null, keptAt = 0, inflight = null;
 const today = () => { const d = new Date(); return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`; };
 
@@ -39,7 +40,7 @@ export async function loadAllBookings(force = false) {
 async function fillNames(list) {
   const need = list.filter(b => !(b.id in guestNames));
   for (let i = 0; i < need.length; i += 25) {
-    await Promise.all(need.slice(i, i + 25).map(async b => { guestNames[b.id] = await loadGuestName(b); }));
+    await Promise.all(need.slice(i, i + 25).map(async b => { const c = await loadGuestContact(b); guestPhones[b.id] = c.phone; guestNames[b.id] = c.name; }));
   }
 }
 export const forgetBookings = () => { kept = null; };

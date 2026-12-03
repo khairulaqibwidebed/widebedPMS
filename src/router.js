@@ -5,7 +5,7 @@ import { createRouter, createWebHistory } from 'vue-router';
 import { SITE_TITLE } from '@/lib/site-title.js';
 import { signOut } from 'firebase/auth';
 import { auth, ALLOWED_ROLES, markSeen } from './lib/firebase.js';
-import { canOpen } from './lib/access.js';
+import { canOpen, can } from './lib/access.js';
 import { canAircon, AIRCON_PATH } from './lib/aircon.js';
 import { canHousekeeping, isHousekeeper, HK_PATH, CR_PATH, MY_TASKS_PATH } from './lib/cleaning-access.js';
 import { homeFor } from './nav.js';
@@ -32,7 +32,8 @@ const routes = [
   // New booking (Reservation Lodgment Form), moved off Booking forms 16 Nov 2026. Still the Booking Forms tick for now.
   // Booking settings (23 Nov 2026, the gear on Bookings): one address per tab (invoice | sources | fees). Needs the
   // 'bookingSettings.edit' tick (Directors and Operations to start). Was Invoice settings, Directors only (16 Nov 2026).
-  page('/Portfolio/bookings/settings/:tab(invoice|sources|fees)?', () => import('./pages/Portfolio/Bookings/BookingSettings.vue'), 'Booking settings', [], { need: 'bookingSettings.edit', navLabel: 'Bookings' }),
+  // 2 Dec 2026: also the Tenant portal tab (days after check-out), opened with Booking settings or the Tenant portal settings tick
+  page('/Portfolio/bookings/settings/:tab(invoice|sources|fees|portal)?', () => import('./pages/Portfolio/Bookings/BookingSettings.vue'), 'Booking settings', [], { allow: me => can(me, 'bookingSettings.edit') || can(me, 'tenantPortal.edit'), navLabel: 'Bookings' }),
   { path: '/Portfolio/bookings/invoice-settings', redirect: '/Portfolio/bookings/settings/invoice' },
   ticked('/Portfolio/bookings/new', () => import('./pages/Portfolio/Bookings/NewBooking.vue'), 'New booking', 'bookingForms', { navLabel: 'Bookings' }),
   // Fees & Rates (12 Nov 2026): one set for every property. Opens with Portfolio View (the page shows a notice); the sidebar item needs Edit (access.js editTo).
@@ -56,15 +57,14 @@ const routes = [
   page('/Claims', () => import('./pages/Claims/MyClaims.vue'), 'My Claims', ALL),   // 30 Nov 2026: every role sends and follows their own claims
   // 30 Nov 2026 (Khairul): Directors, Branch Directors, Operations and the "Maintenance" role only (lib/aircon.js)
   page(AIRCON_PATH, () => import('./pages/Operations/AirconService.vue'), 'Aircon Service', [], { allow: canAircon }),
-  // 30 Nov 2026 (Khairul): Housekeeping (duty calendar, tenant cleaning requests, tenant links, points). Directors, Branch
+  // 30 Nov 2026 (Khairul): Housekeeping (duty calendar, tenant cleaning requests, points). Directors, Branch
   // Directors and Operations (lib/cleaning.js). One address per tab. Housekeepers have their own My Cleaning Tasks page.
-  page(HK_PATH + '/:tab(today|plan|roster|points|settings)?', () => import('./pages/Operations/Housekeeping.vue'), 'Housekeeping', [], { allow: canHousekeeping }),
-  // 30 Nov 2026 (Khairul): Requests and Tenant links on their own page (same component, same people). Old addresses redirect.
-  { path: HK_PATH + '/:tab(requests|links)', redirect: to => ({ path: `${CR_PATH}/${to.params.tab}`, query: to.query }) },
-  page(CR_PATH + '/:tab(requests|links)?', () => import('./pages/Operations/Housekeeping.vue'), 'Cleaning Requests', [], { allow: canHousekeeping }),
+  // 2 Dec 2026: Requests is a Housekeeping tab again (the Cleaning Requests page is gone). Old addresses redirect:
+  // .../housekeeping/links (old tenant links) and /Operations/cleaning-requests[/requests|/links] -> .../housekeeping/requests.
+  page(HK_PATH + '/:tab(today|plan|roster|requests|points|settings)?', () => import('./pages/Operations/Housekeeping.vue'), 'Housekeeping', [], { allow: canHousekeeping, viewKey: 'housekeeping' }),   // viewKey: switching tabs does not reload the page (2 Dec 2026)
+  { path: HK_PATH + '/links', redirect: to => ({ path: `${HK_PATH}/requests`, query: to.query }) },
+  { path: CR_PATH + '/:tab(requests|links)?', redirect: to => ({ path: `${HK_PATH}/requests`, query: to.query }) },
   page(MY_TASKS_PATH, () => import('./pages/Operations/MyCleaning.vue'), 'My Cleaning Tasks', [], { allow: isHousekeeper }),
-  // The tenant's cleaning request page: no sign-in. api/cleaning.js checks the link.
-  { path: '/clean/:token', component: () => import('./pages/Public/CleaningRequest.vue'), meta: { public: true, title: 'Cleaning request' } },
   ticked('/Operations/offline-inquiries', () => import('./pages/Operations/SalesLeads.vue'), 'Tenant Leads', 'offlineInquiries'),
   { path: '/Operations/sales-leads', redirect: to => ({ path: '/Operations/offline-inquiries', query: to.query }) },
   // One address per form (tabs); the old /Operations/booking-forms opens the Utility tab. The old Reservation address goes to New booking.

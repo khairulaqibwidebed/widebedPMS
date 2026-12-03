@@ -81,6 +81,8 @@
           <div class="field"><label>Next expires</label><input class="input" type="date" v-model="bk.f.nextExpiryDate" :disabled="!editable"></div>
         </template>
         </div>
+        <!-- 2 Dec 2026 (Khairul): tenant portal login (PMS-Assist); loads only when the tab is opened -->
+        <TenantPortalBox v-if="tab === 'portal'" :booking="bk" :name="acc.guestNames ? bk.f.name : ''" :phone="acc.guestNames ? bk.f.phone : ''" />
         <div v-show="tab === 'payments'">
         <div class="form-sec">Payments <span class="help" style="text-transform:none;letter-spacing:0;font-weight:400">· from Accounting › Offline Payments</span></div>
         <template v-if="bk.payments">
@@ -232,7 +234,7 @@
           <span>Billed <b>{{ `RM ${amt(billSum.billed)}` }}</b></span><span>Paid <b>{{ `RM ${amt(billSum.paid)}` }}</b></span><span v-if="billSum.pending > 0">Pending check <b>{{ `RM ${amt(billSum.pending)}` }}</b></span><span>Owing <b>{{ `RM ${amt(billSum.owing)}` }}</b></span>
         </div>
         </div>
-        <div class="field bk-reason" v-if="editable"><label>Reason for the change (audit log)</label><input class="input" id="bkReason" v-model="bk.reason" placeholder="e.g. Guest extended by two nights"></div>
+        <div class="field bk-reason" v-if="editable && tab !== 'portal'"><label>Reason for the change (audit log)</label><input class="input" id="bkReason" v-model="bk.reason" placeholder="e.g. Guest extended by two nights"></div>
         <div class="confirm-box" v-if="cancelling">
           <div class="field" style="margin-bottom:10px"><label for="bkCancelWhy" class="req">Why cancel this booking?</label><input class="input" id="bkCancelWhy" v-model="cancelReason" placeholder="e.g. Guest cancelled, booked by mistake"></div>
           <button type="button" class="btn btn-primary" @click="cancelBooking()" :disabled="bk.busy || !cancelReason.trim()">Cancel booking</button> <button type="button" class="btn" @click="cancelling = false">Keep booking</button>
@@ -300,6 +302,7 @@ import OptionPicker from '@/components/OptionPicker.vue';
 import { sourcesForForms, feesForForms, sourceOptions, normSources, normFees } from '@/lib/booking-settings.js';
 import FileViewer from '@/components/FileViewer.vue';
 import FormulaInfo from '@/components/FormulaInfo.vue';
+import TenantPortalBox from './TenantPortalBox.vue';
 import { loadLine, stepsOf, STATUS_LABEL } from '@/lib/agent-commission.js';
 import { uploadForLink } from '@/lib/drive.js';
 
@@ -326,7 +329,7 @@ export default {
     booking: { type: Object, required: true },   // the row from the bookings list
     acc: { type: Object, required: true }
   },
-  components: { InvoiceDialog, FileViewer, OptionPicker, DriveFiles, FormulaInfo },
+  components: { InvoiceDialog, FileViewer, OptionPicker, DriveFiles, FormulaInfo, TenantPortalBox },
   emits: ['close', 'saved', 'deleted', 'patched'],
   data() {
     const r = this.booking, rm = c => (c ? Number(c).toFixed(2) : '');
@@ -408,7 +411,7 @@ export default {
     },
     tabs() {
       return [{ key: 'details', label: 'Guest & stay' }, ...(this.bk.hasPrivate ? [{ key: 'passcodes', label: 'Door passcodes' }] : []),
-        { key: 'payments', label: 'Payments' }, { key: 'invoice', label: this.pending ? 'Utility bill' : 'Invoice & utility' }];
+        { key: 'payments', label: 'Payments' }, { key: 'invoice', label: this.pending ? 'Utility bill' : 'Invoice & utility' }, { key: 'portal', label: 'Tenant portal' }];
     },
     // A cancelled booking is read-only until it is restored
     editable() { return this.acc.bkEdit && !this.cancelled; },

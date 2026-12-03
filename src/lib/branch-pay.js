@@ -1,5 +1,5 @@
 // Branch payment settings (2 Dec 2026, Khairul): each branch's company QR, account name and cleaning price per unit type.
-// Set on Settings > Branch Management > a branch > Payment. Used by the tenant cleaning link (api/cleaning.js reads them
+// Set on Settings > Branch Management > a branch > Payment. Used by the tenant portal cleaning (OwnerPortal api/_cleaning.js reads them
 // with the server key). Stored apart from the branch record, which is read on every page load:
 //   branchPay/{branchId}           { accountName, prices: [{ type, amount }], hasQr, updatedBy, updatedByName, updatedAt }
 //   branchPay/{branchId}/files/qr  { data: 'data:image/png;base64,...', updatedBy, updatedAt }   (the QR picture, shrunk here first)
@@ -7,7 +7,7 @@
 // "Type not set". A type with no saved price uses the starting price: Studio, 1 and 2 bedrooms RM 100; 3+ bedrooms, Dual key
 // and Penthouse RM 150; anything else RM 100.
 // Rules: Draft 1.33 (same people who edit branches; Branch Directors their own branches only).
-// KEEP IN STEP with api/cleaning.js (typeKey, startPrice, NO_TYPE).
+// KEEP IN STEP with OwnerPortal api/_cleaning.js (typeKey, startPrice, NO_TYPE).
 import { doc, getDoc, getDocs, collection, writeBatch, serverTimestamp } from 'firebase/firestore';
 import { db } from '@/lib/firebase.js';
 import { UNIT_TYPES, loadUnitTypes } from '@/lib/portfolio-data.js';
@@ -52,6 +52,14 @@ export async function loadBranchQr(id) {
   return s.exists() ? String(s.data().data || '') : '';
 }
 // Which branches have a QR: { branchId: true }
+// 2 Dec 2026: the lowest and highest cleaning base price across branches (saved prices plus the start prices RM100 / RM150
+// that apply to unit types not priced yet). Housekeeping > Settings > Types and points shows each type's total as this range.
+export async function loadBaseRange() {
+  const s = await getDocs(collection(db, 'branchPay'));
+  const all = [100, 150];
+  s.docs.forEach(d => (Array.isArray(d.data().prices) ? d.data().prices : []).forEach(x => { const n = Number(x?.amount); if (Number.isFinite(n) && n >= 0) all.push(n); }));
+  return { min: Math.min(...all), max: Math.max(...all) };
+}
 export async function loadQrFlags() {
   const s = await getDocs(collection(db, 'branchPay'));
   return Object.fromEntries(s.docs.map(d => [d.id, !!d.data().hasQr]));
