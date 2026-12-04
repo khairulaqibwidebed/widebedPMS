@@ -53,6 +53,8 @@ const routes = [
   ticked('/Finance/claims', () => import('./pages/Finance/Claims.vue'), 'Staff Claims', 'claims'),
 
   page('/Operations/issues', () => import('./pages/Operations/Issues.vue'), 'Issues', ALL),
+  // 4 Dec 2026: reports from the tenant portal, reviewed before they become tickets. The Tenant Requests tick (lib/access.js).
+  ticked('/Operations/tenant-requests', () => import('./pages/Operations/TenantRequests.vue'), 'Tenant Requests', 'tenantRequests', { navLabel: 'Issues' }),   // opened from the button on Issues
   { path: '/Operations/claims', redirect: to => ({ path: '/Claims', query: to.query }) },   // old address (notifications sent before 30 Nov move)
   page('/Claims', () => import('./pages/Claims/MyClaims.vue'), 'My Claims', ALL, { keepTabs: true }),   // 30 Nov 2026: every role sends and follows their own claims
   // 30 Nov 2026 (Khairul): Directors, Branch Directors, Operations and the "Maintenance" role only (lib/aircon.js)

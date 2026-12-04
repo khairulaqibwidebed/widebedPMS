@@ -94,7 +94,8 @@ export default {
     },
     toBottom() { const el = this.$refs.list; if (el) el.scrollTop = el.scrollHeight; this.newBelow = false; },
     onScroll() { const el = this.$refs.list; if (this.newBelow && el && el.scrollHeight - el.scrollTop - el.clientHeight < NEAR) this.newBelow = false; },
-    who(m) { return m.mine ? 'You' : m.label + (m.byName && m.byName !== m.label ? ' · ' + m.byName : ''); },
+    // m.who: a source may word the name line itself (tenant requests, 4 Dec 2026)
+    who(m) { return m.who || (m.mine ? 'You' : m.label + (m.byName && m.byName !== m.label ? ' · ' + m.byName : '')); },
     timeOf(d) { return d ? d.toLocaleTimeString('en-GB', { hour: '2-digit', minute: '2-digit' }) : 'Just now'; },
     initials(name) { return (name || '?').split(' ').filter(Boolean).slice(0, 2).map(w => w[0].toUpperCase()).join('') || '?'; },
     dayLabel(d) {

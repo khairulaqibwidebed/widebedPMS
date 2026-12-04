@@ -3,7 +3,7 @@
 // onUpdate gets { messages, extra }; every message is turned into the same shape LiveChat draws:
 //   { id, text, mine, system, byUid, byName, label, role, at (Date or null), tag, deleted, images: [] }
 // A new kind of chat = one new source here. Data stays where it is.
-import { doc } from 'firebase/firestore';
+import { doc, collection, query, orderBy, limit, writeBatch, serverTimestamp } from 'firebase/firestore';
 import { db } from '@/lib/firebase.js';
 import { listen } from '@/lib/use-live.js';
 import { useSession } from '@/stores/session.js';
@@ -62,6 +62,39 @@ export function kpiSource(assignmentId, otherName = 'Director') {
       }, { onError });
     },
     send: text => addChatMessage(assignmentId, text)
+  };
+}
+
+// A tenant request in review (4 Dec 2026): tenantRequests/{id}/chat, one photo per message, in the message. It closes when
+// the request is accepted or declined. The tenant's side is the Owner Portal server (OwnerPortal/api/_issues.js): keep in step.
+export function requestSource(request) {
+  const me = useSession();
+  return {
+    key: `request:${request.id}`,
+    watch(onUpdate, onError) {
+      return listen(query(collection(db, 'tenantRequests', request.id, 'chat'), orderBy('createdAt', 'desc'), limit(60)), rows => {
+        const messages = [...rows].reverse().map(m => ({
+          id: m.id, text: m.text || '', mine: m.byUid === me.user?.uid, system: false,
+          byUid: m.byUid || null, byName: m.byName || '', label: m.from === 'tenant' ? 'Tenant' : 'Widebed', role: null,
+          // Staff see each other by name: "Name (You)" for your own, just the name for someone else
+          who: m.from === 'tenant' ? '' : (m.byName || 'Staff') + (m.byUid === me.user?.uid ? ' (You)' : ''),
+          at: asDate(m.createdAt), tag: '', deleted: false, images: m.image ? [{ id: m.id, data: m.image }] : []
+        }));
+        onUpdate({ messages });
+      }, { onError });
+    },
+    async send(text, photos = []) {
+      const t = String(text || '').trim().slice(0, 2000), pics = photos.slice(0, 5);
+      if (!t && !pics.length) throw new Error('Write a message or add a photo first.');
+      // One message per photo (the first carries the text), written one at a time so they keep their order
+      for (let i = 0; i < Math.max(1, pics.length); i++) {
+        const b = writeBatch(db);
+        b.set(doc(collection(db, 'tenantRequests', request.id, 'chat')), { from: 'staff', text: i ? '' : t, ...(pics[i] ? { image: pics[i].data, hasImage: true } : {}),
+          byName: me.name || 'Widebed', byUid: me.user.uid, createdAt: serverTimestamp() });
+        b.update(doc(db, 'tenantRequests', request.id), { chatLast: { at: serverTimestamp(), from: 'staff', text: (i ? '' : t).slice(0, 140) || 'Photo' }, updatedAt: serverTimestamp() });
+        await b.commit();
+      }
+    }
   };
 }
 

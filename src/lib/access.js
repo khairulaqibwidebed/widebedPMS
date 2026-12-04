@@ -51,6 +51,9 @@ export const PAGES = [
   { key: 'agreements',       label: 'Agreements (records, fill in)', group: 'Sales & Leasing', to: ['/Agreements'] },
   { key: 'renewals',         label: 'Agreement renewals',            group: 'Sales & Leasing', to: ['/Agreements/renewals'] },
   { key: 'agreementSetup',   label: 'Agreement Setup (forms, templates, formulas)', group: 'Sales & Leasing', to: ['/Agreements/setup'], viewOnly: true },
+  // 4 Dec 2026 (Khairul): reports from the tenant portal (Issues > Tenant requests). Base: read the requests and their chat.
+  // Full: reply, make the ticket or decline. Always only their own properties. KEEP IN STEP WITH tenantRequests in the rules.
+  { key: 'tenantRequests',   label: 'Tenant Requests',               group: 'Site Ops',   to: ['/Operations/tenant-requests'] },
   { key: 'bookingForms',     label: 'Utility Forms & New booking',                 group: 'Site Ops',   to: ['/Operations/booking-forms'], viewOnly: true },
   // 30 Nov 2026: Procurement > Inventory. Base: stock, item pages and the movement log. Full: receive stock, hand items
   // over (photo), stock counts, add and edit items. Everyone requests items without this (Request Items page).
@@ -97,6 +100,7 @@ export const ROW_HELP = {
   agreements: 'Base: see the records. Full: fill in, edit, generate and send agreements.',
   renewals: 'Base: see the renewals list. Full: renew, mark not renewing, set who is in charge.',
   agreementSetup: 'Change forms, formulas, templates and where fields print.',
+  tenantRequests: 'Base: read tenant requests and chats. Full: reply, make tickets and decline. Own properties only.',
   bookingForms: 'Fill in the utility and property inspection forms, and add new bookings.',
   inventory: 'Base: stock, item pages and the movement log. Full: receive, hand over, count and edit items.'
 };
@@ -106,7 +110,7 @@ export const ACCESS_ROWS = PAGES.filter(p => !p.aiOnly).map(p => ({ id: p.key, l
 // Left out for the AI: payments and finance (Khairul 17 Nov 2026: not needed), people's work or personal records, and
 // pages that would let it act (forms, uploads). The rules accept only AI_VIEW_PERMS on roles/ai.
 const AI_SKIP = ['agreements', 'renewals', 'ownerCreds', 'ownerPayouts', 'agents', 'bookingForms', 'bulkUpload', 'offlineInquiries', 'agreementSetup', 'performance', 'driveFolders',
-  'offlinePayments', 'offlinePayDelete', 'ezeeUpload', 'expenses', 'monthEnd', 'invoices', 'reports', 'inventory'];   // inventory: 30 Nov 2026 (not in aiViewPerms)
+  'offlinePayments', 'offlinePayDelete', 'ezeeUpload', 'expenses', 'monthEnd', 'invoices', 'reports', 'inventory', 'tenantRequests'];   // inventory: 30 Nov 2026 (not in aiViewPerms)
 const aiPage = p => !p.editOnly && !AI_SKIP.includes(p.key);
 export const AI_ROWS = PAGES.filter(aiPage).map(p => ({ id: p.key, label: p.label, group: p.group, keys: [p.key], ai: true }));
 export const AI_GROUP_NOTES = {
@@ -181,7 +185,7 @@ export const PRESETS = {
   // 13 Nov 2026: Operations work owner listings too (Owner Leads Edit; Operations Setup is theirs)
   // 23 Nov 2026: Booking settings (invoice, T&Cs)
   operations: ['owners.view', 'portfolio.view', ...both('bookings'), ...both('offlineInquiries'), 'bookingForms.view', ...both('newOwnerListings'), 'offlinePayments.view', ...both('driveFolders'), 'bookingSettings.edit',
-    ...both('agreements'), ...both('renewals'), SPLIT_MARK, 'split.v4'],
+    ...both('tenantRequests'), ...both('agreements'), ...both('renewals'), SPLIT_MARK, 'split.v4'],
   it: [SPLIT_MARK, 'split.v4'],
   hr: ['playbook.edit', 'sops.edit', SPLIT_MARK, 'split.v4'],
   procurement: ['owners.view', 'portfolio.view', 'bookings.view', ...both('newOwnerListings'), ...both('agreements'), ...both('renewals'), ...both('inventory'), SPLIT_MARK, 'split.v4'],   // inventory: 30 Nov 2026
