@@ -271,7 +271,7 @@
       <div class="modal-back" @click.self="gKey = ''" v-esc="() => { gKey = '' }">
         <div class="modal view-modal" role="dialog" aria-label="Group offline payment">
           <div class="v-head">
-            <div><div class="v-title">Offline payment · group booking</div><div class="v-sub">{{ `${gView.date} · submitted by ${gView.submittedByName || '—'}` }}</div></div>
+            <div><div class="v-title">Offline Payment · Group Booking</div><div class="v-sub">{{ `${gView.date} · submitted by ${gView.submittedByName || '—'}` }}</div></div>
             <div class="v-status" v-if="canEdit"><OptionPicker class="fld-pick" :model-value="gView.status" :options="statusOptions(gView.status === 'Mixed' ? '' : gView.status)" label="Status" @update:modelValue="v => setStatus(gView, v)" /></div>
             <span class="tag" v-else :class="'st-' + (gView.status || '').toLowerCase()">{{ gView.status }}</span>
           </div>
