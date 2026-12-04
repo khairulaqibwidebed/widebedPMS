@@ -168,7 +168,7 @@
                 </table>
               </div>
             </Paged>
-            <p class="muted bm-none" v-else>{{ q ? 'No property matches.' : 'No properties in this branch yet.' }}</p>
+            <p class="muted bm-none" v-else>{{ q ? 'No property matches.' : hidden.length ? 'None of this branch\'s properties are on your account.' : 'No properties in this branch yet.' }}</p>
             <p class="help">A property is in one branch. Adding one from another branch moves it here when you save.<template v-if="hidden.length">{{ ` ${hidden.length} more ${hidden.length === 1 ? 'property is' : 'properties are'} in this branch that you can't see; they stay.` }}</template></p>
           </template>
 
@@ -511,7 +511,7 @@ export default {
         ]);
         loadQrFlags().then(f => { this.qrFlags = f; }).catch(() => {});   // 2 Dec 2026: the QR column (needs rules Draft 1.33)
         Object.assign(this, { branches: this.isBD ? branches.filter(b => (useSession().branches || []).includes(b.id)) : branches, properties, users, driveStates });   // Branch Directors: their own branches only (24 Nov 2026)
-        if (this.form && !this.form.isNew) { const b = branches.find(x => x.id === this.form.id); this.form = b ? copy(b) : null; }
+        if (this.form && !this.form.isNew) { const b = branches.find(x => x.id === this.form.id); this.form = b ? this.editable(b) : null; }
       } catch (e) { this.error = friendlyError(e, 'load the branches'); }
       this.loading = false;
     },
@@ -526,7 +526,9 @@ export default {
     back() { this.$router.push({ query: {} }); },
     open(b) { if (this.$route.query.b === b.id) this.setForm(b); else this.$router.push({ query: { b: b.id } }); },
     startNew() { this.$router.push({ query: { b: 'new' } }); },
-    setForm(b) { const same = this.form && this.form.id === b.id; this.form = copy(b); this.formError = ''; if (!same) { this.tab = 'details'; this.q = ''; } },
+    // The editable copy holds only the properties this person can see; the rest are `hidden` and added back on save (4 Dec 2026)
+    editable(b) { const f = copy(b); f.propertyIds = f.propertyIds.filter(id => this.visibleIds.has(id)); return f; },
+    setForm(b) { const same = this.form && this.form.id === b.id; this.form = this.editable(b); this.formError = ''; if (!same) { this.tab = 'details'; this.q = ''; } },
     newForm() { this.form = { id: newBranchId(), isNew: true, name: '', state: '', active: true, propertyIds: [], driveLink: '', sheetLink: '', links: [] }; this.formError = ''; this.tab = 'details'; this.q = ''; },
     async save() {
       const f = this.form, me = useSession();
