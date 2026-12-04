@@ -22,7 +22,7 @@
         <template v-for="(m, i) in messages" :key="m.id || i">
           <div class="lc-day" v-if="showDay(i)"><span>{{ dayLabel(m.at) }}</span></div>
           <div class="lc-system" v-if="m.system">{{ m.text }}</div>
-          <div class="msg-row" v-else :class="m.mine ? 'mine' : 'theirs'">
+          <div class="msg-row" v-else :class="[m.mine ? 'mine' : 'theirs', { peer: m.peer }]">
             <Avatar class="msg-av" :anonymous="!m.mine && anonymousOther" :uid="m.byUid" :name="m.byName || m.label" :role="m.role" :size="30" />
             <div class="msg" :class="m.mine ? 'mine' : 'theirs'">
               <div class="who">{{ who(m) }}<span v-if="m.tag" class="tag">{{ m.tag }}</span><span class="when">{{ timeOf(m.at) }}</span></div>
@@ -157,6 +157,9 @@ export default {
 .msg { padding: 10px 12px; border-radius: 10px; border: 1px solid var(--line); min-width: 0; }
 .msg.mine { background: var(--accent-soft); }
 .msg.theirs { background: var(--surface); }
+/* A colleague in a tenant chat (4 Dec 2026): only their name is amber orange */
+.msg-row.peer .who { color: #b45309; }
+:global(:root[data-mode="dark"] .msg-row.peer .who) { color: #fbbf24; }
 .who { font-size: 11px; font-weight: 600; color: var(--text-2); display: flex; gap: 8px; align-items: center; flex-wrap: wrap; margin-bottom: 3px; }
 .when { color: var(--muted); font-weight: 400; }
 .tag { background: var(--green-soft); color: var(--green); padding: 0 6px; border-radius: 999px; }

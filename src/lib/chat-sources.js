@@ -78,6 +78,7 @@ export function requestSource(request) {
           byUid: m.byUid || null, byName: m.byName || '', label: m.from === 'tenant' ? 'Tenant' : 'Widebed', role: null,
           // Staff see each other by name: "Name (You)" for your own, just the name for someone else
           who: m.from === 'tenant' ? '' : (m.byName || 'Staff') + (m.byUid === me.user?.uid ? ' (You)' : ''),
+          peer: m.from !== 'tenant' && m.byUid !== me.user?.uid,   // a colleague: their name in another shade of orange
           at: asDate(m.createdAt), tag: '', deleted: false, images: m.image ? [{ id: m.id, data: m.image }] : []
         }));
         onUpdate({ messages });
