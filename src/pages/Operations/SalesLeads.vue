@@ -755,5 +755,5 @@ export default {
     .head-tools { display: flex; gap: 10px; align-items: center; flex-wrap: wrap; }
     @media (max-width: 640px) { .status-opts { grid-template-columns: minmax(0,1fr); } }
     .upd-actions { display: flex; align-items: center; gap: 8px; justify-content: flex-start; }
-    .upd-actions .unsaved-note { font-size: 11px; color: #A9AFBA; font-weight: 400; }
+    .upd-actions .unsaved-note { font-size: 11px; color: var(--muted); font-weight: 400; }
 </style>

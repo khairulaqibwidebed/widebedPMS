@@ -788,7 +788,7 @@ export default {
 .fld-pick { display: block; width: 100%; }
 .fld-pick :deep(.op-btn) { width: 100%; min-height: 2.5rem; }
 .foot-left { margin-right: auto; display: flex; gap: 0.5rem; flex-wrap: wrap; }
-.et-note { display: flex; align-items: flex-start; justify-content: space-between; gap: 0.625rem; flex-wrap: wrap; border-left: 3px solid #d08a00; }
+.et-note { display: flex; align-items: flex-start; justify-content: space-between; gap: 0.625rem; flex-wrap: wrap; border-left: 3px solid var(--amber); }
 .et-text { display: grid; gap: 0.125rem; flex: 1 1 320px; }
 .et-note .et-refund { flex-basis: 100%; }
 .et-pick { display: flex; align-items: center; gap: 0.5rem; flex-wrap: wrap; }
@@ -874,6 +874,6 @@ export default {
 .mc-form select { width: auto; min-width: 12.5rem; }
 .mc-form .input { flex: 1 1 140px; }
 .mc-amt { max-width: 8.75rem; }
-.await-note { display: flex; align-items: center; justify-content: space-between; gap: 0.625rem; flex-wrap: wrap; border-left: 3px solid #d08a00; }
+.await-note { display: flex; align-items: center; justify-content: space-between; gap: 0.625rem; flex-wrap: wrap; border-left: 3px solid var(--amber); }
 .await-acts { display: flex; gap: 0.5rem; flex-wrap: wrap; }
 </style>

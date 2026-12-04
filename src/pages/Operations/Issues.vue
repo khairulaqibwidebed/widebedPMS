@@ -355,7 +355,7 @@
 
     <!-- Confirm complete -->
     <!-- In-house tickets: the simple popup. Customer tickets (18 Nov 2026): what was done, the cost and who fixed it. -->
-    <div class="modal-back" v-show="confirmDone" @click.self="confirmDone = false">
+    <div class="modal-back" v-show="confirmDone" @click.self="confirmDone = false" v-esc="() => { confirmDone = false }">
       <div class="modal" role="dialog" aria-label="Mark completed" style="max-width:440px" v-if="!doneForm">
         <h2>Mark this ticket completed?</h2>
         <p class="help" style="font-size:13px">It will be locked and archived. Nobody can edit it or change tags after this; comments stay open for follow-up.</p>

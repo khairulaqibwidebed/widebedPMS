@@ -274,8 +274,8 @@ export default {
 /* 20 Nov 2026 (Khairul): room around + Add another owner, and the reason set apart below a line */
 .od-add { margin: 6px 0 4px; }
 /* 20 Nov 2026 (Khairul): quieter delete (red outline, solid red on hover); no double line under the last payout; Save hidden on the read-only Units & payouts tab */
-.drawer-foot .od-trash { background: transparent; color: #DC2626; border: 1px solid #FCA5A5; box-shadow: none; }
-.drawer-foot .od-trash:hover:not(:disabled) { background: #DC2626; color: #fff; border-color: #DC2626; }
+.drawer-foot .od-trash { background: transparent; color: var(--danger); border: 1px solid color-mix(in srgb, var(--danger) 45%, transparent); box-shadow: none; }
+.drawer-foot .od-trash:hover:not(:disabled) { background: var(--danger); color: #fff; border-color: var(--danger); }
 .od-pay > .row:nth-last-child(2), .od-pay > .row:last-child { border-bottom: 0; }
 .od-reason { margin-top: 20px; padding-top: 18px; border-top: 1px solid var(--border); }
 </style>

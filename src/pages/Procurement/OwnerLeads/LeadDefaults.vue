@@ -207,7 +207,7 @@ export default {
 .df-row .icon-btn:disabled { opacity: .35; cursor: default; }
 .df-add { display: flex; gap: 8px; margin-top: 14px; }
 .df-add .input { flex: 1; min-width: 0; height: 38px; }
-.grip { display: inline-grid; place-items: center; flex: none; width: 20px; height: 32px; color: #94a3b8; cursor: grab; border-radius: 6px; }
+.grip { display: inline-grid; place-items: center; flex: none; width: 20px; height: 32px; color: var(--muted); cursor: grab; border-radius: 6px; }
 .grip:hover { color: var(--text); background: var(--chip); }
 .grip:active { cursor: grabbing; }
 .grip svg { width: 16px; height: 16px; fill: currentColor; }

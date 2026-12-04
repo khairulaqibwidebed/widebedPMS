@@ -27,7 +27,7 @@
     <!-- On the tab line (Housekeeping.vue #hk-tab-tools): Week/Month and + Add duty. The same in both views, so nothing shifts.
          4 Dec 2026: the shared sliding toggle (.seg.slide, as on Today), fixed width. -->
     <Teleport to="#hk-tab-tools">
-        <div class="seg slide inline hk-vseg" role="group" aria-label="Calendar view">
+        <div class="seg slide light inline hk-vseg" role="group" aria-label="Calendar view">
           <button type="button" :class="{ on: view === 'week' }" :aria-pressed="String(view === 'week')" @click="setView('week')">Week</button>
           <button type="button" :class="{ on: view === 'month' }" :aria-pressed="String(view === 'month')" @click="setView('month')">Month</button>
         </div>
@@ -1135,12 +1135,9 @@ thead .hk-name { background: var(--head); }
 .hk-legend { display: flex; gap: 16px; flex-wrap: wrap; margin-top: 10px; color: var(--text-2); }
 .dot { display: inline-block; width: 8px; height: 8px; border-radius: 50%; margin-right: 4px; }
 .dot.ok { background: var(--green); } .dot.late { background: var(--amber); } .dot.diff { background: var(--red); } .dot.miss { background: var(--red); }
-/* 4 Dec 2026: Week/Month toggle. Fixed width and one weight, so the bold "on" text can't resize it */
+/* 4 Dec 2026: Week/Month toggle, fixed width. The white slide and one weight come from .seg.slide.light in app.css */
 .hk-vseg { width: 148px; }
-.hk-vseg button, .hk-vseg button.on { font-weight: 600; padding: 0; }
-/* White sliding button (not the red one), dark text on it */
-.seg.slide.hk-vseg::before { background: var(--surface); box-shadow: 0 1px 2px rgba(0, 0, 0, .1), 0 1px 6px rgba(0, 0, 0, .06); }
-.seg.slide.hk-vseg button.on { color: var(--text); }
+.hk-vseg button { padding: 0; }
 /* "This week" / "This month" share one button: both labels sit in the same cell, the hidden one faded out (width = the longer one) */
 .hk-now { display: inline-grid; }
 .hk-now > span { grid-area: 1 / 1; transition: opacity .2s ease, transform .25s cubic-bezier(.2, .8, .2, 1); }

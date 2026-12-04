@@ -695,7 +695,7 @@ export default {
 .ag-rate b { font-size: 18px; color: var(--text); }
 .ag-rate-hist { justify-content: center; align-items: center; align-self: stretch; height: auto; min-height: 0; border-radius: 10px; }
 .ag-cfilter { margin-bottom: 10px; }
-.ag-warn { color: #b45309; font-weight: 600; }
+.ag-warn { color: var(--amber); font-weight: 600; }
 .ag-span2 { grid-column: span 2; }
 
 #payForm .file-line { display: flex; justify-content: space-between; gap: 8px; align-items: center; border: 1px solid var(--border); border-radius: 8px; padding: 10px 12px; font-size: 13px; background: var(--surface); }

@@ -686,7 +686,7 @@ export default {
 .bm-menu button { text-align: left; background: none; border: 0; padding: 9px 12px; border-radius: 8px; font: inherit; font-size: 14px; color: var(--text); cursor: pointer; }
 .bm-menu button:hover:not(:disabled) { background: var(--accent-soft); color: var(--accent); }
 .bm-menu button.rm { color: var(--danger); }
-.bm-menu button.rm:hover { background: #fef2f2; color: var(--danger); }
+.bm-menu button.rm:hover { background: color-mix(in srgb, var(--danger) 10%, transparent); color: var(--danger); }
 .bm-menu button:disabled { opacity: .55; cursor: default; }
 .bm-mv { max-width: 480px; }
 .bm-rmcell { text-align: right; width: 1%; white-space: nowrap; }

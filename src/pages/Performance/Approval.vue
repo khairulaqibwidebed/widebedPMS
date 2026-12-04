@@ -74,7 +74,7 @@
     </div>
 
     <!-- Confirm finalize (in-page: the browser's own confirm() pop-up is blocked in this app) -->
-    <div class="modal-back" v-if="dialog === 'finalize'" @click.self="dialog = null">
+    <div class="modal-back" v-if="dialog === 'finalize'" @click.self="dialog = null" v-esc="() => { dialog = null }">
       <div class="modal" style="max-width: 460px;">
         <h2 style="margin-top:0;">Finalize {{ quarter?.name }}?</h2>
         <p class="muted">Results become read-only and are released to employees. Any change after this needs an authorized correction.</p>
@@ -86,7 +86,7 @@
     </div>
 
     <!-- Request correction: reason is required (in-page: prompt() is blocked in this app) -->
-    <div class="modal-back" v-if="dialog === 'correction'" @click.self="dialog = null">
+    <div class="modal-back" v-if="dialog === 'correction'" @click.self="dialog = null" v-esc="() => { dialog = null }">
       <div class="modal" style="max-width: 500px;">
         <h2 style="margin-top:0;">Reopen {{ quarter?.name }} for correction</h2>
         <p class="muted">Every current result is saved to its revision history first. The reason is recorded on each one.</p>
@@ -101,7 +101,7 @@
     </div>
 
     <!-- Revision history for one employee's result -->
-    <div class="modal-back" v-if="historyFor" @click.self="historyFor = null">
+    <div class="modal-back" v-if="historyFor" @click.self="historyFor = null" v-esc="() => { historyFor = null }">
       <div class="modal" style="max-width: 600px;">
         <h2>Revision history — {{ nameOf(historyFor.employeeId) }}</h2>
         <div class="table-wrap">

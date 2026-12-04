@@ -52,7 +52,7 @@
     </section>
 
     <!-- One booking, read only -->
-    <div class="modal-back" v-if="open" @click.self="open = null">
+    <div class="modal-back" v-if="open" @click.self="open = null" v-esc="() => { open = null }">
       <div class="modal ez-modal" role="dialog" aria-modal="true" aria-labelledby="ezTitle">
         <h2 id="ezTitle">{{ `eZee booking ${open.reservationNo || open.id}` }}</h2>
         <div class="notice error" v-if="open.status !== 'cancelled' && clashes.get(open.id)">{{ `Clash: ${clashText(open)}. Accounting settles it with Bulk Upload › Monthly check (Skip, Replace or edit the row).` }}</div>

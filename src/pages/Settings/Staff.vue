@@ -159,8 +159,7 @@
             <!-- 17 Nov 2026: one Add staff popup. Email = invite by email; Username = a housekeeper's username and password. -->
             <div class="field" v-if="panel.mode === 'add'">
               <label>Signs in with</label>
-              <div class="signin-seg" :class="{ hk: panel.kind === 'hk' }" role="radiogroup" aria-label="Signs in with">
-                <span class="signin-thumb" aria-hidden="true"></span>
+              <div class="seg slide signin-seg" role="radiogroup" aria-label="Signs in with">
                 <button type="button" role="radio" :aria-checked="String(panel.kind === 'staff')" :class="{ on: panel.kind === 'staff' }" @click="setKind('staff')">Work email</button>
                 <button type="button" role="radio" :aria-checked="String(panel.kind === 'hk')" :class="{ on: panel.kind === 'hk' }" @click="setKind('hk')">Username (Housekeeping)</button>
               </div>
@@ -673,16 +672,9 @@ export default {
 </script>
 
 <style scoped>
-    /* Signs in with: the white pill slides under the choice picked (as the old login tabs did) */
-    .signin-seg { position: relative; display: grid; grid-template-columns: 1fr 1fr; padding: 4px; border-radius: 10px; background: var(--chip); border: 1px solid var(--border); }
-    /* The picked side in the theme colour, so the choice stands out */
-    .signin-thumb { position: absolute; top: 4px; bottom: 4px; left: 4px; width: calc(50% - 4px); border-radius: 7px; background: var(--accent);
-      box-shadow: 0 1px 3px rgba(0, 0, 0, .15); transition: transform .3s cubic-bezier(.4, 0, .2, 1); }
-    .signin-seg.hk .signin-thumb { transform: translateX(100%); }
-    .signin-seg button { position: relative; z-index: 1; height: 34px; border: 0; border-radius: 7px; background: none; font: inherit; font-size: 14px;
-      font-weight: 600; color: var(--muted); cursor: pointer; transition: color .25s ease; }
-    .signin-seg button.on { color: #fff; }
-    @media (prefers-reduced-motion: reduce) { .signin-thumb, .signin-seg button { transition: none; } }
+    /* Signs in with: the shared red sliding toggle (.seg.slide in app.css, 4 Dec 2026), picked side in the theme colour */
+    .signin-seg { margin: 0; }
+    .signin-seg button { height: 34px; font-size: 14px; }
     .pw-row { display: flex; gap: 8px; align-items: center; }
     .pw-row .input { flex: 1; min-width: 0; }
     .hk-tag { font-size: 11px; margin-left: 4px; }

@@ -387,7 +387,7 @@ export default {
 .rcpt-name small { color: var(--muted); }
 .ico-btn { width: 32px; height: 32px; display: grid; place-items: center; border-radius: 8px; border: 1px solid var(--border); background: var(--surface); color: var(--accent); cursor: pointer; flex: none; }
 .ico-btn.danger { color: var(--muted); }
-@media (hover: hover) { .ico-btn:hover { background: var(--accent-soft); border-color: var(--accent); } .ico-btn.danger:hover { color: #c0392b; border-color: #c0392b; background: #fdecea; } }
+@media (hover: hover) { .ico-btn:hover { background: var(--accent-soft); border-color: var(--accent); } .ico-btn.danger:hover { color: var(--danger); border-color: var(--danger); background: color-mix(in srgb, var(--danger) 12%, transparent); } }
 .file-row { display: flex; align-items: center; gap: 12px; flex-wrap: wrap; }
 /* 3 Dec 2026: phones */
 @media (max-width: 600px) {

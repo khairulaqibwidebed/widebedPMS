@@ -203,7 +203,7 @@
     </template>
 
     <!-- One employee's assigned KPIs: view, add, edit -->
-    <div class="modal-back" v-if="employeeKpis" @click.self="employeeKpis = null">
+    <div class="modal-back" v-if="employeeKpis" @click.self="employeeKpis = null" v-esc="() => { employeeKpis = null }">
       <div class="modal" style="width: min(1000px, 96vw); max-width: 1000px;">
         <h2>{{ employeeKpis.employeeName }}'s KPIs</h2>
         <div class="notice warn" v-if="error" style="margin-bottom:10px;">{{ error }}</div>
@@ -269,7 +269,7 @@
     </div>
 
     <!-- 20 Nov 2026: Delete KPI dialog (replaces the browser's confirm pop-up) -->
-    <div class="modal-back kpi-del-back" v-if="confirmDelete" @click.self="!saving && (confirmDelete = null)">
+    <div class="modal-back kpi-del-back" v-if="confirmDelete" @click.self="!saving && (confirmDelete = null)" v-esc="() => { !saving && (confirmDelete = null) }">
       <div class="modal kpi-del-modal" role="alertdialog" aria-labelledby="kpiDelTitle">
         <div class="kpi-del-icon" aria-hidden="true">
           <svg viewBox="0 0 24 24"><path d="M4 7h16M10 11v6M14 11v6M5 7l1 12a2 2 0 0 0 2 2h8a2 2 0 0 0 2-2l1-12M9 7V4h6v3"/></svg>
@@ -290,7 +290,7 @@
     </div>
 
     <!-- Director Review Modal — single column normally; review on the left + chat on the right while in discussion -->
-    <div class="modal-back" v-if="reviewing" @click.self="reviewing = null">
+    <div class="modal-back" v-if="reviewing" @click.self="reviewing = null" v-esc="() => { reviewing = null }">
       <div class="modal kpi-review-modal" :class="{ 'with-chat': inDiscussion(reviewing.submission) }">
         <div class="kpi-review-main">
           <h2 style="margin-top: 0;">Review KPI — {{ reviewing.assignment.title }}</h2>
