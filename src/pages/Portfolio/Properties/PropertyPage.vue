@@ -24,7 +24,7 @@
 
     <template v-if="property.id">
       <OverviewTab v-show="ptab === 'overview'" :property="property" :units="units" :as-of="asOf" :done="monthDocs[property.id]?.status === 'completed'" :acc="acc"
-        @units="f => { filter = f; setPtab('units'); }" @tab="setPtab" @edit="openPropertyEdit()" />
+        @units="f => { filter = f; setPtab('units'); }" @tab="setPtab" @edit="openPropertyEdit()" @saved="onSaved" />
 
       <UnitsTab v-show="ptab === 'units'" :property="property" :units="units" :owners="owners" :audits="audits" :audit-more="auditMore" :audit-busy="auditBusy"
         v-model:filter="filter" :as-of="asOf" :busy="busy" :loading="loading" :acc="acc"

@@ -72,7 +72,13 @@
                 <td class="num muted">{{ it.min || 0 }}</td>
                 <td class="num">{{ it.cost != null ? rmText(it.cost) : '—' }}<div class="small" :class="lastMove(it).tone" v-if="lastMove(it).text">{{ lastMove(it).text }}</div></td>
                 <td><span class="pill" :class="STOCK_PILL[stockState(it)].tone">{{ STOCK_PILL[stockState(it)].label }}</span></td>
-                <td v-if="!storeFilter" class="muted small">{{ storesText(it) }}</td>
+                <td v-if="!storeFilter" class="muted small">
+                  <!-- 3 Dec 2026: held in one room = its name only (the count is On hand); several rooms = one room per line with its count -->
+                  <template v-if="storeList(it).length > 1">
+                    <div class="inv-room" v-for="s in storeList(it)" :key="s.id"><span>{{ s.name }}</span><b>{{ s.n }}</b></div>
+                  </template>
+                  <template v-else>{{ storeList(it)[0]?.name || '—' }}</template>
+                </td>
               </tr>
               <SkeletonRows v-if="loading && !items.length" table :cols="7" />
               <tr v-show="!loading && !shown.length"><td colspan="7" class="muted">{{ items.length ? 'No item matches.' : canEdit ? 'No items yet. Use Add item or Bulk upload.' : 'No items yet.' }}</td></tr>
@@ -347,7 +353,8 @@ export default {
     firstName(n) { return String(n || '').split(/\s+/)[0] || 'them'; },
     roleLabel(r) { return ROLE_LABEL[r] || r || 'Staff'; },
     storeName(id) { return (this.stores.find(s => s.id === id) || {}).name || id || '—'; },
-    storesText(it) { return this.stores.filter(s => inStore(it, s.id)).map(s => `${s.name} ${inStore(it, s.id)}`).join(' · ') || '—'; },
+    // The store rooms holding an item, with how many each holds: [{ id, name, n }]
+    storeList(it) { return this.stores.filter(s => inStore(it, s.id)).map(s => ({ id: s.id, name: s.name, n: inStore(it, s.id) })); },
     photoOf(id) { return (this.items.find(x => x.id === id) || {}).photo || ''; },
     hasStock(storeId) { return this.items.some(it => inStore(it, storeId) > 0); },
     haveFor(itemId) { const it = this.items.find(x => x.id === itemId); return it ? inStore(it, this.drawer.storeId) : 0; },
@@ -542,4 +549,6 @@ tr.off td { opacity: .55; }
 .inv-pic-add { width: auto; min-width: 150px; height: 32px; font-size: 13px; }
 .inv-places { display: flex; gap: 12px; align-items: center; justify-content: space-between; flex-wrap: wrap; border-top: 1px solid var(--line); padding-top: 12px; margin-top: 12px; }
 @media (max-width: 640px) { .inv-2 { grid-template-columns: minmax(0, 1fr); } }
+.inv-room { display: flex; justify-content: space-between; gap: 12px; max-width: 200px; line-height: 1.6; }
+.inv-room b { color: var(--text); font-weight: 600; }
 </style>

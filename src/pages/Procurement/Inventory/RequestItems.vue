@@ -4,7 +4,7 @@
 
     <div class="page-head">
       <div>
-        <h1>Request Items</h1>
+        <h1>Item Requests</h1>
         <div class="sub">Ask Procurement for stock from the store room. They hand it over with a photo, then you confirm you got it.</div>
       </div>
       <div class="head-tools"><RefreshButton @refresh="go()" /></div>
@@ -188,10 +188,16 @@ export default {
     },
     forText() { return this.other ? (this.f.other || 'say what it is for') : this.place?.propertyName ? [this.place.propertyName, this.place.unitCode].filter(Boolean).join(' · ') : 'pick a property'; }
   },
-  watch: { '$route.query.req'(id) { if (id) this.focus(id); } },
+  watch: {
+    '$route.query.req'(id) { if (id) this.focus(id); },
+    // The picked tab goes into the address, so refresh keeps it (3 Dec 2026)
+    '$route.query.tab'(t) { if (this.$route.path === '/Procurement/request-items') this.tab = t === 'mine' ? 'mine' : 'new'; },
+    tab(t) { if (this.$route.path === '/Procurement/request-items' && (this.$route.query.tab || 'new') !== t) this.$router.replace({ query: { ...this.$route.query, tab: t } }); }
+  },
   async mounted() {
     await this.go();
     if (this.$route.query.req) this.focus(this.$route.query.req);
+    else if (['new', 'mine'].includes(this.$route.query.tab)) this.tab = this.$route.query.tab;
     else if (this.toConfirm) this.tab = 'mine';
   },
   methods: {

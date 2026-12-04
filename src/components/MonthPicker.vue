@@ -3,7 +3,7 @@
     <button type="button" class="select mp-btn" :class="{ ph: !multiple && !modelValue && placeholder }" :disabled="disabled" :aria-expanded="String(open)" aria-haspopup="dialog" @click="toggle">
       {{ label }}
     </button>
-    <div class="mp-pop" v-if="open" role="dialog" aria-label="Pick a month" @keydown.esc="open = false">
+    <div class="mp-pop" ref="pop" :style="nudge ? { translate: nudge + 'px 0' } : null" v-if="open" role="dialog" aria-label="Pick a month" @keydown.esc="open = false">
       <div class="mp-year">
         <button type="button" class="mp-nav" :disabled="year <= minYear" @click="year--" aria-label="Previous year">&lsaquo;</button>
         <b>{{ year }}</b>
@@ -36,7 +36,7 @@ export default {
     // 20 Nov 2026: block = full width like an input; placeholder = grey text while nothing is picked (a form field, no "clear" link)
     block: { type: Boolean, default: false }, placeholder: { type: String, default: '' } },
   emits: ['update:modelValue', 'change'],
-  data() { return { drag: null, open: false, year: +(this.first() || monthOffset(0)).slice(0, 4), MON, thisMonth: monthOffset(0) }; },
+  data() { return { drag: null, nudge: 0, open: false, year: +(this.first() || monthOffset(0)).slice(0, 4), MON, thisMonth: monthOffset(0) }; },
   computed: {
     label() {
       if (this.multiple) { const n = this.modelValue.length; return !n ? (this.allLabel || 'All months') : n === 1 ? monthName(this.modelValue[0]) : this.wholeYear ? `All of ${this.modelValue[0].slice(0, 4)}` : `${n} months`; }
@@ -71,7 +71,16 @@ export default {
     // A mouse press is handled by down/up; a click from the keyboard (detail 0) still works
     onClick(i, e) { if (this.multiple && e.detail > 0) return; this.pick(i); },
     isOn(k) { return this.multiple ? this.modelValue.includes(k) : k === this.modelValue; },
-    toggle() { this.open = !this.open; if (this.open) this.year = +(this.first() || monthOffset(0)).slice(0, 4); },
+    toggle() { this.open = !this.open; if (this.open) { this.year = +(this.first() || monthOffset(0)).slice(0, 4); this.keepOnScreen(); } },
+    // 3 Dec 2026: the calendar hangs from the button's right edge; near the left of a phone it is slid back onto the screen
+    keepOnScreen() {
+      this.nudge = 0;
+      this.$nextTick(() => {
+        const pop = this.$refs.pop; if (!pop) return;
+        const r = pop.getBoundingClientRect(), w = document.documentElement.clientWidth, gap = 8;
+        this.nudge = Math.round(r.left < gap ? gap - r.left : r.right > w - gap ? w - gap - r.right : 0);
+      });
+    },
     away(e) { if (this.open && !this.$refs.root.contains(e.target)) this.open = false; },
     pick(i) {
       if (!this.multiple) return this.set(this.key(i));
@@ -99,7 +108,7 @@ export default {
 .mp.block .mp-btn { width: 100%; }
 .mp-btn.ph { color: var(--muted); font-weight: 400; }
 .mp-btn { display: block; text-align: left; white-space: nowrap; }
-.mp-pop { position: absolute; right: 0; top: calc(100% + 6px); z-index: 30; width: 268px; padding: 12px; background: var(--surface);
+.mp-pop { position: absolute; right: 0; top: calc(100% + 6px); z-index: 30; width: 268px; max-width: calc(100vw - 16px); padding: 12px; background: var(--surface);
   border: 1px solid var(--border); border-radius: 12px; box-shadow: 0 10px 30px rgba(0, 0, 0, .12); }
 .mp-year { display: flex; align-items: center; justify-content: space-between; margin-bottom: 8px; font-size: 15px; }
 .mp-nav { width: 30px; height: 30px; border: 1px solid var(--border); border-radius: 8px; background: var(--surface); color: var(--text); font-size: 18px; cursor: pointer; }

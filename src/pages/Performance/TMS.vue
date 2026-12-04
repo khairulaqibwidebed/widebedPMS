@@ -3,7 +3,7 @@
     <div class="loading-bar" v-show="loading"></div>
     <div class="page-head">
       <div>
-        <h1>TMS performance</h1>
+        <h1>TMS Performance</h1>
         <div class="sub">Task completion from the task system, equally weighted per task. The Director chooses which workspace and which tasks count for each person this quarter.</div>
       </div>
       <div class="head-tools">

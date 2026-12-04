@@ -65,7 +65,7 @@
           <span><b>{{ `This starts ${from === today ? 'today' : 'in the past'}.` }}</b> {{ from === today ? 'Clock-ins already made today keep their Late / Off day.' : 'Reports for those days will be counted again with the new days.' }}</span>
         </div>
 
-        <div class="wd-table-wrap">
+        <div class="table-wrap wd-table-wrap">
           <table class="table wd-table">
             <thead><tr><th>Day</th><th>Working?</th><th>Starts</th><th>Late after</th><th>Ends</th><th class="num">Hours</th></tr></thead>
             <tbody>
@@ -373,6 +373,8 @@ export default {
 .wd-seg button { border: 0; background: none; height: 30px; padding: 0 12px; border-radius: 6px; font: inherit; font-size: 13px; color: var(--muted); cursor: pointer; }
 .wd-seg button.on { background: var(--card, #fff); color: var(--text, inherit); font-weight: 600; box-shadow: 0 1px 2px rgba(0, 0, 0, .12); }
 .wd-tools { display: flex; flex-wrap: wrap; gap: 8px; padding: 12px 20px; }
+.wd-tools .btn { white-space: normal; height: auto; min-height: 28px; max-width: 100%; }   /* 3 Dec 2026: long labels wrap on phones */
+.table-wrap.wd-table-wrap { border: 0; border-radius: 0; background: none; }
 .wd-foot { display: flex; flex-wrap: wrap; align-items: flex-end; gap: 16px; justify-content: space-between; padding: 14px 20px; border-top: 1px solid var(--border); background: var(--head); border-radius: 0 0 12px 12px; }
 .wd-from { display: flex; flex-direction: column; gap: 6px; }
 .wd-from .input { width: 190px; }
@@ -387,4 +389,22 @@ export default {
 .wd-hist-r { display: inline-flex; gap: 8px; align-items: center; }
 .num { text-align: right; font-variant-numeric: tabular-nums; }
 .sr-only { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); }
+/* 3 Dec 2026 (Khairul): phones: one block per day: name and Work | Rest on top, the three times side by side */
+@media (max-width: 600px) {
+  .wd-table-wrap { padding: 8px 0 0; overflow: visible; }
+  .table.wd-table tr { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 8px; padding: 10px 12px; }
+  .table.wd-table tr > td { width: auto !important; padding: 0; text-align: left; justify-content: flex-start; }
+  .table.wd-table tr > td::before { content: none; }
+  .table.wd-table tr > td:nth-child(1) { grid-column: 1 / 3; align-self: center; font-size: 14px; }
+  .table.wd-table tr > td:nth-child(2) { grid-column: 3; justify-content: flex-end; }
+  .table.wd-table tr > td:nth-child(3), .table.wd-table tr > td:nth-child(4), .table.wd-table tr > td:nth-child(5) { flex-direction: column; align-items: stretch; gap: 2px; }
+  .table.wd-table tr > td:nth-child(3):not([colspan])::before, .table.wd-table tr > td:nth-child(4)::before, .table.wd-table tr > td:nth-child(5)::before { content: attr(data-label); max-width: none; font-size: 11px; color: var(--muted); }
+  .table.wd-table tr > td[colspan] { grid-column: 1 / -1; font-size: 12px; }
+  .table.wd-table tr > td:nth-child(6) { grid-column: 1 / -1; font-size: 12px; gap: 4px; }
+  .table.wd-table tr > td:nth-child(6)::before { content: attr(data-label) ":"; max-width: none; }
+  .table.wd-table td > .wd-time { width: 100%; min-width: 0; max-width: 100%; padding: 0 6px; font-size: 14px; }
+  .wd-time::-webkit-calendar-picker-indicator { display: none; }
+  .wd-seg button { padding: 0 8px; white-space: nowrap; overflow-wrap: normal; flex: none; }
+  .table.wd-table tr > td:nth-child(2) { overflow-wrap: normal; }
+}
 </style>

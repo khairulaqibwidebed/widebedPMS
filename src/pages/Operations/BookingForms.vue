@@ -2,14 +2,13 @@
   <main class="content">
     <div class="page-head">
       <div>
-        <h1>Utility Lodgment Form</h1>
+        <h1>Utility Forms</h1>
         <div class="sub">Utility and property inspection forms. Pick a form below and fill it in step by step.</div>
       </div>
     </div>
-    <div class="bf-bar">
-      <div class="bf-tabs" role="tablist" aria-label="Forms">
-        <button v-for="t in TABS" :key="t.key" type="button" role="tab" class="bf-tab" :class="{ on: tab === t.key }" :aria-selected="String(tab === t.key)" @click="open(t.key)">{{ t.label }}</button>
-      </div>
+    <!-- 3 Dec 2026: the shared page tabs (app.css .tabs), same as Leave -->
+    <div class="tabs" role="tablist" aria-label="Forms">
+      <button v-for="t in TABS" :key="t.key" type="button" role="tab" :class="{ on: tab === t.key }" :aria-selected="String(tab === t.key)" @click="open(t.key)">{{ t.label }}</button>
     </div>
     <!-- Each form stays loaded once opened, so switching tabs keeps what was typed (nothing is saved as a draft) -->
     <div v-for="t in TABS" :key="t.key" v-show="tab === t.key" role="tabpanel">
@@ -68,13 +67,3 @@ export default {
 };
 </script>
 
-<style scoped>
-/* Same tabs as the Notifications page (All / Unread / Starred) */
-.bf-bar { border-bottom: 1px solid var(--border); margin-bottom: 18px; }
-.bf-tabs { display: flex; gap: 4px; overflow-x: auto; scrollbar-width: none; -webkit-overflow-scrolling: touch; }
-.bf-tabs::-webkit-scrollbar { display: none; }
-.bf-tab { display: inline-flex; align-items: center; gap: 6px; border: 0; background: none; padding: 10px 14px; margin-bottom: -1px; font: inherit; font-size: 14px; font-weight: 500;
-  color: var(--text-2); border-bottom: 2px solid transparent; cursor: pointer; white-space: nowrap; flex: none; }
-.bf-tab:hover { color: var(--accent); }
-.bf-tab.on { color: var(--accent); font-weight: 600; border-bottom-color: var(--accent); }
-</style>

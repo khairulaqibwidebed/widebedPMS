@@ -2,7 +2,7 @@
   <main class="content invc">
     <div class="loading-bar" v-show="loading || busy"></div>
     <div class="invc-crumb" v-if="seeAll"><router-link class="link" to="/Procurement/inventory">Inventory</router-link><span class="muted"> / Stock count</span></div>
-    <div class="invc-crumb" v-else><router-link class="link" to="/Procurement/request-items">Request Items</router-link><span class="muted"> / Stock count</span></div>
+    <div class="invc-crumb" v-else><router-link class="link" to="/Procurement/request-items">Item Requests</router-link><span class="muted"> / Stock count</span></div>
 
     <div class="page-head">
       <div>

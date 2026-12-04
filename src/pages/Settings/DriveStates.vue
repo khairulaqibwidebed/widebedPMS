@@ -144,44 +144,62 @@
     <div class="table-wrap">
       <!-- Fixed column widths, so nothing shifts while the lists load -->
       <table class="table fixed">
-        <colgroup><col style="width:42%"><col style="width:24%"><col style="width:20%"><col style="width:14%"></colgroup>
-        <thead v-if="!embedded"><tr><th>State</th><th>Drive folder</th><th>Set by</th><th></th></tr></thead>
+        <colgroup><col style="width:42%"><col><col class="ds-c-acts"></colgroup>
+        <thead v-if="!embedded"><tr><th>State</th><th>Drive folder</th><th></th></tr></thead>
         <tbody>
           <!-- 23 Nov 2026 (Khairul): skeleton rows while the states load, and while a state's list is checked -->
-          <SkeletonRows v-if="loading" table :cols="4" :rows="embedded ? 1 : 2" />
+          <SkeletonRows v-if="loading" table :cols="3" :rows="embedded ? 1 : 2" />
           <template v-for="st in (loading ? [] : shown)" :key="st">
             <!-- Click a set-up state to open its list. The list checks itself (on open, when properties change, every 2 minutes). -->
-            <tr :class="{ clickable: map[st] }" @click="map[st] && toggle(st)">
+            <tr class="m-row" :class="{ clickable: map[st] }" @click="map[st] && toggle(st)">
               <td><span class="chev" v-if="map[st]">{{ open[st] ? '▾' : '▸' }}</span><b>{{ st }}</b>
                 <div class="help" v-if="map[st] && results[st]">{{ summary(st) }}</div><span class="sk ds-sk" v-else-if="map[st]" aria-label="Checking"></span></td>
               <td>
                 <template v-if="map[st]"><a class="ext" :href="map[st].link" target="_blank" rel="noopener" title="Open in Google Drive" @click.stop>{{ map[st].folderName }}<svg class="ext-ico" viewBox="0 0 24 24" width="13" height="13" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M15 3h6v6"/><path d="M10 14 21 3"/><path d="M18 13v6a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V8a2 2 0 0 1 2-2h6"/></svg></a></template>
                 <span class="help" v-else>Not set up</span>
               </td>
-              <td class="help">{{ map[st] ? `${map[st].byName || '—'} · ${(map[st].at || '').slice(0, 10)}` : '' }}</td>
               <td class="acts">
                 <button class="btn btn-sm" v-if="canEdit && missingIn(st)" @click.stop="openPlan(st)" :title="`Preview the ${missingIn(st)} missing unit folders, then make them`">Create folders</button>
                 <button class="btn btn-sm" v-if="canEdit" @click.stop="openForm(st)">{{ map[st] ? 'Change link' : 'Set link' }}</button>
               </td>
+              <!-- 3 Dec 2026 (Khairul): phone card -->
+              <td class="ct-m"><div class="mc-body">
+                <div class="ds-m-top"><span class="mc-title">{{ st }}</span><span class="ds-m-chev" v-if="map[st]" aria-hidden="true">{{ open[st] ? '▾' : '▸' }}</span></div>
+                <template v-if="map[st]"><span class="mc-sub" v-if="results[st]">{{ summary(st) }}</span><span class="sk ds-sk" v-else aria-label="Checking"></span>
+                  <a class="ext ds-m-link" :href="map[st].link" target="_blank" rel="noopener" @click.stop>{{ map[st].folderName }}<svg class="ext-ico" viewBox="0 0 24 24" width="13" height="13" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M15 3h6v6"/><path d="M10 14 21 3"/><path d="M18 13v6a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V8a2 2 0 0 1 2-2h6"/></svg></a></template>
+                <span class="mc-sub" v-else>Not set up</span>
+                <div class="ds-m-acts" v-if="canEdit" @click.stop>
+                  <button type="button" class="btn btn-sm" v-if="missingIn(st)" @click="openPlan(st)">Create folders</button>
+                  <button type="button" class="btn btn-sm" @click="openForm(st)">{{ map[st] ? 'Change link' : 'Set link' }}</button>
+                </div>
+              </div></td>
             </tr>
             <tr class="inner-row" v-if="map[st] && open[st] && !results[st]">
-              <td colspan="4" class="inner-cell"><table class="table inner fixed"><tbody><SkeletonRows table :cols="4" :rows="6" /></tbody></table></td>
+              <td colspan="3" class="inner-cell"><table class="table inner fixed"><tbody><SkeletonRows table :cols="4" :rows="6" /></tbody></table></td>
             </tr>
             <tr class="inner-row" v-if="map[st] && open[st] && results[st]">
-              <td colspan="4" class="inner-cell">
+              <td colspan="3" class="inner-cell">
                 <!-- Green: has its folder now. Orange: had a folder before, not found now (renamed or moved). Red: never found. -->
                 <table class="table inner fixed">
                   <colgroup><col style="width:72px"><col style="width:38%"><col style="width:38%"><col></colgroup>
                   <thead><tr><th>Status</th><th>Property</th><th>File name</th><th>Units linked</th></tr></thead>
                   <tbody>
                     <template v-for="p in results[st]" :key="p.id">
-                      <tr :class="{ clickable: p.link && p.ownerLink }" @click="p.link && p.ownerLink && toggleUnits(p.id)">
+                      <tr class="m-row" :class="{ clickable: p.link && p.ownerLink }" @click="p.link && p.ownerLink && toggleUnits(p.id)">
                         <td><span class="dot" :class="p.status" :title="statusText(p)"></span></td>
                         <td><b>{{ p.name }}</b><div class="help" v-if="p.status === 'orange'">{{ wasText(p) }}</div></td>
                         <td><a class="ext" v-if="p.link" :href="p.link" target="_blank" rel="noopener" title="Open in Google Drive" @click.stop>{{ p.folderName }}<svg class="ext-ico" viewBox="0 0 24 24" width="13" height="13" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M15 3h6v6"/><path d="M10 14 21 3"/><path d="M18 13v6a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V8a2 2 0 0 1 2-2h6"/></svg></a><span class="help" v-else>—</span></td>
                         <td><template v-if="p.link">{{ p.ownerLink ? `${p.unitsLinked} of ${p.units.length}` : 'No Owner folder yet' }}<span class="chev" v-if="p.ownerLink && p.units.length">{{ unitsOpen[p.id] ? ' ▾' : ' ▸' }}</span></template><span class="help" v-else>—</span></td>
+                        <td class="ct-m"><div class="mc-body">
+                          <div class="ds-m-top"><span class="mc-title"><span class="dot" :class="p.status" :title="statusText(p)"></span>{{ p.name }}</span>
+                            <span class="ds-m-units" v-if="p.link && p.ownerLink">{{ `${p.unitsLinked} of ${p.units.length} units` }}<span class="ds-m-chev" v-if="p.units.length" aria-hidden="true">{{ unitsOpen[p.id] ? '▾' : '▸' }}</span></span></div>
+                          <a class="ext ds-m-link" v-if="p.link" :href="p.link" target="_blank" rel="noopener" @click.stop>{{ p.folderName }}<svg class="ext-ico" viewBox="0 0 24 24" width="13" height="13" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M15 3h6v6"/><path d="M10 14 21 3"/><path d="M18 13v6a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V8a2 2 0 0 1 2-2h6"/></svg></a>
+                          <span class="mc-sub" v-else>No folder found</span>
+                          <span class="mc-sub" v-if="p.link && !p.ownerLink">No Owner folder yet</span>
+                          <span class="mc-warn" v-if="p.status === 'orange'">{{ wasText(p) }}</span>
+                        </div></td>
                       </tr>
-                      <tr class="inner-row" v-if="unitsOpen[p.id] && p.link && p.ownerLink">
+                      <tr class="inner-row ds-units-row" v-if="unitsOpen[p.id] && p.link && p.ownerLink">
                         <td></td>
                         <td colspan="3"><div class="units">
                           <template v-for="u in p.units" :key="u.code">
@@ -418,6 +436,7 @@ export default {
 
 <style scoped>
 .ds-sk { display: block; width: 260px; max-width: 90%; height: 10px; margin-top: 8px; }
+@media (max-width: 600px) { .ds-sk { width: 40%; } }   /* 3 Dec 2026: the loading bar pushed the phone card wider than the screen */
 .ds-link-modal { max-width: 520px; }
 .ds-link-modal h2 { margin-bottom: 4px; }
 .ds-for { margin: 0 0 14px; }
@@ -443,7 +462,8 @@ export default {
 .faq { border: 1px solid var(--border); border-radius: 10px; background: var(--surface); }
 .faq.open { border-color: color-mix(in srgb, var(--accent) 45%, var(--border)); }
 .faq-q { display: flex; align-items: center; gap: 6px; width: 100%; padding: 12px 14px; border: 0; background: none; font: inherit; font-size: 15px; font-weight: 600; color: var(--text); text-align: left; cursor: pointer; border-radius: 10px; }
-.faq-q:hover, .faq.open .faq-q { color: var(--accent); }
+.faq.open .faq-q { color: var(--accent); }
+@media (hover: hover) { .faq-q:hover { color: var(--accent); } }
 .faq-a { padding: 0 14px 12px 36px; }
 .faq-tools { display: flex; gap: 14px; justify-content: flex-end; margin: 0 0 8px; font-size: 13px; }
 .guide-body p, .guide-body li { font-size: 14px; line-height: 1.55; margin: 0 0 6px; }
@@ -463,23 +483,28 @@ export default {
 /* The app tints every cell under a hovered row, which reached into the whole inner list. Inner cells stay plain;
    only the property row under the pointer lights up. */
 .table.inner tbody td { background: transparent; box-shadow: none; }
-.table.inner tbody tr:not(.inner-row):hover > td { background: color-mix(in srgb, var(--accent-soft) 55%, transparent); }
-.table.inner tbody tr.clickable:hover > td { background: var(--accent-soft); }
-.table.inner tbody tr.clickable:hover > td:first-child { box-shadow: inset 4px 0 0 var(--accent); }
+@media (hover: hover) {
+  .table.inner tbody tr:not(.inner-row):hover > td { background: color-mix(in srgb, var(--accent-soft) 55%, transparent); }
+  .table.inner tbody tr.clickable:hover > td { background: var(--accent-soft); }
+  .table.inner tbody tr.clickable:hover > td:first-child { box-shadow: inset 4px 0 0 var(--accent); }
+}
 /* Links that open Google Drive: accent colour, underline on hover, an open-in-new icon */
 .ext { color: var(--accent); font-weight: 500; text-decoration: none; display: inline-flex; align-items: center; gap: 4px; }
-.ext:hover { text-decoration: underline; }
+@media (hover: hover) { .ext:hover { text-decoration: underline; } }
 .ext-ico { flex: none; opacity: .8; }
 .chev { display: inline-block; width: 16px; color: var(--muted); }
-.acts { white-space: nowrap; text-align: right; }
-.acts .btn { margin-left: 6px; }
+/* 3 Dec 2026: the button column has its own width (was 14%, which cut off "Change link"); on narrower screens the two buttons stack */
+.ds-c-acts { width: 17rem; }
+@media (max-width: 900px) { .ds-c-acts { width: 11rem; } }
+.acts { text-align: right; white-space: normal; }
+.acts .btn { margin: 2px 0 2px 6px; }
 /* Create folders preview (17 Nov 2026) */
 .plan-modal { max-width: 820px; width: calc(100% - 32px); }
 .plan-list { display: grid; gap: 6px; max-height: 60vh; overflow: auto; margin: 8px 0 4px; }
 .plan-prop { border: 1px solid var(--border); border-radius: 8px; background: var(--surface); }
 .plan-prop.off { opacity: .65; }
 .plan-head { display: flex; align-items: center; gap: 8px; padding: 8px 10px; cursor: pointer; }
-.plan-head:hover { background: var(--accent-soft); border-radius: 8px; }
+@media (hover: hover) { .plan-head:hover { background: var(--accent-soft); border-radius: 8px; } }
 .plan-sum { margin-left: auto; text-align: right; }
 .plan-body { padding: 4px 12px 10px 38px; display: grid; gap: 4px; }
 .plan-path { font-size: 13px; overflow-wrap: anywhere; }
@@ -502,9 +527,25 @@ export default {
 @media (max-width: 640px) { .units { grid-template-columns: repeat(2, minmax(0, 1fr)); } }
 .unit.miss { color: var(--danger, #c0392b); border-color: currentColor; }
 .unit-link { color: var(--accent); text-decoration: none; font-weight: 500; }
-.unit-link:hover { border-color: var(--accent); background: var(--accent-soft); }
-.unit-link:hover .unit-code { text-decoration: underline; }
+@media (hover: hover) {
+  .unit-link:hover { border-color: var(--accent); background: var(--accent-soft); }
+  .unit-link:hover .unit-code { text-decoration: underline; }
+}
 .unit-code { min-width: 0; overflow-wrap: anywhere; }
 .unit .ext-ico { margin-left: auto; flex: none; opacity: .8; }
 .unit { display: flex; align-items: center; gap: 2px; padding: 4px 8px; border: 1px solid var(--border); border-radius: 6px; background: var(--surface); font-size: 13px; font-variant-numeric: tabular-nums; min-width: 0; }
+/* 3 Dec 2026: phones */
+.ds-m-top { display: flex; justify-content: space-between; align-items: flex-start; gap: 8px; }
+.ds-m-chev { color: var(--muted); margin-left: 4px; }
+.ds-m-units { flex: none; font-size: 13px; color: var(--text-2); white-space: nowrap; }
+.ds-m-link { justify-self: start; font-size: 13px; overflow-wrap: anywhere; }
+.ds-m-acts { display: flex; gap: 6px; margin-top: 6px; }
+.ds-m-acts .btn { flex: 1 1 0; min-height: 38px; }
+@media (max-width: 600px) {
+  /* the rows that only hold a list are not cards themselves */
+  .table tbody tr.inner-row { padding: 0; border: 0; background: transparent; }
+  .table.inner tbody tr.ds-units-row { margin-top: -4px; }
+  .units { width: 100%; padding: 0 0 4px; gap: 6px; }
+  .unit { min-height: 36px; text-align: left; }
+}
 </style>

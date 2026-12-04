@@ -22,7 +22,7 @@
     <div class="notice ok" v-show="okMsg">{{ okMsg }}</div>
     <!-- Sheet status: green dot = set up and the last sync worked; red dot = not set up, or the last sync failed (18 Nov 2026) -->
     <p class="mt-sheet muted" v-if="sheetChecked && ((sheets.length && sheetNote) || !sheets.length)"><span class="mt-dot" :class="sheetLinked ? 'on' : 'off'" aria-hidden="true"></span>{{ sheets.length ? sheetNote : 'Google Sheet not linked' }}</p>
-    <div class="toolbar">
+    <div class="toolbar mt-tools">
       <OptionPicker v-model="filter" :options="FILTERS" label="Status" />
       <input class="input" type="search" placeholder="Search ticket or unit" v-model="search" aria-label="Search" style="max-width:220px">
     </div>
@@ -34,7 +34,7 @@
         <thead><tr><th>Ticket</th><th>Unit</th><th>Area</th><th class="num">Cost (RM)</th><th class="num">WB Charge (RM)</th><th>Invoice No.</th><th>Charged owner</th><th>Status</th><th></th></tr></thead>
         <tbody>
           <template v-for="t in shown()" :key="t.id">
-            <tr class="clickable" @click="rowClick($event, t)" :title="'Show ' + t.id + ' details'">
+            <tr class="clickable m-row" @click="rowClick($event, t)" :title="'Show ' + t.id + ' details'">
               <td class="nw mt-tid">{{ t.id }}</td>
               <td class="nw">{{ t.unit }}<small class="muted" v-if="allProps"><br>{{ t.property }}</small></td>
               <td>{{ t.area || '—' }}</td>
@@ -56,14 +56,36 @@
                 <!-- 25 Nov 2026 (Khairul): chevron instead of the eye; opens the ticket popup (same as clicking the row) -->
                 <ViewChevron class="mt-chev" :label="'Open ' + t.id" @click="detail = t" />
               </td>
+              <!-- 3 Dec 2026 (Khairul): phone card. Tapping it opens the ticket; the boxes and Save work in place -->
+              <td class="ct-m"><div class="mc-body">
+                <div class="mc-top"><span class="mc-title"><span class="mt-tid">{{ t.id }}</span>{{ ` · ${t.unit}` }}</span><span class="mc-tags"><span class="pill" :class="PILL[st(t)]">{{ MAINT_STATUS[st(t)] }}</span></span></div>
+                <div class="mc-sub">{{ [allProps ? t.property : '', t.area].filter(Boolean).join(' · ') || '—' }}</div>
+                <div class="mc-line"><span>Cost</span><b>{{ t.completion ? `RM ${amt(t.completion.cost)}` : '—' }}</b></div>
+                <template v-if="st(t) === 'pending'">
+                  <div class="mt-m-entry">
+                    <label><span>WB charge (RM)</span><input class="input" type="number" inputmode="decimal" step="0.01" min="0" v-model="row(t).wb" :aria-label="'WB Charge ' + t.id" placeholder="0.00"></label>
+                    <label><span>Invoice No.</span><input class="input" v-model="row(t).inv" maxlength="40" :aria-label="'Invoice No. ' + t.id" placeholder="Invoice No."></label>
+                    <button type="button" class="btn btn-primary" @click="charge(t)" :disabled="busy">Save</button>
+                  </div>
+                </template>
+                <template v-else-if="isCharged(t)">
+                  <div class="mc-line"><span>WB charge</span><b>{{ `RM ${amt(t.billing.wbCharge)}` }}</b></div>
+                  <div class="mc-sub">{{ `Invoice ${t.billing.invoiceNo || '—'} · charged ${dmy(t.billing.chargedAt)}${t.billing.expenseMonth !== t.completion.month ? ' on ' + monthName(t.billing.expenseMonth) : ''}` }}</div>
+                </template>
+              </div></td>
             </tr>
           </template>
           <SkeletonRows v-if="loading && !shown().length" table :cols="9" />
           <tr v-show="!loading && !shown().length"><td colspan="9" class="muted">{{ EMPTY[filter] }}</td></tr>
         </tbody>
         <tfoot v-show="shown().length">
-          <tr><td colspan="3">Totals</td><td class="num">{{ amt(sum(t => t.completion?.cost)) }}</td><td class="num">{{ amt(sum(t => isCharged(t) ? t.billing.wbCharge : 0)) }}</td>
-            <td colspan="4" class="nw"><span :class="{ neg: sum(t => isCharged(t) ? t.billing.profit : 0) < 0 }">{{ 'Profit RM ' + amt(sum(t => isCharged(t) ? t.billing.profit : 0)) }}</span></td></tr>
+          <tr class="m-row"><td colspan="3">Totals</td><td class="num">{{ amt(sum(t => t.completion?.cost)) }}</td><td class="num">{{ amt(sum(t => isCharged(t) ? t.billing.wbCharge : 0)) }}</td>
+            <td colspan="4" class="nw"><span :class="{ neg: sum(t => isCharged(t) ? t.billing.profit : 0) < 0 }">{{ 'Profit RM ' + amt(sum(t => isCharged(t) ? t.billing.profit : 0)) }}</span></td>
+            <td class="ct-m"><div class="mc-body">
+              <div class="mc-line"><span>Total cost</span><b>{{ `RM ${amt(sum(t => t.completion?.cost))}` }}</b></div>
+              <div class="mc-line"><span>Total WB charge</span><b>{{ `RM ${amt(sum(t => isCharged(t) ? t.billing.wbCharge : 0))}` }}</b></div>
+              <div class="mc-line"><span>Profit</span><b :class="{ neg: sum(t => isCharged(t) ? t.billing.profit : 0) < 0 }">{{ `RM ${amt(sum(t => isCharged(t) ? t.billing.profit : 0))}` }}</b></div>
+            </div></td></tr>
         </tfoot>
       </table>
     </div>
@@ -364,4 +386,26 @@ export default {
 .mt-cf-danger { background: var(--danger); border-color: var(--danger); color: #fff; }
 .mt-cf-danger:hover:not(:disabled) { filter: brightness(.9); }
 .mt-purge-btn { color: var(--danger, #c0392b); border-color: color-mix(in srgb, var(--danger, #c0392b) 45%, transparent); }
+/* 3 Dec 2026: phones */
+@media (max-width: 600px) {
+  .mt-tools { flex-wrap: nowrap; }
+  .mt-tools > .input { flex: 1 1 auto; min-width: 0; max-width: none !important; }
+  .mt .mt-tid { color: var(--accent); }
+  .mt-m-entry { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr) auto; gap: 8px; align-items: end; margin-top: 6px; }
+  .mt-m-entry label { display: grid; grid-template-columns: minmax(0, 1fr); gap: 2px; min-width: 0; }
+  .mt-m-entry label > span { font-size: 11px; color: var(--muted); font-weight: 500; }
+  .mt-m-entry .input { width: 100%; min-width: 0; height: 40px; padding: 0 8px; }
+  .mt-m-entry .btn { height: 40px; padding: 0 14px; }
+}
+/* 3 Dec 2026 (Khairul): phones: the ticket popup is a sheet from the bottom, only as tall as what is in it (it filled the
+   screen with a large empty space) */
+@media (max-width: 600px) {
+  .mt-back { align-items: flex-end; padding: 0; }
+  .mt-back .mt-pop { min-height: 0; height: auto; max-height: 92vh; max-height: 92dvh; overflow-y: auto; border-radius: 18px 18px 0 0; padding-bottom: 0; animation: mt-sheet .24s var(--ease); }
+  .mt-pop-head { margin-bottom: 10px; }
+  .mt-pop .kv { padding-top: 7px; padding-bottom: 7px; }
+  .mt-pop .modal-foot { margin-top: 12px; padding-bottom: max(14px, env(safe-area-inset-bottom, 0px)); }
+}
+@keyframes mt-sheet { from { translate: 0 40px; opacity: .4; } }
+@media (prefers-reduced-motion: reduce) { .mt-back .mt-pop { animation: none; } }
 </style>

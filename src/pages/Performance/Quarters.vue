@@ -3,7 +3,7 @@
     <div class="loading-bar" v-show="loading"></div>
     <div class="page-head">
       <div>
-        <h1>Quarterly management</h1>
+        <h1>Quarters</h1>
         <div class="sub">Create and configure performance evaluation quarters. Each quarter goes Draft → Active → Finalized.</div>
       </div>
       <div class="head-tools">

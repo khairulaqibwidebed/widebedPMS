@@ -1,7 +1,7 @@
 <template>
   <main class="content soft-page">
     <div class="page-head">
-      <div><h1>Staff complaints</h1><div class="sub">Complaints sent to HR by staff</div></div>
+      <div><h1>Staff Complaints</h1><div class="sub">Complaints sent to HR by staff</div></div>
     </div>
     <!-- The list sits in a coloured card like the Directors' inbox, with search and the status drop-down (4 Nov 2026) -->
     <section class="card">
@@ -19,12 +19,17 @@
         <table class="table">
           <thead><tr><th>Ref</th><th>Date</th><th>From</th><th>Subject</th><th>Status</th><th></th></tr></thead>
           <tbody>
-            <tr class="clickable" v-for="c in pageRows" :key="c.id" @click="open(c)">
+            <tr class="clickable m-row" v-for="c in pageRows" :key="c.id" @click="open(c)">
               <td>{{ c.ref }}</td><td>{{ c.date }}</td>
               <td><span class="who-cell"><Avatar :anonymous="c.anonymous" :uid="c.fromId" :name="c.fromName" :size="24" />{{ c.anonymous ? 'Anonymous' : c.fromName }}</span></td>
               <td>{{ c.subject }}</td>
               <td><span class="pill" :class="st(c)[1]">{{ st(c)[0] }}</span></td>
               <td class="num"><button class="editlink" @click.stop="open(c)">Open</button></td>
+              <td class="ct-m"><div class="mc-body">
+                <div class="mc-top"><span class="mc-title">{{ c.subject }}</span><span class="mc-tags"><span class="pill" :class="st(c)[1]">{{ st(c)[0] }}</span></span></div>
+                <div class="mc-sub">{{ `${c.ref} · ${c.date}` }}</div>
+                <div class="mc-sub who-cell"><Avatar :anonymous="c.anonymous" :uid="c.fromId" :name="c.fromName" :size="20" />{{ c.anonymous ? 'Anonymous' : c.fromName }}</div>
+              </div></td>
             </tr>
             <SkeletonRows v-if="loading && !shown().length" table :cols="6" />
             <tr v-show="!loading && !shown().length"><td colspan="6" class="muted">{{ q.trim() ? `Nothing matches "${q.trim()}".` : 'No complaints here.' }}</td></tr>
@@ -44,7 +49,12 @@
             <button type="button" class="cp-x" aria-label="Close" @click="sel = null">×</button>
           </div>
           <div class="notice error" v-show="actErr">{{ actErr }}</div>
-          <div class="cp-split">
+          <!-- 3 Dec 2026 (Khairul): phones show one side at a time, so the chat gets the whole screen -->
+          <div class="seg cp-seg" role="group" aria-label="Show">
+            <button type="button" :class="{ on: mTab === 'details' }" :aria-pressed="String(mTab === 'details')" @click="mTab = 'details'">Details</button>
+            <button type="button" :class="{ on: mTab === 'chat' }" :aria-pressed="String(mTab === 'chat')" @click="showChat">Chat</button>
+          </div>
+          <div class="cp-split" :class="'m-' + mTab">
             <div class="cp-left">
               <div class="kv"><span>Date</span><span>{{ sel.date }}</span></div>
               <div class="kv"><span>From</span><span class="who-cell"><Avatar :anonymous="sel.anonymous" :uid="sel.fromId" :name="sel.fromName" :size="24" />{{ sel.anonymous ? 'Anonymous' : sel.fromName }}</span></div>
@@ -81,7 +91,7 @@
               :anonymous-other="sel.anonymous" :title="sel.anonymous ? 'Conversation · Anonymous' : 'Conversation · ' + (sel.fromName || 'Sender')"
               :hint="sel.anonymous ? 'They see replies on the browser they sent it from, with no notification, and can reply back.' : 'They see these under My complaints, get a notification for each reply, and can reply back.'"
               placeholder="Reply to the sender" empty="No replies yet. Your first reply starts the conversation." :can-reply="sel.status !== 'closed'"
-              closed-text="Closed. Pick another status on the left to reopen it and reply." @complaint-photos="p => images = p" />
+              :closed-text="isPhone ? 'Closed. Pick another status under Details to reopen it and reply.' : 'Closed. Pick another status on the left to reopen it and reply.'" @complaint-photos="p => images = p" />
           </div>
         </div>
       </div>
@@ -101,6 +111,7 @@ import ComplaintChat from '@/components/ComplaintChat.vue';
 import Avatar from '@/components/Avatar.vue';
 import ComplaintDocs from '@/components/ComplaintDocs.vue';
 import { useSession } from '@/stores/session.js';
+import { screenSize } from '@/lib/phone.js';
 
 const me = useSession();
 import { friendlyError } from '@/lib/finance-data.js';
@@ -110,12 +121,13 @@ export default {
   components: { PhotoPicker, PhotoThumbs, OptionPicker, ComplaintChat, Avatar, ComplaintDocs },
   data() {
     return {
-      STATUS, list: [], loading: true, error: '', filter: 'all', q: '', sel: null,
+      mTab: 'details', STATUS, list: [], loading: true, error: '', filter: 'all', q: '', sel: null,
       notes: [], images: [], notesLoading: false, noteText: '', closing: false, closeNote: '', busy: false, actErr: '',
       filters: [['all', 'All'], ['new', 'New'], ['read', 'Read by HR'], ['review', 'In review'], ['closed', 'Closed']]
     };
   },
   computed: {
+    isPhone() { return screenSize.phone; },
     // New is only where a complaint starts; HR moves it on from there
     filterOptions() {
       return this.filters.map(([k, label]) => ({ value: k, label: `${k === 'all' ? 'All statuses' : label} (${k === 'all' ? this.list.length : this.list.filter(c => c.status === k).length})` }));
@@ -135,6 +147,11 @@ export default {
     }, e => { this.error = friendlyError(e, 'load the complaints'); this.loading = false; }));
   },
   methods: {
+    // The chat was hidden while Details showed, so jump to the newest message when it opens
+    showChat() {
+      this.mTab = 'chat';
+      this.$nextTick(() => { const el = this.$el.parentElement?.querySelector('.cp-modal .lc-msgs'); if (el) el.scrollTop = el.scrollHeight; });
+    },
     st(c) { return STATUS[c.status] || STATUS.new; },
     pickStatus(to) {
       if (this.busy || to === this.sel.status) return;
@@ -144,7 +161,7 @@ export default {
     },
     // Open the complaint; a New one becomes Read by HR for the sender (best effort: reading never fails because of it)
     async open(c) {
-      this.sel = c; this.notes = []; this.images = []; this.noteText = ''; this.closing = false; this.actErr = '';
+      this.mTab = 'details'; this.sel = c; this.notes = []; this.images = []; this.noteText = ''; this.closing = false; this.actErr = '';
       // The conversation and its photos are live inside ComplaintChat (6 Nov 2026); notes are HR-only and load once
       this.notesLoading = true;
       const load = loadNotes(c.id).then(n => { if (this.sel === c) this.notes = n; })
@@ -232,4 +249,17 @@ export default {
     .search-box svg { position: absolute; left: 12px; top: 50%; transform: translateY(-50%); color: var(--muted); pointer-events: none; }
     .search-box .input { width: 100%; padding-left: 36px; }
     .detail { white-space: pre-wrap; font-size: 13px; background: var(--hover); border: 1px solid var(--line); border-radius: 8px; padding: 12px; }
+    .cp-seg { display: none; }
+    /* 3 Dec 2026: phones: full-screen window, Details | Chat, the message box stays at the bottom */
+    @media (max-width: 600px) {
+      .cp-modal { height: 100vh !important; height: 100dvh !important; min-height: 0 !important; overflow: hidden; padding-bottom: 0; }
+      .cp-head h2 { overflow-wrap: anywhere; }
+      .cp-seg { display: grid; flex: none; margin-bottom: 12px; }
+      .cp-split { display: flex; flex-direction: column; flex: 1 1 auto; min-height: 0; gap: 0; }
+      .cp-left { flex: 1 1 auto; min-height: 0; overflow-y: auto; padding: 0 0 20px; }
+      .cp-split > .lc { flex: 1 1 auto; min-height: 0 !important; margin-bottom: max(12px, env(safe-area-inset-bottom, 0px)); }
+      .cp-split > .lc :deep(.lc-msgs) { max-height: none !important; }
+      .cp-split.m-details > .lc { display: none; }
+      .cp-split.m-chat > .cp-left { display: none; }
+    }
 </style>

@@ -15,7 +15,7 @@
     <section class="card fs-card" v-if="!loading">
       <!-- 23 Nov 2026 (Khairul): one tab per type of rent (underline tabs like Staff accounts); no sideways scroll.
            Name, Charged and Deposit are shared by all three; Default amount and On the invoice are for the open tab only. -->
-      <div class="fs-tabs" role="tablist" aria-label="Type of rent">
+      <div class="tabs fs-tabs" role="tablist" aria-label="Type of rent">
         <button v-for="c in RENT_COLS" :key="c.key" type="button" role="tab" :class="{ on: rentTab === c.key }" :aria-selected="String(rentTab === c.key)" @click="rentTab = c.key">{{ c.term }}</button>
       </div>
       <p class="help fs-tabnote">Name, Charged and Deposit are the same for every type of rent. Default amount and On the invoice are for {{ RENT_COLS.find(c => c.key === rentTab).term }} only.</p>
@@ -192,10 +192,7 @@ export default {
 .is-foot { display: flex; justify-content: space-between; align-items: center; gap: 12px; flex-wrap: wrap; margin-top: 14px; }
 .is-foot p { margin: 0; }
 .is-head .help { max-width: 760px; }
-.fs-tabs { display: flex; gap: 4px; border-bottom: 1px solid var(--border); margin: -4px 0 10px; }
-.fs-tabs button { border: 0; background: none; padding: 10px 16px; font: inherit; font-size: 15px; font-weight: 500; color: var(--text-2); border-bottom: 2px solid transparent; margin-bottom: -1px; cursor: pointer; }
-.fs-tabs button.on { color: var(--accent); border-bottom-color: var(--accent); font-weight: 600; }
-.fs-tabs button:not(.on):hover { color: var(--text); }
+.fs-tabs { margin: -4px 0 10px; }   /* 3 Dec 2026: the shared tabs (app.css .tabs), a little tighter inside the card */
 .fs-tabnote { margin: 0 0 8px; }
 .fs-list { display: grid; container-type: inline-size; }   /* rows follow the list's own width, not the window's (24 Nov 2026) */
 .fs-row { display: grid; grid-template-columns: auto minmax(160px, 1fr) auto 64px 120px 170px 64px; gap: 14px; align-items: start; padding: 12px 4px; border-bottom: 1px solid var(--line); border-top: 2px solid transparent; }

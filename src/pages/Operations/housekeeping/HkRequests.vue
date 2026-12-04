@@ -12,7 +12,7 @@
       </div>
       <div class="hk-tools">
         <!-- 2 Dec 2026: Table or Cards, same switch as Bookings and Offline Payments (remembered on this device) -->
-        <div class="seg slide hk-view" role="radiogroup" aria-label="Show requests as">
+        <div class="seg slide hk-view" role="radiogroup" aria-label="Show requests as" v-if="!isPhone">
           <button type="button" role="radio" :aria-checked="view === 'table'" :class="{ on: view === 'table' }" @click="setView('table')">Table</button>
           <button type="button" role="radio" :aria-checked="view === 'cards'" :class="{ on: view === 'cards' }" @click="setView('cards')">Cards</button>
         </div>
@@ -21,7 +21,7 @@
     </div>
 
     <!-- Card view: one card per request, the whole card opens it -->
-    <div v-if="view === 'cards'">
+    <div v-if="shownView === 'cards'">
       <div class="card hk-none" v-if="!shown.length">{{ filter === 'pending' ? 'No requests waiting for review.' : 'Nothing to show.' }}</div>
       <div class="hk-cards">
         <!-- 2 Dec 2026: long cards (one per row): day | unit | tenant | cleaning | housekeeper | status -->
@@ -33,6 +33,18 @@
           <div><span>Housekeeper</span><p :class="{ 'hk-soft': !r.assignedName }">{{ r.assignedName || 'Not assigned' }}</p></div>
           <div class="hk-rc-end">
             <div><span class="pill" :class="STATUS[r.status]?.color">{{ STATUS[r.status]?.short || r.status }}</span><small>{{ sourceText(r) }}</small></div>
+            <span class="hk-rc-go" aria-hidden="true">&rsaquo;</span>
+          </div>
+          <!-- 3 Dec 2026 (Khairul): phones show this short card instead of the labelled columns above -->
+          <div class="hk-m mc">
+            <div class="mc-body">
+              <div class="mc-top"><span class="mc-title">{{ `${r.unitCode} · ${dayLabel(r.date)}` }}</span><span class="mc-tags"><span class="pill" :class="STATUS[r.status]?.color">{{ STATUS[r.status]?.short || r.status }}</span></span></div>
+              <div class="mc-sub">{{ [r.slotLabel + (r.slotTime ? ' · ' + r.slotTime : ''), r.propertyName].filter(Boolean).join(' · ') }}</div>
+              <div class="mc-sub">{{ [r.tenantName || '—', r.phone].filter(Boolean).join(' · ') }}</div>
+              <div class="mc-sub">{{ `${r.typeLabel} · ${r.assignedName || 'Not assigned'}` }}</div>
+              <div class="mc-sub" v-if="r.payMethod">{{ payLine(r) }}<span class="pill green hk-paid" v-if="isPaid(r)">Paid</span></div>
+              <div class="mc-sub hk-soft">{{ sourceText(r) }}</div>
+            </div>
             <span class="hk-rc-go" aria-hidden="true">&rsaquo;</span>
           </div>
         </button>
@@ -192,6 +204,7 @@
 </template>
 
 <script>
+import { screenSize } from '@/lib/phone.js';
 import { useSession } from '@/stores/session.js';
 import { doc, getDoc } from 'firebase/firestore';
 import { db } from '@/lib/firebase.js';
@@ -218,6 +231,9 @@ export default {
     housekeepers: { type: Array, required: true }, requests: { type: Array, required: true }, cap: { type: Object, default: () => ({}) } },
   data() { return { addText, bookings: [], bkLoading: false, gNames: guestNames, gPhones: guestPhones, STATUS, OPEN, FILTERS, filter: 'all', view: savedView(), search: '', rv: null, add: null, busy: false, today: myDay(), rosterCache: {}, payStat: {}, payLoading: false }; },
   computed: {
+    // 3 Dec 2026 (Khairul): no Table | Cards switch on phones; the saved choice is kept for bigger screens
+    isPhone() { return screenSize.phone; },
+    shownView() { return this.isPhone ? 'cards' : this.view; },
     shown() {
       const q = this.search.trim().toLowerCase();
       const list = this.requests.filter(r => inFilter(r, this.filter)
@@ -454,6 +470,14 @@ export default {
   .hk-rc-when { grid-column: 1; } .hk-rc-end { grid-column: 2; grid-row: 1; }
 }
 @media (max-width: 560px) { .hk-rc { grid-template-columns: 1fr; } .hk-rc-end { grid-column: 1; grid-row: auto; } }
+/* 3 Dec 2026: phones: the short card (.hk-m, laid out by the shared .mc styles in app.css) replaces the labelled columns */
+.hk-m { display: none; }
+@media (max-width: 600px) {
+  .hk-rc { grid-template-columns: minmax(0, 1fr); padding: 12px 14px; }
+  .hk-rc > div:not(.hk-m) { display: none; }
+  .hk-rc > .hk-m { display: grid; }
+  .hk-rc > .hk-m > .hk-rc-go { display: block; margin: 0; font-size: 22px; }
+}
 @media (prefers-reduced-motion: reduce) { .hk-rc, .hk-rc-go { transition: none; } .hk-rc:hover .hk-rc-go { transform: none; } }
 .hk-rv-h { margin: 4px 0 10px; padding-top: 14px; border-top: 1px solid var(--border); font-size: 14px; font-weight: 700; }
 .hk-rv-form { display: grid; grid-template-columns: 1fr 1fr; gap: 0 14px; }

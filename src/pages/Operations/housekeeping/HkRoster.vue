@@ -451,7 +451,7 @@
             </button>
             <span class="hk-more" v-if="add.uids.length > 12" :title="add.uids.slice(12).map(staffName).join(', ')">+{{ add.uids.length - 12 }} more</span>
           </div>
-          <OptionPicker v-model="add.uids" multiple searchable picked-first :options="staffOptions" label="Staff" placeholder="Choose housekeeping or maintenance staff"
+          <OptionPicker v-model="add.uids" multiple searchable picked-first :options="staffOptions" label="Staff" placeholder="Choose staff"
             :display="add.uids.length ? add.uids.length + (add.uids.length === 1 ? ' person' : ' people') + ' chosen, click to add more' : ''" /></div>
         <div class="field"><label class="req">Properties</label>
           <div class="hk-line">

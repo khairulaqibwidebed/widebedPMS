@@ -1,7 +1,7 @@
 <template>
   <main class="content soft-page">
     <div class="page-head">
-      <div><h1>Claims</h1><div class="sub">Staff claims. The Director approves, Finance checks, pays and attaches the proof of payment slip. Salary advances stay under HR.</div></div>
+      <div><h1>Staff Claims</h1><div class="sub">Staff claims. The Director approves, Finance checks, pays and attaches the proof of payment slip. Salary advances stay under HR.</div></div>
     </div>
 
     <div class="notice error" v-show="loadErr">{{ loadErr }}</div>
@@ -28,11 +28,18 @@
           <table class="table">
             <thead><tr><th>Ref</th><th>Staff</th><th>Date spent</th><th>For</th><th class="num">Amount</th><th>Status</th><th></th></tr></thead>
             <tbody>
-              <tr class="clickable" v-for="c in pageRows" :key="c.id" @click="open(c)">
+              <tr class="clickable m-row" v-for="c in pageRows" :key="c.id" @click="open(c)">
                 <td>{{ c.ref }}</td><td>{{ c.name }}</td><td>{{ dmy(c.date) }}</td><td>{{ TYPES[c.type] || c.type }}</td>
                 <td class="num">{{ rm(c.amount) }}</td>
                 <td><span class="pill" :class="st(c)[2]">{{ st(c)[0] }}</span></td>
                 <td class="num"><button class="editlink" @click.stop="open(c)">Open</button></td>
+                <!-- 3 Dec 2026 (Khairul): phone card -->
+                <td class="ct-m"><div class="mc-body">
+                  <div class="mc-top"><span class="mc-title">{{ c.name }}</span><span class="mc-tags"><span class="pill" :class="st(c)[2]">{{ st(c)[0] }}</span></span></div>
+                  <div class="mc-sub">{{ `${c.ref} · ${TYPES[c.type] || c.type} · spent ${dmy(c.date)}` }}</div>
+                  <div class="mc-sub cl-m-desc" v-if="c.description">{{ c.description }}</div>
+                  <div class="mc-line"><span>Amount</span><b>{{ rm(c.amount) }}</b></div>
+                </div></td>
               </tr>
               <SkeletonRows v-if="loading && !list.length" table :cols="7" />
               <tr v-show="!loading && !shown.length"><td colspan="7" class="muted">{{ filtered ? 'No claims match the search or filters.' : 'Nothing here.' }}</td></tr>
@@ -229,4 +236,15 @@ export default {
 .appr .st { display: grid; }
 .appr .st > span { grid-area: 1 / 1; }
 .appr .st > .off { visibility: hidden; }
+/* 3 Dec 2026: phones: search on its own line, filters two across */
+@media (max-width: 600px) {
+  .toolbar { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); }
+  .toolbar > .input { grid-column: 1 / -1; max-width: none; }
+  .toolbar > * { min-width: 0; }
+  .toolbar > :deep(.op), .toolbar > :deep(.op .op-btn) { width: 100%; max-width: 100%; }
+  .toolbar > .appr { grid-column: 1 / -1; margin-left: 0; }
+  .card-head { flex-wrap: wrap; gap: 2px; }
+  .card-head .help { flex: 1 1 100%; }
+  .cl-m-desc { display: -webkit-box; -webkit-line-clamp: 2; line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; }
+}
 </style>

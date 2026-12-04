@@ -33,7 +33,7 @@ const routes = [
   // Booking settings (23 Nov 2026, the gear on Bookings): one address per tab (invoice | sources | fees). Needs the
   // 'bookingSettings.edit' tick (Directors and Operations to start). Was Invoice settings, Directors only (16 Nov 2026).
   // 2 Dec 2026: also the Tenant portal tab (days after check-out), opened with Booking settings or the Tenant portal settings tick
-  page('/Portfolio/bookings/settings/:tab(invoice|sources|fees|portal)?', () => import('./pages/Portfolio/Bookings/BookingSettings.vue'), 'Booking settings', [], { allow: me => can(me, 'bookingSettings.edit') || can(me, 'tenantPortal.edit'), navLabel: 'Bookings' }),
+  page('/Portfolio/bookings/settings/:tab(invoice|sources|fees|portal)?', () => import('./pages/Portfolio/Bookings/BookingSettings.vue'), 'Booking settings', [], { allow: me => can(me, 'bookingSettings.edit') || can(me, 'tenantPortal.edit'), navLabel: 'Bookings', viewKey: 'booking-settings' }),
   { path: '/Portfolio/bookings/invoice-settings', redirect: '/Portfolio/bookings/settings/invoice' },
   ticked('/Portfolio/bookings/new', () => import('./pages/Portfolio/Bookings/NewBooking.vue'), 'New booking', 'bookingForms', { navLabel: 'Bookings' }),
   // Fees & Rates (12 Nov 2026): one set for every property. Opens with Portfolio View (the page shows a notice); the sidebar item needs Edit (access.js editTo).
@@ -43,18 +43,18 @@ const routes = [
   ticked('/Portfolio/bulk-upload/converter', () => import('./pages/Portfolio/BulkConverter.vue'), 'Bulk Upload', 'bulkUpload'),
   { path: '/Portfolio', redirect: to => ({ path: `/Portfolio/${['owners', 'bookings'].includes(to.query.tab) ? to.query.tab : 'properties'}`, query: { ...to.query, tab: undefined } }) },
 
-  ticked('/Finance/upload', () => import('./pages/Finance/Upload.vue'), 'Upload eZee Report', 'ezeeUpload'),
-  ticked('/Finance/expenses', () => import('./pages/Finance/Expenses.vue'), 'Expenses & Others', 'expenses'),
+  ticked('/Finance/upload', () => import('./pages/Finance/Upload.vue'), 'eZee Upload', 'ezeeUpload'),
+  ticked('/Finance/expenses', () => import('./pages/Finance/Expenses.vue'), 'Expenses & Others', 'expenses', { keepTabs: true }),
   page('/Finance/statement-approvals', () => import('./pages/Finance/StatementApprovals.vue'), 'Statement Approvals', D),   // Director only, never tickable
-  ticked('/Finance/month-end', () => import('./pages/Finance/MonthEnd.vue'), 'Month-End Payout', 'monthEnd'),
+  ticked('/Finance/month-end', () => import('./pages/Finance/MonthEnd.vue'), 'Owner Payouts', 'monthEnd'),
   ticked('/Finance/invoices', () => import('./pages/Finance/Invoices.vue'), 'Invoices & Receipts', 'invoices'),
   ticked('/Finance/offline-payments', () => import('./pages/Finance/OfflinePayments.vue'), 'Offline Payments', 'offlinePayments'),
   // Claims (30 Nov 2026): the Director approves, Finance checks and pays. Claims tick (Finance and Directors). Staff send theirs on /Claims.
-  ticked('/Finance/claims', () => import('./pages/Finance/Claims.vue'), 'Claims', 'claims'),
+  ticked('/Finance/claims', () => import('./pages/Finance/Claims.vue'), 'Staff Claims', 'claims'),
 
   page('/Operations/issues', () => import('./pages/Operations/Issues.vue'), 'Issues', ALL),
   { path: '/Operations/claims', redirect: to => ({ path: '/Claims', query: to.query }) },   // old address (notifications sent before 30 Nov move)
-  page('/Claims', () => import('./pages/Claims/MyClaims.vue'), 'My Claims', ALL),   // 30 Nov 2026: every role sends and follows their own claims
+  page('/Claims', () => import('./pages/Claims/MyClaims.vue'), 'My Claims', ALL, { keepTabs: true }),   // 30 Nov 2026: every role sends and follows their own claims
   // 30 Nov 2026 (Khairul): Directors, Branch Directors, Operations and the "Maintenance" role only (lib/aircon.js)
   page(AIRCON_PATH, () => import('./pages/Operations/AirconService.vue'), 'Aircon Service', [], { allow: canAircon }),
   // 30 Nov 2026 (Khairul): Housekeeping (duty calendar, tenant cleaning requests, points). Directors, Branch
@@ -69,7 +69,7 @@ const routes = [
   { path: '/Operations/sales-leads', redirect: to => ({ path: '/Operations/offline-inquiries', query: to.query }) },
   // One address per form (tabs); the old /Operations/booking-forms opens the Utility tab. The old Reservation address goes to New booking.
   { path: '/Operations/booking-forms/reservation', redirect: to => ({ path: '/Portfolio/bookings/new', query: to.query }) },
-  ticked('/Operations/booking-forms/:form(utility|property)?', () => import('./pages/Operations/BookingForms.vue'), 'Utility Lodgment Form', 'bookingForms'),
+  ticked('/Operations/booking-forms/:form(utility|property)?', () => import('./pages/Operations/BookingForms.vue'), 'Utility Forms', 'bookingForms', { viewKey: 'utility-forms' }),
 
   // Owner Leads (13 Nov 2026: one page). Nothing open = every owner lead as a table or cards; one listing stage by stage:
   // /Procurement/listing-flow/new, /Procurement/listing-flow/NL-0001, /Procurement/listing-flow/NL-0001/payment.
@@ -89,14 +89,14 @@ const routes = [
   page('/Procurement/inventory/count', () => import('./pages/Procurement/Inventory/InventoryCount.vue'), 'Inventory', ALL, { title: 'Stock count' }),
   ticked('/Procurement/inventory/upload', () => import('./pages/Procurement/Inventory/InventoryUpload.vue'), 'Inventory', 'inventory', { title: 'Bulk upload items' }),
   ticked('/Procurement/inventory/:id', () => import('./pages/Procurement/Inventory/InventoryItem.vue'), 'Inventory', 'inventory', { title: 'Inventory item' }),
-  page('/Procurement/request-items', () => import('./pages/Procurement/Inventory/RequestItems.vue'), 'Request Items', ALL),
+  page('/Procurement/request-items', () => import('./pages/Procurement/Inventory/RequestItems.vue'), 'Item Requests', ALL, { viewKey: 'request-items' }),
 
   // Marketing > Agent Database (20 Nov 2026): property agents, travel agents, MM2H and others. Agent Database tick.
   ticked('/Marketing/agents', () => import('./pages/Marketing/AgentDatabase.vue'), 'Agent Database', 'agents'),
 
   // Agreements: records and Renewals follow their own ticks (25 Nov 2026; were every role). Setup (forms, formulas, templates, designer) needs its tick.
   ticked('/Agreements', () => import('./pages/Agreements/Records.vue'), 'Agreements', 'agreements'),
-  ticked('/Agreements/renewals', () => import('./pages/Agreements/Renewals.vue'), 'Renewals', 'renewals', { title: 'Agreement renewals' }),
+  ticked('/Agreements/renewals', () => import('./pages/Agreements/Renewals.vue'), 'Renewals', 'renewals'),
   ticked('/Agreements/record/:id', () => import('./pages/Agreements/RecordEdit.vue'), 'Agreements', 'agreements', { title: 'Agreement' }),
   ticked('/Agreements/setup', () => import('./pages/Agreements/Setup.vue'), 'Agreement Setup', 'agreementSetup'),
   ticked('/Agreements/setup/form/:id', () => import('./pages/Agreements/FormBuilder.vue'), 'Agreement Setup', 'agreementSetup', { title: 'Form builder' }),
@@ -105,17 +105,17 @@ const routes = [
   // Fill-in page for tenants and landlords: no sign-in. The Apps Script checks the link's password.
   { path: '/f/:slug', component: () => import('./pages/Agreements/PublicForm.vue'), meta: { public: true, title: 'Agreement form' } },
 
-  page('/Playbook/onboarding', () => import('./pages/Playbook/Onboarding.vue'), 'Onboarding', ALL),
+  page('/Playbook/onboarding', () => import('./pages/Playbook/Onboarding.vue'), 'Onboarding', ALL, { keepTabs: true }),
   page('/Playbook/business-model', () => import('./pages/Playbook/BusinessModel.vue'), 'Business Model', ALL),
 
-  ticked('/Performance/quarters', () => import('./pages/Performance/Quarters.vue'), 'Quarterly Management', 'performance'),
-  page('/Performance/coh', () => import('./pages/Performance/COHEvaluate.vue'), 'COH Evaluations', ALL, { title: 'Code of conduct evaluations' }),
-  page('/Performance/kpi', () => import('./pages/Performance/KPI.vue'), 'KPI Management', ALL, { title: 'KPI management' }),
-  page('/Performance/tms', () => import('./pages/Performance/TMS.vue'), 'TMS Performance', ALL, { title: 'TMS performance' }),
-  page('/Performance/my', () => import('./pages/Performance/MyPerformance.vue'), 'My Performance', ALL, { title: 'My performance' }),
-  ticked('/Performance/approval', () => import('./pages/Performance/Approval.vue'), 'Final Approval', 'performance', { title: 'Final performance approval' }),
+  ticked('/Performance/quarters', () => import('./pages/Performance/Quarters.vue'), 'Quarters', 'performance'),
+  page('/Performance/coh', () => import('./pages/Performance/COHEvaluate.vue'), 'COH Reviews', ALL, { keepTabs: true }),
+  page('/Performance/kpi', () => import('./pages/Performance/KPI.vue'), 'KPI Management', ALL),
+  page('/Performance/tms', () => import('./pages/Performance/TMS.vue'), 'TMS Performance', ALL),
+  page('/Performance/my', () => import('./pages/Performance/MyPerformance.vue'), 'My Performance', ALL),
+  ticked('/Performance/approval', () => import('./pages/Performance/Approval.vue'), 'Final Approval', 'performance'),
   // One To One Session (12 Nov 2026): Directors and HR only (only they can read the COH marks), never tickable.
-  page('/Performance/one-to-one', () => import('./pages/Performance/OneToOne.vue'), 'One To One Session', DH),
+  page('/Performance/one-to-one', () => import('./pages/Performance/OneToOne.vue'), 'One-to-One', DH),
 
   // Staff accounts and Audit log: Director and HR (Khairul 21 Oct). Never tickable.
   page('/Settings/staff', () => import('./pages/Settings/Staff.vue'), 'Staff Accounts', DH),
@@ -136,19 +136,19 @@ const routes = [
   page('/HR/director-complaints', () => import('./pages/HR/DirectorComplaints.vue'), 'Director Complaints', DH),
   // Salary advances (5 Nov 2026): everyone asks; HR and Directors also get the Requests / Signature tabs on the same page
   // (HR moves requests on). Never tickable. /HR/advances (first address) opens the Requests tab.
-  page('/HR/salary-advance', () => import('./pages/HR/SalaryAdvance.vue'), 'Salary Advance', ALL),
+  page('/HR/salary-advance', () => import('./pages/HR/SalaryAdvance.vue'), 'Salary Advance', ALL, { keepTabs: true }),
   { path: '/HR/advances', redirect: to => ({ path: '/HR/salary-advance', query: { ...to.query, tab: 'requests' } }) },
   page('/HR/raise-complaint', () => import('./pages/HR/RaiseComplaint.vue'), 'Raise a Complaint', ALL),
   // Announcements: everyone reads; HR and Directors post (5 Nov 2026). Never tickable.
   page('/HR/announcements', () => import('./pages/HR/Announcements.vue'), 'Announcements', ALL),
   // Staff Attendance (11 Nov 2026): everyone's clock-ins from the attendance app, holidays, office settings. Directors and HR only.
-  page('/HR/attendance', () => import('./pages/HR/Attendance.vue'), 'Attendance', DH),
+  page('/HR/attendance', () => import('./pages/HR/Attendance.vue'), 'Attendance', DH, { viewKey: 'attendance' }),   // switching tabs does not reload the page (3 Dec 2026)
   // Leave and MC (26 Nov 2026, rules Drafts 1.14 to 1.16): one page for everyone. Staff see only My leave; HR, Directors and
   // Branch Directors also get Requests, Add leave, Leave days and Leave types (the page decides). The attendance app's PMS
   // link (AppConstants.pmsAttendanceLink) is /HR/leave. /HR/my-leave (the first address) opens the My leave tab.
-  page('/HR/leave', () => import('./pages/HR/Leave.vue'), 'Leave', ALL),
+  page('/HR/leave', () => import('./pages/HR/Leave.vue'), 'Leave', ALL, { viewKey: 'leave' }),   // viewKey: switching tabs does not reload the page (3 Dec 2026)
   { path: '/HR/my-leave', redirect: '/HR/leave?tab=mine' },
-  page('/Notifications', () => import('./pages/Notifications.vue'), 'Notifications', ALL),
+  page('/Notifications', () => import('./pages/Notifications.vue'), 'Notifications', ALL, { keepTabs: true }),
   page('/whats-new', () => import('./pages/WhatsNew/WhatsNew.vue'), "What's New", ALL),
 
   // Old prototype addresses (…/page.html) still work.

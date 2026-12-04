@@ -3,7 +3,7 @@
     <div class="loading-bar" v-show="loading"></div>
     <div class="page-head">
       <div>
-        <h1>My performance</h1>
+        <h1>My Performance</h1>
         <div class="sub">Your quarterly score, broken down by COH, KPI and TMS.</div>
       </div>
       <div class="head-tools">

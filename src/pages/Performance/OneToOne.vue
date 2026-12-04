@@ -5,7 +5,7 @@
     <div class="loading-bar" v-show="loading"></div>
     <div class="page-head">
       <div>
-        <h1>One To One Session</h1>
+        <h1>One-to-One</h1>
         <div class="sub">Each employee's form, filled in from HR details and Code of Honor marks. View, download or print it.</div>
       </div>
       <div class="head-tools">

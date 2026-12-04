@@ -159,7 +159,15 @@ export default {
     catch (e) { console.warn('Attendance locations:', e); }
     this.placesLoading = false;
   },
+  // 3 Dec 2026: on a phone the tab row scrolls sideways; keep the chosen tab fully in view
+  watch: { sec() { this.$nextTick(this.showTab); } },
   methods: {
+    showTab() {
+      const row = this.$el?.querySelector?.('.hk-secs'), on = row?.querySelector('.on');
+      if (!row || !on || row.scrollWidth <= row.clientWidth) return;
+      const r = row.getBoundingClientRect(), b = on.getBoundingClientRect();
+      if (b.left < r.left || b.right > r.right) row.scrollBy({ left: b.left - r.left - (r.width - b.width) / 2, behavior: 'smooth' });
+    },
     // Open or close a day (kept in Mon to Sun order)
     toggleDay(d) { this.f.days = this.f.days.includes(d) ? this.f.days.filter(x => x !== d) : [...this.f.days, d].sort((a, b) => a - b); },
     setPlace(pl, v) { this.f.placeMap = { ...this.f.placeMap, [pl]: v }; if (!v) delete this.f.placeMap[pl]; },
@@ -250,7 +258,7 @@ export default {
 .hk-hint { font-size: 14px; color: var(--muted); }
 /* Time slots and cleaning types: labelled inputs side by side, Remove at the end */
 .hk-slot, .hk-type { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1.4fr) auto; gap: 12px; align-items: end; margin-bottom: 4px; }
-.hk-type { grid-template-columns: minmax(0, 1fr) 210px 120px auto; }
+.hk-type { grid-template-columns: minmax(0, 1fr) minmax(8rem, 210px) minmax(6rem, 120px) auto; }   /* 3 Dec 2026: price and points shrink on tablets */
 /* Price: Standard = "Base price" (locked); others +/- RM */
 .hk-base { width: 100%; font-family: inherit; cursor: pointer; display: flex; align-items: center; justify-content: space-between; gap: 6px; height: 2.75rem; padding: 0 12px; border: 1px solid var(--border); border-radius: 10px;
   color: var(--accent); font-size: 13px; font-weight: 600; background: var(--surface, #fff); text-decoration: none; white-space: nowrap; transition: border-color .15s ease, background .15s ease; }

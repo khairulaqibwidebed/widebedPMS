@@ -334,6 +334,7 @@ export default {
 .drive-plan { overflow-wrap: anywhere; }
 .ud-tabs { margin: -6px 0 18px; overflow: visible; }
 .ud-tabs button { padding: 10px 14px; }
+@media (max-width: 600px) { .ud-tabs { overflow-x: auto; overflow-y: hidden; } }   /* 3 Dec 2026: on phones only the tab row swipes sideways, not the whole popup */
 .drive-plan .seg-new { color: var(--accent); }
 .drive-plan .seg-new small { font-size: 10px; font-weight: 600; text-transform: uppercase; }
 .drive-plan .seg-make { color: var(--accent); }

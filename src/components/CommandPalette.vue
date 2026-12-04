@@ -19,7 +19,8 @@ export default {
   emits: ['close'],
   data: () => ({ q: '', sel: 0 }),
   computed: {
-    all() { return this.groups.flatMap(g => g.items.map(it => ({ ...it, group: g.label || '' }))); },
+    // 3 Dec 2026: Profile & Appearance left the sidebar (it is in the user menu), so it is added here for every role
+    all() { return [...this.groups.flatMap(g => g.items.map(it => ({ ...it, group: g.label || '' }))), { label: 'Profile & Appearance', to: '/Settings/appearance', group: 'My Account' }]; },
     shown() {
       const q = this.q.trim().toLowerCase();
       return this.all.filter(it => it.label.toLowerCase().includes(q) || it.group.toLowerCase().includes(q));

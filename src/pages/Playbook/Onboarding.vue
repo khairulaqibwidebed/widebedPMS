@@ -2,16 +2,15 @@
   <main class="content soft-page">
     <div class="page-head">
       <div>
-        <h1>Onboarding for new staff and interns</h1>
-        <div class="sub">Start here. Work through each stage, tick items as you go, and ask the people listed if you get stuck.</div>
+        <h1>Onboarding</h1>
+        <div class="sub">For new staff and interns. Start here. Work through each stage, tick items as you go, and ask the people listed if you get stuck.</div>
       </div>
     </div>
 
     <div class="tabs-row">
-    <div class="pills brand ob-tabs" role="tablist">
-      <template v-for="tb in TABS" :key="tb.key">
-        <button class="pill-btn" role="tab" :aria-selected="tab === tb.key" :class="tab === tb.key && 'on'" @click="setTab(tb.key)">{{ tb.label }}</button>
-      </template>
+    <!-- 3 Dec 2026: the shared page tabs (app.css .tabs), same as Leave; the open tab is in the address (?tab=) -->
+    <div class="tabs ob-tabs" role="tablist" aria-label="Onboarding">
+      <button type="button" role="tab" v-for="tb in TABS" :key="tb.key" :aria-selected="String(tab === tb.key)" :class="{ on: tab === tb.key }" @click="setTab(tb.key)">{{ tb.label }}</button>
     </div>
     <button class="btn" style="border:1.5px solid var(--accent); color:var(--accent)" v-show="canEdit && !editing && !editTab" :disabled="loading" @click="tab === 'checklist' ? startEdit() : startEditC()">{{ tab === 'checklist' ? 'Edit checklist' : 'Edit this page' }}</button>
     </div>
@@ -310,8 +309,15 @@ export default {
       loading: true, error: '', editing: false, draft: [], editErr: '', busy: false
     };
   },
+  watch: {
+    '$route.query.tab'(t) {
+      if (this.$route.path !== '/Playbook/onboarding' || this.editing || this.editTab) return;
+      const v = TABS.some(x => x.key === t) ? t : 'checklist';
+      if (v !== this.tab) this.tab = v;
+    }
+  },
   async mounted() {
-    const h = this.$route.hash.slice(1); if (TABS.some(t => t.key === h)) this.tab = h;
+    const h = String(this.$route.query.tab || this.$route.hash.slice(1)); if (TABS.some(t => t.key === h)) this.tab = h;   // ?tab= (3 Dec 2026); old #links still open
     try {
       const [content, mine] = await Promise.all([getDoc(doc(db, 'playbook', 'onboarding')), getDoc(doc(db, 'onboardingProgress', me.user.uid))]);
       if (content.exists()) {
@@ -337,7 +343,7 @@ export default {
   },
   methods: {
     // Keeps the router's history state; a router navigation would remount the page.
-    switchTab(k) { this.tab = k; history.replaceState(history.state, '', '#' + k); },
+    switchTab(k) { this.tab = k; const q = { ...this.$route.query }; if (k === 'checklist') delete q.tab; else q.tab = k; this.$router.replace({ query: q, hash: '' }); },
     setTab(k) {
       if (k === this.tab) return;
       if (!this.editing && !this.editTab) return this.switchTab(k);
@@ -465,7 +471,7 @@ export default {
     .step-edit .stage-title { margin-bottom: 6px; }
     .leave-modal { max-width: 440px; }
     .tabs-row { display: flex; justify-content: space-between; align-items: center; gap: 12px; flex-wrap: wrap; margin-bottom: 16px; }
-    .tabs-row .ob-tabs { margin-bottom: 0; width: auto; flex: 0 1 auto; }
+    .tabs-row .ob-tabs { margin: 0; flex: 1 1 auto; min-width: 0; }
     .tabs-row > .btn { margin-left: auto; transition: background .15s, color .15s; }
     .ob-tabs { margin-bottom: 20px; }
     .prog-head { display: flex; justify-content: space-between; align-items: center; gap: 12px; margin-bottom: 10px; }
