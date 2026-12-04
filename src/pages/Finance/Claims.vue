@@ -134,6 +134,30 @@ const blankPay = () => ({ payDate: todayIso(), payMethod: '', payRef: '', paySli
 export default {
   components: { DriveFiles, OptionPicker },
   mixins: [liveMixin],
+  // 4 Dec 2026 (lib/drafts.js): after a reload or update the search, filters and the open claim come back, with a half-filled
+  // pay or reject form. If the claim moved on since (paid, rejected, edited), the draft is dropped with a warning.
+  draft: {
+    name: 'finance-claims', label: 'the claim you had open',
+    when() { return !!this.sel || this.filtered; },
+    save() { return { selId: this.sel?.id || '', pay: this.pay, rejecting: this.rejecting, reason: this.reason, search: this.search, fStatus: this.fStatus, fType: this.fType, fMonth: this.fMonth }; },
+    stamp(d) {   // only matters with a pay or reject form typed; a claim just being looked at opens as it is now
+      const typed = x => !!(x.pay?.payMethod || x.pay?.payRef || x.rejecting || x.reason);
+      if (!typed(d || { pay: this.pay, rejecting: this.rejecting, reason: this.reason }) || !(d ? d.selId : this.sel)) return '';
+      const id = d ? d.selId : this.sel?.id, c = id && this.list.find(x => x.id === id);
+      return id ? (c ? `${c.id}:${c.status}:${c.updatedAt?.toMillis?.() || ''}` : 'gone') : '';
+    },
+    quiet(d) { return !(d.pay?.payMethod || d.pay?.payRef || d.rejecting || d.reason); },
+    ready() { return !this.loading; },
+    sending() { return this.busy; },
+    restore(d) {
+      Object.assign(this, { search: d.search || '', fStatus: d.fStatus || 'all', fType: d.fType || 'all', fMonth: d.fMonth || 'all' });
+      const c = d.selId && this.list.find(x => x.id === d.selId);
+      if (!c) return;
+      this.open(c);
+      this.pay = { ...blankPay(), ...(d.pay || {}) }; this.rejecting = !!d.rejecting; this.reason = d.reason || '';
+    },
+    discard() { this.sel = null; this.pay = blankPay(); this.rejecting = false; this.reason = ''; }
+  },
   data() {
     const isDir = ['director', 'branchDirector'].includes(me.role);
     return { TYPES, STEP, PAY_METHODS, list: [], loading: true, loadErr: '', okMsg: '', sel: null, actErr: '', busy: false,

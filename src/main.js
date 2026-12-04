@@ -20,6 +20,7 @@ import { startSelectMenus } from './lib/select-menu.js';
 import { startTabsIntoView } from './lib/tabs-into-view.js';
 import { startTabSwipe } from './lib/tab-swipe.js';
 import { pagePopups } from './lib/page-popups.js';
+import { draftsMixin } from './lib/drafts.js';
 import './app.css';
 
 applyTheme();
@@ -32,4 +33,4 @@ startTabsIntoView();   // the chosen tab is slid into view on narrow screens (3 
 startTabSwipe();   // phones: swipe left / right to change tab (3 Dec 2026)
 startBusyButtons();
 startRouteProgress(router);
-createApp(App).mixin(pagePopups).use(createPinia()).use(router).component('Paged', Paged).component('Capped', Capped).component('SkeletonRows', SkeletonRows).component('ProgressRing', ProgressRing).component('ViewChevron', ViewChevron).component('Icon', Icon).directive('esc', esc).directive('click-outside', clickOutside).mount('#app');
+createApp(App).mixin(pagePopups).mixin(draftsMixin).use(createPinia()).use(router).component('Paged', Paged).component('Capped', Capped).component('SkeletonRows', SkeletonRows).component('ProgressRing', ProgressRing).component('ViewChevron', ViewChevron).component('Icon', Icon).directive('esc', esc).directive('click-outside', clickOutside).mount('#app');

@@ -45,6 +45,21 @@ let seq = 0;
 export default {
   props: { sop: { type: Object, required: true }, canEdit: Boolean, busy: Boolean, editFirst: Boolean },
   emits: ['save'],
+  // 4 Dec 2026 (lib/drafts.js): steps being edited and the reason come back after a reload or update
+  draft: {
+    name() { return `sop-steps-${this.sop.key || this.sop.id}`; }, label: 'the SOP steps',
+    when() { return this.editing; },
+    save() { return { steps: this.draft, reason: this.reason }; },
+    stamp() { return JSON.stringify(this.sop.steps); },
+    sending() { return this.busy; },
+    restore(d) {
+      if (!this.canEdit) return;
+      this.start();
+      this.draft = d.steps; this.ids = d.steps.map(() => ++seq); this.reason = d.reason;
+      this.$nextTick(() => (this.$refs.txt || []).forEach(t => this.grow(t)));
+    },
+    discard() { this.editing = false; }
+  },
   data() { return { editing: false, draft: [], ids: [], reason: '', err: '' }; },
   // A new SOP opens straight into the editor, with "First version" as the reason.
   mounted() { if (this.editFirst && this.canEdit) { this.start(); this.reason = 'First version'; } },

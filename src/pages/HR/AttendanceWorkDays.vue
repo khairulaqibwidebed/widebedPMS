@@ -173,6 +173,28 @@ export default {
     deptLabel: { type: Function, required: true }
   },
   emits: ['saved', 'error'],
+  // 4 Dec 2026 (lib/drafts.js): after a reload or update the chosen schedule, unsaved day changes, "Starts from",
+  // search and week come back
+  draft: {
+    name: 'work-days', label: 'working days',
+    ready() { return this.staff.length > 0; },   // the settings arrive after this tab is drawn and refill the table
+    save() {
+      const now = JSON.stringify(this.draft), from = this.from;
+      const typed = now !== JSON.stringify(this.daysTable());
+      if (!typed && this.sel.kind === 'default' && !this.search) return null;
+      return { sel: this.sel, from, search: this.search, week: this.week, days: typed ? this.draft : null, typed };
+    },
+    sending() { return this.busy; },
+    quiet(d) { return !d.typed; },
+    stamp(d) { const sel = d ? d.sel : this.sel; return (d ? d.days : JSON.stringify(this.draft) !== JSON.stringify(this.daysTable())) ? JSON.stringify(this.scheds[schedIdOf(sel.kind, sel.key)]?.versions || []) : ''; },
+    restore(d) {
+      this.select(d.sel.kind, d.sel.key, d.sel.name);
+      this.from = d.from; this.search = d.search || ''; this.week = d.week;
+      this.loadDraft();
+      if (d.days) this.draft = d.days;
+    },
+    discard() { this.loadDraft(); }
+  },
   data() {
     return {
       WEEKDAYS, DAY_LONG, DAY_LETTER, search: '', adding: false, busy: false, access: 'ok',
@@ -291,6 +313,9 @@ export default {
     },
     // Fill the table with what applies on the "Starts from" day (a waiting change on that day, if there is one).
     loadDraft() {
+      this.draft = this.daysTable();
+    },
+    daysTable() {
       const day = this.from || this.today;
       const days = this.daysAt(this.sel.kind, this.sel.key, day) || officeDays(this.cfg);
       const d = this.blankDraft();
@@ -299,7 +324,7 @@ export default {
         if (h) d[w] = { on: true, s: toTime(h.s), l: toTime(h.l), e: toTime(h.e) };
         else { const any = Object.values(days)[0]; if (any) d[w] = { on: false, s: toTime(any.s), l: toTime(any.l), e: toTime(any.e) }; }
       }
-      this.draft = d;
+      return d;
     },
     copyFirst() {
       const first = WEEKDAYS.find(w => this.draft[w].on);

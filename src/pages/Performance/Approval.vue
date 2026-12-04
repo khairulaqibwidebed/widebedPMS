@@ -129,6 +129,8 @@
 </template>
 
 <script setup>
+import { useDraft, until } from '@/lib/drafts.js';
+import { nextTick } from 'vue';
 import { ref, computed, watch, onMounted } from 'vue';
 import { listStaff } from '@/lib/agreements/data.js';
 import OptionPicker from '@/components/OptionPicker.vue';
@@ -248,6 +250,23 @@ async function openHistory(r) {
   historyFor.value = r;
   revisions.value = await listRevisions(quarterId.value, r.employeeId);
 }
+
+// 4 Dec 2026 (lib/drafts.js): after a reload or update the quarter, search, group, sorting and a correction reason come back
+useDraft({
+  name: 'approval', label: 'the correction reason',
+  save: () => ({ quarterId: quarterId.value, search: search.value, group: group.value, sortDir: sortDir.value,
+    reason: dialog.value === 'correction' ? correctionReason.value : '' }),
+  ready: () => !loading.value, sending: () => busy.value,
+  quiet: d => !d.reason.trim(),
+  async restore(d) {
+    search.value = d.search; group.value = d.group; sortDir.value = d.sortDir;
+    if (d.quarterId && d.quarterId !== quarterId.value && quarters.value.some(q => q.id === d.quarterId)) {
+      quarterId.value = d.quarterId; await nextTick(); await until(() => !loading.value);
+    }
+    if (d.reason.trim() && quarterId.value === d.quarterId && isFinal.value) { correctionReason.value = d.reason; dialog.value = 'correction'; }
+  },
+  discard() { dialog.value = null; correctionReason.value = ''; }
+});
 </script>
 
 <style scoped>

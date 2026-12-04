@@ -308,6 +308,7 @@
 </template>
 
 <script>
+import { until } from '@/lib/drafts.js';
 // Settings > Branch Management (23 Nov 2026, Khairul). Replaces "Google Drive Folders" in the sidebar; the per-state Drive
 // folders page is still there (Drive folders by state) because uploads use it. Access: the Google Drive Folders tick
 // (Base: see; Full: change). Data: lib/branches.js. Staff are set to branches on Staff accounts, not here.
@@ -340,6 +341,43 @@ const copy = b => ({ ...b, propertyIds: [...b.propertyIds], links: b.links.map(l
 
 export default {
   components: { OptionPicker, Paged, DriveStates, BranchGuide },
+  // 4 Dec 2026 (lib/drafts.js): unsaved changes on the open branch (and its Payment tab) come back after a reload or
+  // update. The branch is in the address. A picked QR picture is not kept (no automatic update while one is waiting).
+  draft: {
+    name() { return 'branch'; }, label: 'the branch',
+    save() {
+      const x = this.form;
+      if (!x) return null;
+      const dirty = x.isNew ? !!(x.name || x.state || x.propertyIds.length || x.links.length) : this.branchText(x) !== this.savedText(x.id);
+      const pay = this.changedPay(x.id);
+      if (!dirty && !pay && this.tab === 'details') return null;   // the tab alone is kept too (the Drive folder popup is on one)
+      return { id: x.isNew ? 'new' : x.id, tab: this.tab, form: dirty ? this.branchFields(x) : null,
+        pay: pay ? { accountName: pay.accountName, amounts: Object.fromEntries(pay.rows.map(r => [r.type, r.amount])), was: pay.was } : null };
+    },
+    ready() { return !this.loading && (!this.$route.query.b || !!this.form); },
+    sending() { return this.busy || !!this.pay?.qr; },
+    quiet(d) { return !d.form && !d.pay; },
+    stamp(d) {
+      const id = d ? d.id : this.form?.isNew ? 'new' : this.form?.id;
+      const typed = d ? d.form || d.pay : this.form && (this.branchText(this.form) !== this.savedText(id) || this.changedPay(id));
+      return id === 'new' || !typed ? '' : this.savedText(id);
+    },
+    async restore(d) {
+      const x = this.form;
+      if (!x || (d.id === 'new' ? !x.isNew : x.id !== d.id)) return;
+      if (d.form) Object.assign(x, d.form);
+      this.tab = d.tab;
+      if (!d.pay) return;
+      this.tab = 'payment';
+      await this.$nextTick(); await this.loadPay();
+      await until(() => this.pay && !this.pay.loading);
+      if (this.pay.was !== d.pay.was) { toast.warn('Your payment changes were not put back: someone changed them after you started.'); return; }
+      this.pay.accountName = d.pay.accountName;
+      for (const r of this.pay.rows) if (r.type in d.pay.amounts) r.amount = d.pay.amounts[r.type];
+      this.tab = d.tab;
+    },
+    discard() { const id = this.form?.id; const b = this.branches.find(y => y.id === id); this.pay = null; if (b) { this.form = null; this.setForm(b); } else this.back(); }
+  },
   data() {
     const me = useSession();
     return { ROLE_LABEL, MAX_LINKS, ICONS, pay: null, priceQ: '', qrBig: false, qrFlags: {}, loading: true, busy: false, error: '', formError: '', branches: [], properties: [], users: [], driveStates: {},
@@ -399,6 +437,9 @@ export default {
   async created() { await this.load(); this.fromRoute(); },
   watch: { '$route.query.b'() { this.fromRoute(); }, tab(t) { if (t === 'links') this.loadSync(); if (t === 'payment') this.loadPay(); } },
   methods: {
+    branchFields(x) { return { name: x.name, state: x.state, active: x.active, propertyIds: x.propertyIds, driveLink: x.driveLink, sheetLink: x.sheetLink, links: x.links }; },
+    branchText(x) { return JSON.stringify(this.branchFields(x)); },
+    savedText(id) { const b = this.branches.find(y => y.id === id); return b ? this.branchText(this.editable(b)) : ''; },
     // 2 Dec 2026 (Khairul): Payment tab (lib/branch-pay.js). 3 Dec: saved by the branch's Save button, only when changed.
     async loadPay() {
       const f = this.form;

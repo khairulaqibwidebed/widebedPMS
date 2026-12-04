@@ -487,6 +487,23 @@ export default {
     // saved as Checked by them (when they hold Offline Payments Edit), so the booking shows Paid at once instead of waiting.
     payChecked: { type: Boolean, default: false } },
   emits: ['dirty', 'saved', 'close', 'staged', 'done'],
+  // 4 Dec 2026: tab draft (lib/drafts.js). What's typed, and the step, come back after a reload or an update of the PMS.
+  // Only New booking (with or without an inquiry), not Finish booking or Bulk Upload eZee rows. Separate from Save draft
+  // (kept on the account); a restored form hides the "You have a draft saved" bar, since it is newer.
+  draft: {
+    name() { return 'new-booking' + (this.leadId ? ':' + this.leadId : ''); },
+    label: 'New booking',
+    when() { return !this.prefill && !this.stageOnly && !this.autoSave && !this.resumeId && this.dirty; },
+    ready() { return this.ready && !this.loading; },
+    sending() { return this.saving || this.busy || this.draftBusy; },
+    save() { return { bk: JSON.stringify({ ...this.bk, existing: undefined }), step: this.step }; },
+    restore(d) {
+      let saved; try { saved = JSON.parse(d.bk || '{}'); } catch { return; }
+      this.draftMsg = '';
+      this.openSaved(saved, d.step, true);
+    },
+    discard() { this.step = 0; this.startBooking(); }
+  },
   data() {
     return {
       GENDERS, RENTAL_STATUSES, RENT_TYPES, YEARS, PAY_MODES, FEES, MAX_UNITS,
@@ -1181,6 +1198,12 @@ export default {
       const d = this.draft;
       let saved;
       try { saved = JSON.parse(d.bk || '{}'); } catch { this.formError = 'This draft could not be read. Discard it and start again.'; return; }
+      await this.openSaved(saved, d.step);
+      this.draftMsg = 'Draft opened. Save draft again to keep new changes.';
+    },
+    // Puts a saved form back (Continue draft, or a tab draft after a reload). keepDirty: the form still counts as
+    // not saved, so leaving warns and a later reload keeps it again (lib/drafts.js, 4 Dec 2026)
+    async openSaved(saved, step, keepDirty = false) {
       this.busy = true;
       Object.assign(this.bk, saved, { existing: null, matchUsed: false });
       if (!Array.isArray(this.bk.coTenants)) this.bk.coTenants = [];
@@ -1190,10 +1213,9 @@ export default {
       await this.loadExtraLists();   // 25 Nov 2026: units 2+ of the draft
       await this.refill().catch(() => {});
       if (saved.matchUsed && this.bk.existing) this.bk.matchUsed = true;
-      this.step = Math.min(Math.max(0, +d.step || 0), Math.max(0, this.steps.length - 1));
-      this.start = typed(this.bk);
+      this.step = Math.min(Math.max(0, +step || 0), Math.max(0, this.steps.length - 1));
+      if (!keepDirty) this.start = typed(this.bk);
       this.draft = null; this.busy = false;
-      this.draftMsg = 'Draft opened. Save draft again to keep new changes.';
     },
     async discardDraft() {
       if (!(await askConfirm({ title: 'Discard draft?', message: 'The saved draft will be deleted.', confirmText: 'Discard', danger: true }))) return;

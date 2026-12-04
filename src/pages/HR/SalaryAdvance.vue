@@ -150,6 +150,15 @@ export default {
   // embedded (30 Nov 2026): shown as the "Salary advance" tab of My Claims (pages/Claims/MyClaims.vue): only the person's own
   // advances, no page heading and no HR tabs. HR and Directors still open the full page from HR > Salary Advance.
   props: { embedded: { type: Boolean, default: false } },
+  // 4 Dec 2026 (lib/drafts.js): a new request being typed (amount and reason) comes back after a reload or update.
+  // The signature pad and a picked signed copy can't come back.
+  draft: {
+    name() { return this.embedded ? 'advance-mine' : 'advance-page'; }, label: 'the salary advance request',
+    keys: ['newOpen', 'amount', 'reason'],
+    when() { return this.newOpen && !!(String(this.amount).trim() || this.reason.trim()); },
+    ready() { return !this.loading; },
+    sending() { return this.busy; }
+  },
   data() {
     const staffSide = !this.embedded && ['hr', 'director', 'branchDirector'].includes(me.role), isDirector = ['director', 'branchDirector'].includes(me.role);
     const q = this.$route.query.tab;

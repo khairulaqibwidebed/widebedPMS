@@ -54,6 +54,17 @@ const me = useSession();
 export default {
   mixins: [liveMixin],
   components: { PropertyPicker, OptionPicker, MonthPicker, RefreshButton, OwnersList, OwnerDrawer },
+  // 4 Dec 2026 (lib/drafts.js): after a reload or update the open owner drawer opens again; it puts back its own typing.
+  draft: {
+    name: 'owners-page', quiet: true,
+    when() { return !!this.drawer; },
+    save() { return { id: this.drawer.owner?.id || '', prefill: this.drawer.prefill || null }; },
+    ready() { return !this.loading; },
+    restore(d) {
+      const owner = d.id ? this.owners.find(x => x.id === d.id) : null;
+      if (owner || !d.id) this.drawer = { owner, prefill: d.prefill };
+    }
+  },
   data() {
     const q = this.$route.query;
     return {

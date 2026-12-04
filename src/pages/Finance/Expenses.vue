@@ -197,6 +197,33 @@ const savedMonth = () => { try { const m = localStorage.getItem(MONTH_KEY) || ''
 export default {
   components: { PropertyPicker, FormField, OptionPicker, MonthPicker, UploadFile, FileViewer, MaintenancePanel },
   beforeCreate() { params = new URLSearchParams(location.search); },
+  // 4 Dec 2026 (lib/drafts.js): after a reload or update the search, filter and an open Add or Edit line popup (with its
+  // receipts list) come back, for the same property and month. An edited line changed or deleted by someone else since is
+  // dropped with a warning. (The Maintenance tab keeps its own, components/MaintenancePanel.vue.)
+  draft: {
+    name() { return `expenses:${this.propertyId}:${this.month}`; },
+    label: 'the expense line',
+    when() { return !!(this.search || this.filter !== 'all' || this.panelDraft()); },
+    save() { return { search: this.search, filter: this.filter, panel: this.panelDraft() }; },
+    stamp(d) {
+      const id = d ? d.panel?.id : this.panelOpen && this.panel.id;
+      if (!id) return '';
+      const e = this.expenses.find(x => x.id === id);
+      return e && !e.deleted ? String(e.updatedAt?.toMillis?.() || e.updatedAt?.seconds || '') : 'gone';
+    },
+    quiet(d) { return !d.panel; },
+    ready() { return !this.loading; },
+    sending() { return !!this.panel?.busy; },
+    restore(d) {
+      this.search = d.search || ''; this.filter = d.filter || 'all';
+      const p = d.panel;
+      if (!p) return;
+      if (p.id) { const e = this.expenses.find(x => x.id === p.id); if (!e || !this.canEdit(e)) return; this.openEdit(e); }
+      else { if (this.completed) return; this.openAdd(); }
+      Object.assign(this.panel, p, { busy: false, error: '' });
+    },
+    discard() { this.panelOpen = false; }
+  },
   data() {
     return {
       KINDS, TYPES, rm, amt, dmy, ddmm, monthName,
@@ -279,6 +306,14 @@ export default {
       if (t === 'lines' && this.propertyId === 'all') { const one = lastProperty(); this.propertyId = this.properties.some(p => p.id === one) ? one : this.properties[0]?.id || ''; this.load(); }
     },
 
+    // 4 Dec 2026: the open Add / Edit popup as a draft (an Add popup only once something is in it), else null
+    panelDraft() {
+      const p = this.panel;
+      if (!this.panelOpen || !p) return null;
+      if (!p.id && !(p.unitId || p.description.trim() || String(p.cost) || String(p.marginValue) || p.files.length)) return null;
+      const { original, busy, error, ...rest } = p;
+      return rest;
+    },
     addReceipts(list) { for (const f of list) if (!this.panel.files.some(x => x.link === f.url)) this.panel.files.push({ name: f.name, link: f.url }); },
     openAdd() {
       this.okMsg = '';

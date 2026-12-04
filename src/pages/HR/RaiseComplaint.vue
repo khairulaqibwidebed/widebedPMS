@@ -95,6 +95,10 @@ const me = useSession();
 export default {
   mixins: [liveMixin],
   components: { PhotoPicker, PhotoThumbs, ComplaintChat, ComplaintDocs },
+  // 4 Dec 2026 (lib/drafts.js): the subject, details and "anonymous" tick come back after a reload or update.
+  // Photos and documents picked can't come back.
+  draft: { name: 'raise-complaint', label: 'your complaint', keys: ['subject', 'details', 'anonymous'],
+    when() { return !!(this.subject.trim() || this.details.trim()); }, sending() { return this.busy; } },
   data() {
     return { mTab: 'details', STATUS, open: null, images: [], photos: [], actErr: '', myName: me.name || 'With my name', list: [], showMine: false, loading: true, loadErr: '', busy: false, subject: '', details: '', anonymous: false, files: [], docs: [], DOC_ACCEPT, MAX_DOCS, DOC_MAX_MB, err: '', okMsg: '' };
   },

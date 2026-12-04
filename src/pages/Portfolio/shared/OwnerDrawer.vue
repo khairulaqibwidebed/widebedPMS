@@ -128,6 +128,15 @@ export default {
     acc: { type: Object, required: true }
   },
   emits: ['close', 'saved', 'busy'],
+  // 4 Dec 2026 (lib/drafts.js, form mode): what was typed and the tab come back after a reload or update; dropped with a
+  // warning if the owner was saved by someone else meanwhile. The owner's own IC and bank account number are never kept
+  // in the browser (typed changes to those two are lost on a reload). OwnersPage / PropertyPage reopen this drawer.
+  draft: {
+    name() { return 'owner:' + (this.owner?.id || 'new'); },
+    label: 'the owner', form: 'o', omit: ['payouts', 'ic', 'bankAccount', 'isNew', 'id'], extra: ['odTab'],
+    sending() { return this.busy; },
+    stamp() { const t = this.owner?.updatedAt; return this.owner ? String(t?.toMillis?.() || t?.seconds || '') : ''; }
+  },
   data() {
     const own = this.owner, p = own?.private || {};
     return {

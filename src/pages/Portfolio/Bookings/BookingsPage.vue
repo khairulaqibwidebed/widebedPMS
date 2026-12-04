@@ -207,6 +207,18 @@ const savedView = () => { try { return localStorage.getItem(VIEW_KEY) === 'cards
 export default {
   mixins: [liveMixin],
   components: { PropertyPicker, OptionPicker, MonthPicker, RefreshButton, BookingDrawer, LiveStatus, OwnerRequests },
+  // 4 Dec 2026 (lib/drafts.js): after a reload or update the search, filters and the booking open in the drawer come back
+  // (the drawer keeps its own edits). Property and month are already in the address.
+  draft: {
+    name: 'bookings-list', quiet: true,
+    when() { return !!this.open || !!(this.search || this.leases.length || this.statuses.length || this.monthSel || this.bkFrom || this.bkTo); },
+    save() { return { search: this.search, leases: this.leases, statuses: this.statuses, monthSel: this.monthSel, bkFrom: this.bkFrom, bkTo: this.bkTo, openId: this.open && !this.open.ownerReq ? this.open.id : '' }; },
+    ready() { return !this.loading && !this.bookingsLoading; },
+    restore(d) {
+      Object.assign(this, { search: d.search || '', leases: d.leases || [], statuses: d.statuses || [], monthSel: d.monthSel ?? null, bkFrom: d.bkFrom || '', bkTo: d.bkTo || '' });
+      if (d.openId && !this.open) this.open = this.bookings.find(x => x.id === d.openId) || null;
+    }
+  },
   data() {
     const q = this.$route.query;
     return {

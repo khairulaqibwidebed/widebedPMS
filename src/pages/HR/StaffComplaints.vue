@@ -119,6 +119,28 @@ import { friendlyError } from '@/lib/finance-data.js';
 export default {
   mixins: [liveMixin],
   components: { PhotoPicker, PhotoThumbs, OptionPicker, ComplaintChat, Avatar, ComplaintDocs },
+  // 4 Dec 2026 (lib/drafts.js): after a reload or update the open complaint with its note or closing note, and the
+  // filters come back.
+  draft: {
+    name: 'staff-complaints', label: 'the complaint',
+    save() {
+      const s = this.sel;
+      return { filter: this.filter, q: this.q, selId: s?.id || '', noteText: s ? this.noteText : '', closing: s ? this.closing : false, closeNote: s ? this.closeNote : '',
+        typed: !!(s && (this.noteText.trim() || this.closeNote.trim())) };
+    },
+    when() { return this.sel || this.q || this.filter !== 'all'; },
+    ready() { return !this.loading; },
+    sending() { return this.busy; },
+    quiet(d) { return !d.typed; },
+    async restore(d) {
+      this.filter = d.filter || 'all'; this.q = d.q || '';
+      const c = d.selId && this.list.find(x => x.id === d.selId);
+      if (!c) return;
+      await this.open(c);
+      this.noteText = d.noteText || ''; this.closing = !!d.closing; this.closeNote = d.closeNote || '';
+    },
+    discard() { if (this.sel) { this.noteText = ''; this.closing = false; this.closeNote = ''; } }
+  },
   data() {
     return {
       mTab: 'details', STATUS, list: [], loading: true, error: '', filter: 'all', q: '', sel: null,

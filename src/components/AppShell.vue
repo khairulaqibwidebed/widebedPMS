@@ -93,8 +93,11 @@
         <div class="upd-box">
           <span class="upd-ico" aria-hidden="true"><svg viewBox="0 0 24 24" width="28" height="28" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M21 12a9 9 0 1 1-3-6.7L21 8"/><path d="M21 3v5h-5"/></svg></span>
           <h2 id="updTitle">A new version of the PMS is ready</h2>
-          <p id="updText">Reload to keep working. Anything you haven't saved on this page will be lost, so copy it first if you need to.</p>
-          <button type="button" class="btn btn-primary upd-btn" :disabled="reloadingApp" @click="reloadingApp = true; applyUpdate()" ref="updBtn">{{ reloadingApp ? 'Reloading…' : 'Reload now' }}</button>
+          <!-- 4 Dec 2026: forms with drafts (lib/drafts.js) come back after the reload; when the person returns after a
+               minute away it updates by itself (lib/pwa.js) -->
+          <p id="updText" v-if="pwa.updating">Updating. What you were typing will come back.</p>
+          <p id="updText" v-else>Reload to keep working. You come back to this page, and forms that keep drafts come back as you left them. Passwords and files you picked but haven't uploaded are not kept.</p>
+          <button type="button" class="btn btn-primary upd-btn" :disabled="reloadingApp || pwa.updating" @click="reloadingApp = true; applyUpdate()" ref="updBtn">{{ reloadingApp || pwa.updating ? 'Reloading…' : 'Reload now' }}</button>
         </div>
       </div>
       <!-- 2 Dec 2026: a page whose route has meta.viewKey stays mounted while only its tab / query changes (it follows $route itself);
@@ -147,6 +150,7 @@ import { whatsNew, checkWhatsNew } from '../lib/whats-new.js';
 // import { triggerPushNotification } from '../lib/push.js';
 import NotificationBell from '@/components/NotificationBell.vue'
 import { pwa, applyUpdate } from '../lib/pwa.js';
+import { restoreScroll } from '../lib/drafts.js';
 
 
 // Whether the whole sidebar is collapsed to an icon rail, remembered in this browser.
@@ -196,6 +200,7 @@ export default {
   },
   mounted() {
     checkWhatsNew();
+    this.$router.isReady().then(restoreScroll);   // after a reload or update, back to where the page was scrolled (lib/drafts.js)
     refreshPush(this.me.role);   // keeps this device's push token fresh, if push is on (lib/push.js)
     this.onKey = e => { if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 'k') { e.preventDefault(); this.paletteOpen = true; } };
     document.addEventListener('keydown', this.onKey);

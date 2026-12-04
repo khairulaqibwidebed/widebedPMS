@@ -526,6 +526,7 @@ import { scopedOrBlank, getScoped } from '@/lib/property-scope.js';
 import { can } from '@/lib/access.js';
 import { toast } from '@/lib/toast.js';
 import { askConfirm } from '@/lib/confirm.js';
+import { isUpdating } from '@/lib/drafts.js';
 import FormField from '@/components/FormField.vue';
 import OptionPicker from '@/components/OptionPicker.vue';
 import PropertyPicker from '@/components/PropertyPicker.vue';
@@ -574,6 +575,54 @@ export default {
   popups: { ok: 'done' },   // 16 Nov 2026: its messages show as corner popups (lib/page-popups.js)
   mixins: [liveMixin],
   components: { PropertyPicker, FormField, OptionPicker, Paged, DriveFiles, MonthPicker, LiveStatus, ComboInput, UtilityPart, PaymentLines },
+  // 4 Dec 2026 (lib/drafts.js): after a reload or update these come back: the search and filters, a half-typed New payment
+  // (same newId, so receipts already in Drive show again; bills are read again, not kept), and an open payment with its
+  // edit form. If that payment was changed by someone else since, the draft is dropped with a warning.
+  draft: {
+    name: 'offline-payments', label: 'Offline payment',
+    when() { return (this.open && this.newDirty()) || !!this.view || !!(this.q || this.from || this.to || this.month || this.status); },
+    save() {
+      const f = this.open && this.newDirty() ? JSON.parse(JSON.stringify(this.f)) : null;
+      if (f) { if (f.u) f.u.bills = null; (f.groupRows || []).forEach(r => { delete r.bills; r.owing = 0; }); }
+      let ed = null;
+      if (this.view && this.editing) { ed = JSON.parse(JSON.stringify(this.ed)); if (ed.u) delete ed.u.bills; }
+      return { q: this.q, from: this.from, to: this.to, month: this.month, status: this.status,
+        newForm: f ? { tab: this.tab, newId: this.newId, f } : null, viewId: this.view?.id || '', editing: !!ed, ed };
+    },
+    stamp(d) {   // only matters while editing; a payment just being looked at simply opens as it is now
+      if (!(d ? d.editing : this.view && this.editing)) return '';
+      const id = d ? d.viewId : this.view?.id, r = id && this.rows.find(x => x.id === id);
+      return id ? (r ? `${r.id}:${r.status}:${r.editedAt?.toMillis?.() || r.updatedAt?.toMillis?.() || ''}` : 'gone') : '';
+    },
+    quiet(d) { return !d.newForm && !d.editing; },
+    ready() { return !this.loading; },
+    sending() { return this.busy || !!this.imp?.busy || !!this.chk?.busy; },
+    async restore(d) {
+      Object.assign(this, { q: d.q || '', from: d.from || '', to: d.to || '', month: d.month || '', status: d.status || '' });
+      if (d.newForm) {
+        await this.openForm();
+        this.tab = d.newForm.tab || 'single'; this.newId = d.newForm.newId || this.newId;
+        const f = { ...blank(), ...d.newForm.f };
+        f.u = { ...blankUtil(), ...(f.u || {}), bills: null };
+        this.f = f;   // fSnap stays the empty form's, so it still counts as typed (asks before leaving, kept again on reload)
+        if (f.propertyId && f.propertyId !== HQ) { try { this.units = await loadUnits(f.propertyId); } catch { this.units = []; } }
+        if (f.unitCode && !this.units.some(u => u.unitCode === f.unitCode)) this.units = [...this.units, { unitCode: f.unitCode }];
+        if (f.bookingId) this.loadBookingBills({ id: f.bookingId, propertyId: f.propertyId }, this.f.u);
+        (this.f.groupRows || []).forEach(r => this.loadGroupBills(r));
+        return;
+      }
+      const r = d.viewId && this.rows.find(x => x.id === d.viewId);
+      if (!r) return;
+      this.openRow(r);
+      if (!d.editing || !d.ed) return;
+      await this.startEdit();
+      const { u, ...rest } = d.ed;
+      Object.assign(this.ed, rest);
+      if (u && this.ed.u) Object.assign(this.ed.u, { ticks: u.ticks || {}, amount: u.amount ?? '', touched: !!u.touched, add: u.add || this.ed.u.add });
+      if (rest.propertyId && rest.propertyId !== HQ) { try { this.units = await loadUnits(rest.propertyId); } catch { /* keep */ } }
+    },
+    discard() { this.open = false; this.editing = false; this.view = null; this.f = blank(); }
+  },
   data() { return { HQ, KINDS, MODES, STATUSES, STATUS_OPTS, rows: [], hist: [], showHist: false, loading: true, q: '', from: '', to: '', month: '', rep: null, imp: null, pendingLink: '', status: '', open: false, tab: 'single', newId: '', view: null, gKey: '', chk: null, editing: false, ed: {}, f: blank(), activeBookings: [], names: guestNames, viewBills: {}, fSnap: '', bkNote: '', layout: savedLayout(), properties: [], units: [], busy: false, error: '', formError: '', done: '' }; },
   watch: {
     view(r) { this.loadHistory(r); this.loadViewBills(r); },
@@ -719,7 +768,7 @@ export default {
         (f.lines || []).map(x => [x.type, x.amount, x.forMonth, x.note]), r2(f.u?.amount), Object.keys(f.u?.ticks || {}).filter(k => f.u.ticks[k]).sort(), !!f.u?.add?.on]);
     },
     newDirty() { return this.open && !!this.fSnap && this.snapOf(this.f) !== this.fSnap; },
-    warnLeave(e) { if (this.newDirty()) { e.preventDefault(); e.returnValue = ''; } },
+    warnLeave(e) { if (this.newDirty() && !isUpdating()) { e.preventDefault(); e.returnValue = ''; } },   // 4 Dec 2026: not while the PMS updates (the form comes back, lib/drafts.js)
     // Cancel, ×, Esc or a click outside: ask first when something was entered
     async closeNew() {
       if (this.busy) return;

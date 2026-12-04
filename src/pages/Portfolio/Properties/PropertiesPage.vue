@@ -208,6 +208,19 @@ export default {
   popups: true,   // 16 Nov 2026: shown inside PropertiesRoute, so it opts in to the corner popups (lib/page-popups.js)
   mixins: [liveMixin],
   components: { MonthPicker, RefreshButton, PropertyDrawer, StampStates },
+  // 4 Dec 2026 (lib/drafts.js): after a reload or update the Add property drawer opens again (it puts back its own
+  // typing) and the search, "needs attention" and active / switched-off view come back.
+  draft: {
+    name: 'properties-page', quiet: true,
+    when() { return !!(this.adding || this.propSearch || this.propAttn || this.view !== 'active'); },
+    save() { return { adding: this.adding ? { prefill: this.adding.prefill || null } : null, q: this.propSearch, attn: this.propAttn, view: this.view }; },
+    ready() { return !this.loading; },
+    restore(d) {
+      this.propSearch = d.q || ''; this.propAttn = !!d.attn;
+      if (d.view === 'off' && this.switchedOff.length) this.view = 'off';
+      if (d.adding) this.adding = { prefill: d.adding.prefill };
+    }
+  },
   data() {
     return {
       acc: portfolioAccess(me.role, me),

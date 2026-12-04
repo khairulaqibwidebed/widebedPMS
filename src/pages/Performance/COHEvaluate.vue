@@ -371,6 +371,8 @@
 </template>
 
 <script setup>
+import { toast } from '@/lib/toast.js';
+import { useDraft, until } from '@/lib/drafts.js';
 import { ref, reactive, computed, watch, onMounted, nextTick } from 'vue';
 import { useRoute, useRouter } from 'vue-router';
 import RatingPicker from '@/components/RatingPicker.vue';
@@ -627,6 +629,7 @@ function hkAddGeneral(e) { const uid = e.target.value; e.target.value = ''; if (
 function hkRemoveGeneral(uid) { hk.general = hk.general.filter(u => u !== uid); hk.dirty = true; hk.ok = ''; }
 // Directors and HR taking part in the quarter
 const hkBosses = computed(() => hkPeople.value.filter(p => p.role === 'director' || p.role === 'hr'));
+const hkBase = ref('');   // Assigned raters as loaded, for the draft
 async function hkLoad() {
   const id = hk.quarterId;
   if (!id) return;
@@ -637,6 +640,7 @@ async function hkLoad() {
     hk.parts = parts.filter(p => p.participationStatus === 'active');
     try { hk.groups = await listGroups(); } catch (e) { hk.groups = []; }   // rater groups (Settings); none before Draft 0.93 is published
     hk.roleOf = rules.roleOf; hk.nameOf = rules.nameOf; hk.isIntern = rules.isIntern; hk.general = [...rules.general]; hk.pairs = rules.pairs;
+    hkBase.value = JSON.stringify([rules.general, rules.pairs]);
   } catch (e) { hk.error = e.message; }
   hk.loading = false;
 }
@@ -838,6 +842,34 @@ async function dropRow() {
   if (from < 0 || at < 0) return;
   await saveOrder(moveTo(ids, from, at));
 }
+
+// 4 Dec 2026 (lib/drafts.js): after a reload or update the colleague being rated opens again (the marks were already
+// kept by saveDraft above), with the list filters, a new question being typed and unsaved Assigned raters changes.
+// The tab is in the address.
+const cohNow = () => ({
+  search: search.value, status: statusFilter.value, sort: sortBy.value,
+  who: activeEvaluatee.value?.employeeId || '', index: currentIndex.value,
+  manageId: manageQuarterId.value, newQ: newQ.value.title || newQ.value.description ? newQ.value : null,
+  hk: hk.dirty ? { quarterId: hk.quarterId, general: hk.general, pairs: hk.pairs, base: hkBase.value } : null
+});
+useDraft({
+  name: 'coh', label: 'Code of Honor',
+  save: cohNow,
+  ready: () => !loading.value, sending: () => saving.value || submitting.value || hk.saving,
+  quiet: d => !(d.newQ || d.hk),
+  async restore(d) {
+    search.value = d.search; statusFilter.value = d.status; sortBy.value = d.sort;
+    if (d.newQ && canManageQuestions.value) { manageQuarterId.value = d.manageId; await nextTick(); newQ.value = d.newQ; }
+    if (d.hk && canManageQuestions.value) {
+      hk.quarterId = d.hk.quarterId; await nextTick(); await until(() => !hk.loading);
+      if (hkBase.value !== d.hk.base) toast.warn('Your Assigned raters changes were not put back: someone changed them after you started.');
+      else Object.assign(hk, { general: d.hk.general, pairs: d.hk.pairs, dirty: true });
+    }
+    const p = d.who && evaluatees.value.find(x => x.employeeId === d.who);
+    if (p) { await openEvaluatee(p); currentIndex.value = d.index; }
+  },
+  discard() { newQ.value = { title: '', description: '' }; if (hk.dirty) hkLoad(); }
+});
 </script>
 
 <style scoped>

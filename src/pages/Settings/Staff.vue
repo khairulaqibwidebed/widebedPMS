@@ -351,6 +351,36 @@ function audit(batch, action, uid, changes, reason) {
 
 export default {
   components: { OptionPicker, StaffPropertiesField },
+  // 4 Dec 2026 (lib/drafts.js): the Add / Edit account panel comes back with what was changed, plus the filters.
+  // Passwords are never kept.
+  draft: {
+    name: 'staff-accounts', label: 'the staff account',
+    save() {
+      const p = this.panelOpen ? this.panel : null;
+      let panel = null;
+      if (p) { const { password, newPassword, showPw, original, busy, error, ...rest } = p; panel = rest; }
+      const view = { filter: this.filter, roleFilter: this.roleFilter, search: this.search };
+      return panel || view.search || view.roleFilter || view.filter !== 'active' ? { view, panel } : null;
+    },
+    ready() { return !this.loading; },
+    sending() { return !!this.panel.busy; },
+    quiet(d) { return !d.panel; },
+    stamp(d) {
+      const p = d ? d.panel : this.panelOpen ? this.panel : null;
+      if (!p || p.mode !== 'edit') return '';
+      const u = this.users.find(x => x.id === p.id);
+      return u ? JSON.stringify([u.displayName, u.role, u.perms, u.properties, u.branches, u.active]) : '-';
+    },
+    restore(d) {
+      Object.assign(this, d.view);
+      const p = d.panel;
+      if (!p) return;
+      if (p.mode === 'edit') { const u = this.users.find(x => x.id === p.id); if (!u) return; this.openEdit(u); }
+      else this.openAdd(p.kind);
+      Object.assign(this.panel, p);
+    },
+    discard() { this.panelOpen = false; }
+  },
   data() {
     return {
       usernameOf, ROLE_LABEL, CUSTOM_ROLES, GROUP_NOTES, LEVEL_LABEL, AI_ROLE, when, STATES, statesText, noStateOnly: false, allProperties: [],

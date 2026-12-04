@@ -158,6 +158,20 @@ function groupRows(rows) {
 }
 
 export default {
+  // 4 Dec 2026 (lib/drafts.js): the open role comes back with what was changed
+  draft: {
+    name: 'roles', label: 'the role',
+    when() { return this.panelOpen; },
+    save() { const p = this.panel; return { isNew: p.isNew, id: p.id, f: { name: p.name, description: p.description, color: p.color, perms: p.perms, active: p.active, reason: p.reason, tab: p.tab } }; },
+    ready() { return !this.loading; },
+    sending() { return !!this.panel.busy; },
+    stamp(d) { const x = d || this.panel; const r = !x.isNew && this.rows.find(y => y.id === x.id); return x.isNew ? '' : r ? JSON.stringify([r.name, r.description, r.color, r.perms, r.active]) : '-'; },
+    restore(d) {
+      if (d.isNew) this.openNew(); else { const r = this.rows.find(y => y.id === d.id); if (!r) return; this.openEdit(r); }
+      if (this.panelOpen) Object.assign(this.panel, d.f);
+    },
+    discard() { this.panelOpen = false; }
+  },
   data() { return { ORIGINAL, COLOURS, GROUP_NOTES, LEVEL_LABEL, BUILTIN_TAG, DEFAULT_LABEL, loading: true, error: '', okMsg: '', rolesDocs: {}, people: {}, accounts: {}, ticketUse: {}, panel: {}, panelOpen: false }; },
   computed: {
     rows() {

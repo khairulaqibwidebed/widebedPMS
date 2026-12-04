@@ -96,6 +96,22 @@ const me = useSession();
 
 export default {
   components: { OptionPicker },
+  // 4 Dec 2026 (lib/drafts.js): the open person comes back with the join date and intern tick. IC number and salary
+  // are never kept: they come back as saved.
+  draft: {
+    name: 'staff-hr', label: 'the HR details (IC number and salary are not kept)',
+    save() { return this.sel || this.q ? { q: this.q, id: this.sel?.id || '', intern: this.form.intern, joinDate: this.form.joinDate } : null; },
+    ready() { return !this.loading; },
+    sending() { return this.busy || this.copying; },
+    quiet(d) { return !d.id; },
+    stamp(d) { const id = d ? d.id : this.sel?.id; return id ? String(this.hr[id]?.updatedAt?.toMillis?.() ?? '') : ''; },
+    restore(d) {
+      this.q = d.q || '';
+      const u = d.id && this.users.find(x => x.id === d.id);
+      if (u) { this.edit(u); Object.assign(this.form, { intern: d.intern, joinDate: d.joinDate }); }
+    },
+    discard() { if (this.sel) this.edit(this.sel); }
+  },
   data() {
     return { ROLE_LABEL, STATES, statesOf, statesText, myUid: me.user.uid, users: [], hr: {}, loading: true, error: '', q: '', sel: null, form: {}, formErr: '', busy: false, copying: false };
   },

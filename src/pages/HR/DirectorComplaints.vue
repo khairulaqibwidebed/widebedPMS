@@ -160,6 +160,29 @@ const me = useSession();
 export default {
   mixins: [liveMixin],
   components: { PhotoPicker, PhotoThumbs, ComplaintChat, OptionPicker, Avatar, ComplaintDocs },
+  // 4 Dec 2026 (lib/drafts.js): after a reload or update a complaint being written, the open complaint with its note
+  // or closing note, and the filters come back. Photos picked can't come back.
+  draft: {
+    name: 'director-complaints', label: 'the complaint',
+    save() {
+      const s = this.sel, typed = !!(this.subject.trim() || this.details.trim() || (s && (this.noteText.trim() || this.closeNote.trim())));
+      return { filter: this.filter, q: this.q, showSent: this.showSent, subject: this.subject, details: this.details, branchPick: this.branchPick,
+        selId: s?.id || '', noteText: s ? this.noteText : '', closing: s ? this.closing : false, closeNote: s ? this.closeNote : '', typed };
+    },
+    when() { return this.subject || this.details || this.sel || this.q || this.filter !== 'all' || this.showSent; },
+    ready() { return !this.loading; },
+    sending() { return this.busy; },
+    quiet(d) { return !d.typed; },
+    async restore(d) {
+      this.filter = d.filter || 'all'; this.q = d.q || '';
+      this.showSent = !!d.showSent; this.subject = d.subject || ''; this.details = d.details || ''; if (d.branchPick) this.branchPick = d.branchPick;
+      const c = d.selId && this.list.find(x => x.id === d.selId);
+      if (!c) return;
+      await this.open(c);
+      this.noteText = d.noteText || ''; this.closing = !!d.closing; this.closeNote = d.closeNote || '';
+    },
+    discard() { this.clear(); if (this.sel) { this.noteText = ''; this.closing = false; this.closeNote = ''; } }
+  },
   computed: {
     isHr() { return me.role === 'hr'; },
     isPhone() { return screenSize.phone; },

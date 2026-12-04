@@ -112,6 +112,8 @@ const val = v => v == null || v === '' ? '(blank)' : typeof v === 'boolean' ? (v
 
 export default {
   components: { OptionPicker },
+  // 4 Dec 2026 (lib/drafts.js): search and area come back after a reload or update
+  draft: { name: 'audit-log', keys: ['search', 'area'], when() { return !!this.search || this.area !== 'all'; }, quiet: true },
   data() {
     return { AREAS, ROLE_LABEL, entries: [], last: null, more: false, loading: true, error: '', search: '', area: 'all', hunting: false, hunted: 0, olderNote: '' };
   },

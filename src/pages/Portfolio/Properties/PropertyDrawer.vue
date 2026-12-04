@@ -71,6 +71,15 @@ export default {
     acc: { type: Object, required: true }
   },
   emits: ['close', 'saved', 'created', 'busy', 'removed'],
+  // 4 Dec 2026 (lib/drafts.js, form mode): what was typed comes back after a reload or update; dropped with a warning
+  // if the property was saved by someone else meanwhile. The page reopens this drawer (PropertyPage / PropertiesPage).
+  draft: {
+    name() { return 'property:' + (this.property?.id || 'new'); },
+    label: 'the property', form: 'np',
+    ready() { return this.statesLoaded; },
+    sending() { return this.busy; },
+    stamp() { const t = this.property?.updatedAt; return this.property ? String(t?.toMillis?.() || t?.seconds || '') : ''; }
+  },
   data() {
     const p = this.property, i = p?.info || {}, mine = stateChoices(me);
     // A new property starts in my state when I have only one

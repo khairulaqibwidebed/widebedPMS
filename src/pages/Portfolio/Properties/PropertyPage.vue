@@ -86,6 +86,23 @@ const me = useSession();
 export default {
   popups: true,   // 16 Nov 2026: shown inside PropertiesRoute, so it opts in to the corner popups (lib/page-popups.js)
   components: { PropertyPicker, OptionPicker, MonthPicker, RefreshButton, OwnersList, OwnerDrawer, PropertyDrawer, UnitDrawer, OverviewTab, UnitsTab, RatesTab, AuditTab },
+  // 4 Dec 2026 (lib/drafts.js): after a reload or update the open unit, property or owner drawer opens again (each drawer
+  // puts back its own typing) and the unit filter comes back. Property, tab and month are in the address.
+  draft: {
+    name() { return 'property-page:' + this.propertyId; }, quiet: true,
+    when() { return !!(this.unitDrawer || this.propDrawer || this.ownerDrawer || this.filter !== 'all'); },
+    save() {
+      return { filter: this.filter, prop: !!this.propDrawer, owner: this.ownerDrawer ? this.ownerDrawer.owner?.id || '' : null,
+        unit: this.unitDrawer ? { id: this.unitDrawer.unit?.id || '', prefill: this.unitDrawer.prefill || null } : null };
+    },
+    ready() { return !this.loading; },
+    restore(d) {
+      this.filter = d.filter || 'all';
+      if (d.unit) { const unit = d.unit.id ? this.units.find(x => x.id === d.unit.id) : null; if (unit || !d.unit.id) this.unitDrawer = { unit, prefill: d.unit.prefill }; }
+      else if (d.prop) this.propDrawer = true;
+      else if (d.owner) { const owner = this.owners.find(x => x.id === d.owner); if (owner) this.ownerDrawer = { owner }; }
+    }
+  },
   data() {
     const q = this.$route.query, acc = portfolioAccess(me.role, me);
     const asOf = q.month || monthOffset(0);

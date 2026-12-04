@@ -146,6 +146,14 @@ export default {
     acc: { type: Object, required: true }
   },
   emits: ['close', 'saved', 'busy', 'type-added'],
+  // 4 Dec 2026 (lib/drafts.js, form mode): what was typed and the tab come back after a reload or update; dropped with a
+  // warning if the unit was saved by someone else meanwhile. PropertyPage reopens this drawer.
+  draft: {
+    name() { return 'unit:' + (this.unit?.id || `new:${this.property.id}`); },
+    label: 'the unit', form: 'u', omit: ['history'], extra: ['udTab'],
+    sending() { return this.busy; },
+    stamp() { const t = this.unit?.updatedAt; return this.unit ? String(t?.toMillis?.() || t?.seconds || '') : ''; }
+  },
   data() {
     const unit = this.unit, t = unit?.terms || {};
     return {

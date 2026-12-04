@@ -113,6 +113,9 @@ export default {
   // canStart = TMS cards (Directors and Procurement); canStartWeb = website leads (anyone who edits Owner Leads)
   props: { rows: { type: Array, default: () => [] }, listings: { type: Array, default: () => [] }, loading: Boolean, busy: Boolean, canSeeContact: Boolean, canStart: Boolean, canStartWeb: Boolean },
   emits: ['start'],
+  // 4 Dec 2026 (lib/drafts.js): search and filters come back after a reload or update
+  draft: { name: 'leads-board', quiet: true, keys: ['search', 'status', 'source', 'property'],
+    when() { return !!(this.search || this.status !== 'all' || this.source !== 'all' || this.property !== 'all'); } },
   data() { return { LEAD_STATUS, LEAD_KEYS, SOURCES, HINTS, view: readView(), search: '', status: 'all', source: 'all', property: 'all', contacts: {} }; },
   computed: {
     // 3 Dec 2026 (Khairul): no Table | Cards switch on phones; the saved choice is kept for bigger screens

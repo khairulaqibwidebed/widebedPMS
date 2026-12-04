@@ -28,6 +28,8 @@ export default {
   components: { SopIconPicker },
   props: { takenKeys: { type: Set, required: true } },
   emits: ['close', 'created'],
+  // 4 Dec 2026 (lib/drafts.js): title, line under it and icon come back after a reload or update
+  draft: { name: 'sop-new', label: 'the new SOP', keys: ['title', 'sub', 'icon'], when() { return !!(this.title.trim() || this.sub.trim()); }, sending() { return this.busy; } },
   data() { return { TITLE_MAX, SUB_MAX, title: '', sub: '', icon: 'fileText', err: '', busy: false }; },
   mounted() { this.$nextTick(() => this.$refs.title?.focus()); },
   methods: {

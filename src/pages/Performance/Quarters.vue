@@ -134,6 +134,7 @@
 </template>
 
 <script setup>
+import { useDraft } from '@/lib/drafts.js';
 import { ref, reactive, computed, onMounted } from 'vue';
 import FormField from '@/components/FormField.vue';
 import { useSession } from '@/stores/session.js';
@@ -262,6 +263,29 @@ async function saveParticipants() {
     okMsg.value = 'Participants saved.'; partsFor.value = null; await load();
   } catch (e) { error.value = e.message; } finally { saving.value = false; }
 }
+
+// 4 Dec 2026 (lib/drafts.js): after a reload or update the open quarter form or participants list comes back
+const draftNow = () => {
+  const x = form.value, p = partsFor.value;
+  if (!x && !p) return null;
+  return { form: x, viewOnly: viewOnly.value, parts: p ? { id: p.id, uids: selectedUids.value, search: partsSearch.value } : null };
+};
+const quarterStamp = d => {
+  const x = d || draftNow(), id = x?.parts?.id || (!x?.viewOnly && x?.form?.id), q = id && quarters.value.find(y => y.id === id);
+  return id ? (q ? JSON.stringify([q.name, q.startDate, q.endDate, q.status, q.weights, q.minCohEvaluations]) : '-') : '';
+};
+useDraft({
+  name: 'quarters', label: 'the quarter',
+  save: draftNow, stamp: quarterStamp,
+  ready: () => !loading.value, sending: () => saving.value,
+  quiet: d => !!d.viewOnly && !d.parts,
+  async restore(d) {
+    if (d.form) { form.value = d.form; viewOnly.value = d.viewOnly; }
+    const q = d.parts && quarters.value.find(y => y.id === d.parts.id);
+    if (q) { await openParticipants(q); selectedUids.value = d.parts.uids; partsSearch.value = d.parts.search; }
+  },
+  discard() { form.value = null; partsFor.value = null; }
+});
 </script>
 
 <style scoped>

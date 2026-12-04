@@ -307,6 +307,16 @@ const BASE = ['W.P. Kuala Lumpur', 'Johor'];
 export default {
   mixins: [liveMixin],
   props: { embedded: { type: Boolean, default: false }, onlyState: { type: String, default: '' } },
+  // 4 Dec 2026 (lib/drafts.js): the Add / Edit state popup comes back with the pasted link
+  draft: {
+    name() { return `drive-states-${this.onlyState || 'all'}`; }, label: 'the Drive folder link',
+    when() { return !!this.form && this.form.paste !== (this.map[this.form.state]?.link || ''); },
+    save() { return { isNew: this.form.isNew, state: this.form.state, paste: this.form.paste }; },
+    ready() { return !this.loading; },
+    sending() { return this.busy || !!this.plan?.busy; },
+    restore(d) { this.openForm(d.isNew ? '' : d.state); Object.assign(this.form, { state: d.state, paste: d.paste }); },
+    discard() { this.form = null; }
+  },
   data() { return { map: {}, seen: {}, props: [], open: {}, unitsOpen: {}, form: null, plan: null, infoOpen: false, guideOpen: [true, false, false, false, false, false, false, false, false], loading: true, busy: false, error: '', results: {} }; },
   computed: {
     canEdit() { return canSetUpStates(me); },

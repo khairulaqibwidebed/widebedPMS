@@ -249,6 +249,8 @@
 </template>
 
 <script>
+import { toast } from '@/lib/toast.js';
+import { isUpdating, until } from '@/lib/drafts.js';
 // Performance › One To One Session (12 Nov 2026). HR and Directors only: only they can read the COH marks.
 // The form is the PDF drawn by lib/performance/oneToOnePdf.js (laid out like HR's Word template); what you see is what prints.
 import { listQuarters } from '@/lib/performance/quarters.js';
@@ -272,6 +274,35 @@ const BEHAVIOUR_HINT = { positive: 'I can’t → I will try → No problem', pa
 let logoBytes = null, fallbackFont;   // loaded once
 
 export default {
+  // 4 Dec 2026 (lib/drafts.js): after a reload or update the quarter, the open person and unsaved changes on their form
+  // come back. The IC number is never kept: it comes back as saved.
+  draft: {
+    name: 'one-to-one', label: 'the One-to-One form',
+    save() {
+      const edit = this.dirty ? { ...this.edit, ic: undefined } : null;
+      return { quarterId: this.quarterId, uid: this.selectedUid, search: this.search, filter: this.filter, writeOpen: this.writeOpen, editOpen: this.editOpen,
+        form: edit ? { date: this.date, venue: this.venue, topic: this.topic, edit } : null,
+        base: edit ? this.recordStamp(this.selectedUid) : '' };
+    },
+    ready() { return !this.loading && this.rows.length > 0; },
+    sending() { return this.saving; },
+    quiet(d) { return !d.form; },
+    async restore(d) {
+      if (d.quarterId !== this.quarterId && this.quarters.some(q => q.id === d.quarterId)) {
+        this.quarterId = d.quarterId; await this.$nextTick(); await until(() => !this.loading);
+      }
+      if (d.quarterId !== this.quarterId) return;
+      this.search = d.search || ''; this.filter = d.filter || 'all';
+      if (!d.uid || !this.rows.some(r => r.uid === d.uid)) return;
+      this.selectedUid = d.uid; this.applyPerson();
+      this.writeOpen = !!d.writeOpen; this.editOpen = !!d.editOpen;
+      if (!d.form) return;
+      if (this.recordStamp(d.uid) !== d.base) { toast.warn('Your One-to-One changes were not put back: someone saved this form after you started.'); return; }
+      const { date, venue, topic, edit } = d.form;
+      Object.assign(this, { date, venue, topic, edit: { ...edit, ic: this.edit.ic } });
+    },
+    discard() { this.applyPerson(); }
+  },
   data() {
     return {
       loading: true, error: '', quarters: [], quarterId: '', questions: [], rows: [], unreadable: 0, search: '', selectedUid: '',
@@ -333,7 +364,7 @@ export default {
     form: { handler() { this.queueBuild(); }, deep: true }
   },
   async created() {
-    this.onUnload = e => { if (this.dirty) { e.preventDefault(); e.returnValue = ''; } };   // closing the tab with unsaved changes
+    this.onUnload = e => { if (this.dirty && !isUpdating()) { e.preventDefault(); e.returnValue = ''; } };   // closing the tab with unsaved changes
     window.addEventListener('beforeunload', this.onUnload);
     try {
       const [quarters, v] = await Promise.all([listQuarters(), loadVenues()]);
@@ -348,6 +379,7 @@ export default {
     return askConfirm({ title: 'Leave without saving?', message: `Your changes to ${this.form?.staffName || 'this form'} are not saved.`, confirmText: 'Leave', danger: true });
   },
   methods: {
+    recordStamp(uid) { const t = this.saved[uid]?.updatedAt; return String(t?.toMillis?.() ?? t?.getTime?.() ?? ''); },
     async loadQuarter() {
       const id = this.quarterId;
       this.loading = true; this.error = ''; this.selectedUid = ''; this.saved = {}; this.pending = null;

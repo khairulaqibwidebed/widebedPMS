@@ -204,6 +204,8 @@
 </template>
 
 <script setup>
+import { useDraft, until } from '@/lib/drafts.js';
+import { nextTick } from 'vue';
 import { ref, computed, watch, onMounted, h } from 'vue';
 import { useSession } from '@/stores/session.js';
 import { listQuarters, listParticipants } from '@/lib/performance/quarters.js';
@@ -458,6 +460,38 @@ async function approve(p) {
   busy.value = true; error.value = '';
   try { await approveSnapshot(quarterId.value, p.employeeId); await load(); } catch (e) { error.value = e.message; } finally { busy.value = false; }
 }
+
+// 4 Dec 2026 (lib/drafts.js): after a reload or update the quarter and the open task picker with its ticks come back
+const tmsNow = () => {
+  const p = picker.value;
+  return { quarterId: quarterId.value, picker: p && !p.loading ? { employeeId: p.employeeId, employeeName: p.employeeName,
+    workspaceIds: [...p.workspaceIds], ticked: [...p.ticked], onlyQuarter: p.onlyQuarter, hideUsed: p.hideUsed, boardId: p.boardId,
+    doneCfg: p.doneCfg, doneDirty: p.doneDirty } : null };
+};
+useDraft({
+  name: 'tms-score', label: 'the task selection',
+  save: tmsNow,
+  stamp: d => {
+    const x = d || tmsNow(), id = x.picker?.employeeId, s = id && x.quarterId === quarterId.value && snapOf(id);
+    return s ? JSON.stringify([(s.tasks || []).map(t => t.id), !!s.approvedAt]) : '';
+  },
+  ready: () => !loading.value, sending: () => busy.value,
+  quiet: d => !d.picker,
+  async restore(d) {
+    if (d.quarterId && d.quarterId !== quarterId.value && quarters.value.some(q => q.id === d.quarterId)) {
+      quarterId.value = d.quarterId; await nextTick(); await until(() => !loading.value);
+    }
+    const x = d.picker;
+    if (!x || d.quarterId !== quarterId.value || !participants.value.some(p => p.employeeId === x.employeeId)) return;
+    await openPicker({ employeeId: x.employeeId, employeeName: x.employeeName });
+    if (!picker.value || picker.value.error) return;
+    Object.assign(picker.value, { workspaceIds: new Set(x.workspaceIds), ticked: new Set(x.ticked), onlyQuarter: x.onlyQuarter, hideUsed: x.hideUsed });
+    if (x.doneDirty) Object.assign(picker.value, { doneCfg: x.doneCfg, doneDirty: true });
+    await nextTick();
+    picker.value.boardId = x.boardId;
+  },
+  discard() { closePicker(); }
+});
 </script>
 
 <style scoped>

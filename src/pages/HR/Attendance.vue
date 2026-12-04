@@ -457,6 +457,32 @@ const MON = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct
 
 export default {
   components: { OptionPicker, Paged, AttendanceWorkDays },
+  // 4 Dec 2026 (lib/drafts.js): after a reload or update the Fix / Add popup comes back with its times and note, and so do
+  // the holiday form, the period and the filters. The tab is in the address. Work days keep their own draft.
+  draft: {
+    name: 'attendance', label: 'attendance',
+    save() {
+      const f = this.fix, hol = this.hDate || this.hName.trim() || this.hBulk.trim() || this.hEditing;
+      return { from: this.from, to: this.to, quick: this.quick, search: this.search, deptFilter: this.deptFilter, statusFilter: this.statusFilter, nameFilter: this.nameFilter,
+        fix: f ? { uid: f.row.uid, date: f.row.date, session: f.session, inTime: f.inTime, outTime: f.outTime, note: f.note } : null,
+        hol: hol ? { hDate: this.hDate, hName: this.hName, hBulk: this.hBulk, hEditing: this.hEditing, hExcept: this.hExcept } : null,
+        typed: !!(f || hol) };
+    },
+    when() { const d = this.$options.draft.save.call(this); return d.typed || d.quick !== 'today' || d.search || d.deptFilter || d.statusFilter || d.nameFilter.length ? d : null; },
+    ready() { return !this.loading && this.staff.length > 0; },
+    sending() { return this.busy || this.exporting; },
+    quiet(d) { return !d.typed; },
+    async restore(d) {
+      Object.assign(this, { search: d.search || '', deptFilter: d.deptFilter || '', statusFilter: d.statusFilter || '', nameFilter: d.nameFilter || [] });
+      if (d.from && (d.from !== this.from || d.to !== this.to)) { this.from = d.from; this.to = d.to; this.quick = d.quick || ''; await this.load(); }
+      if (d.hol) Object.assign(this, d.hol);
+      if (d.fix) {
+        const row = this.fullReport.groups.flatMap(g => g.people).flatMap(p => p.rows).find(r => r.uid === d.fix.uid && r.key === d.fix.date);
+        if (row && this.canFix(row)) { this.openFix(this.fixRow(row)); Object.assign(this.fix, { session: d.fix.session, inTime: d.fix.inTime, outTime: d.fix.outTime, note: d.fix.note }); }
+      }
+    },
+    discard() { this.fix = null; this.cancelEdit(); this.hBulk = ''; }
+  },
   data() {
     const t = dayKey();
     return {

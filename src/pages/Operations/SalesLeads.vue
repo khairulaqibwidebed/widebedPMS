@@ -315,6 +315,31 @@ const piiChanges = fields => fields.map(f => ({ field: f, old: null, new: '(chan
 
 export default {
   components: { OptionPicker, PropertyPicker, FormField },
+  // 4 Dec 2026 (lib/drafts.js): after a reload or update the Log inquiry popup, the open inquiry's update, eZee number and
+  // contact edit come back, with the list filter and search. The open inquiry is in the address (?id=). An update to an
+  // inquiry someone changed in between is dropped with a warning.
+  draft: {
+    name: 'sales-leads', label: 'the inquiry',
+    when() { const d = this.salesDraft(); return d.typed || d.filter !== 'all' || !!d.search ? d : null; },
+    save() { return this.salesDraft(); },
+    ready() { return !this.loading; },
+    sending() { return this.busy; },
+    quiet(d) { return !d.typed; },
+    stamp(d) { const x = d || this.salesDraft(); return x.lead && this.lead?.id === x.lead ? this.lead.updated || '' : ''; },
+    async restore(d) {
+      this.filter = d.filter || 'all'; this.search = d.search || '';
+      if (d.form) { if (!this.newOpen) await this.openNew(); Object.assign(this.form, d.form); }
+      if (d.lead && this.lead?.id === d.lead) {
+        if (d.upd) this.upd = { ...this.upd, ...d.upd };
+        this.ezeeAdd = d.ezeeAdd || '';
+        if (d.edit) { this.startEdit(); Object.assign(this.edit, d.edit); }
+      }
+    },
+    discard() {
+      if (this.newOpen && this.newStart) this.form = JSON.parse(this.newStart);
+      if (this.lead) { this.discardUpdate(); this.ezeeAdd = ''; this.editing = false; }
+    }
+  },
   data() {
     return {
       nextOpen: false, histOpen: false, STATUS, FILTERS, SOURCES, PICKABLE,
@@ -354,6 +379,14 @@ export default {
   },
   methods: {
     depositOf, leaseLabel, bookingNights,
+    // What a draft keeps (lib/drafts.js): typed = something worth a "Restored" note
+    salesDraft() {
+      const form = this.newOpen && JSON.stringify(this.form) !== this.newStart ? this.form : null;
+      const onLead = this.view === 'lead' && !!this.lead;
+      const upd = onLead && this.updDirty ? this.upd : null, ezeeAdd = onLead ? this.ezeeAdd.trim() : '', edit = onLead && this.editing ? this.edit : null;
+      return { filter: this.filter, search: this.search, form, lead: onLead && (upd || ezeeAdd || edit) ? this.lead.id : '', upd, ezeeAdd, edit,
+        typed: !!(form || upd || ezeeAdd || edit) };
+    },
     discardUpdate() { const l = this.lead; this.upd = { assignedToUid: l.assignedToUid || '', status: l.status, note: '' }; this.formError = ''; },
     // Everyone who should hear about a new inquiry or a status change
     // (the roles must match NOTIFY_ROLES / the Firestore rules)

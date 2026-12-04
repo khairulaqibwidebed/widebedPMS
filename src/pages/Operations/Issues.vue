@@ -475,6 +475,37 @@ export default {
   beforeCreate() { TAGS = tagsNow(); },
   mixins: [liveMixin],
   components: { FormField, Avatar, ComboInput, OptionPicker, UploadFile, FileViewer, PeoplePicker, ConfirmReason },
+  // 4 Dec 2026 (lib/drafts.js): after a reload or update these come back: the search and filters, a half-typed New ticket,
+  // and on an open ticket (?id=) the comment being typed (not its picked files) and any open Edit, Tags, Move to On-site,
+  // Mark completed or Delete form. If the ticket changed since, those ticket forms are dropped with a warning.
+  // (The data field `draft` below is the comment box; this option is separate.)
+  draft: {
+    name: 'issues', label: 'the ticket',
+    when() { const d = this.draftOf(); return !!(d.search || d.raise || d.comment || d.edit || d.toCust || d.tagEdit || d.done || d.del); },
+    save() { return this.draftOf(); },
+    stamp(d) {
+      const x = d || this.draftOf();
+      if (!(x.edit || x.toCust || x.tagEdit || x.done || x.del) || !x.ticketId) return '';
+      return this.ticket?.id === x.ticketId ? `${this.ticket.status}:${this.ticket.updatedIso || ''}` : 'gone';
+    },
+    quiet(d) { return !(d.raise || d.comment || d.edit || d.toCust || d.tagEdit || d.done || d.del); },
+    ready() { return !this.loading; },
+    sending() { return this.busy || !!this.draft?.sending; },
+    restore(d) {
+      if (d.search) this.search = d.search;
+      if (d.filter) this.filter = d.filter;
+      if (d.tagFilter != null) this.tagFilter = d.tagFilter;
+      if (d.raise && this.canRaise) { this.openRaise(); Object.assign(this.raise, d.raise, { error: '' }); }
+      if (!this.ticket || this.ticket.id !== d.ticketId) return;
+      if (d.comment) Object.assign(this.draft, d.comment);
+      if (d.edit) { this.openEdit(); Object.assign(this.edit, d.edit, { error: '' }); }
+      else if (d.toCust) { this.openToCustomer(); Object.assign(this.toCust, d.toCust, { error: '' }); }
+      else if (d.tagEdit) { this.openTags(); Object.assign(this.tagEdit, d.tagEdit, { error: '' }); }
+      else if (d.done) { this.openDone(); if (this.doneForm && d.done.form) Object.assign(this.doneForm, d.done.form); }
+      else if (d.del) { this.openDelete(); Object.assign(this.del, d.del, { error: '' }); }
+    },
+    discard() { this.raise = null; this.edit = null; this.toCust = null; this.tagEdit = null; this.confirmDone = false; this.del = null; if (this.draft) { this.draft.text = ''; this.draft.links = []; } }
+  },
   data() {
     return {
       TAGS, STATUS, FILTERS, TYPE_LABEL, TYPE_ICON, TYPE_TABS, typeTab: readTypeTab(), myRole, canRaise: canWrite, canDelete: isDirector, del: null,
@@ -516,6 +547,19 @@ export default {
     kpiGo(key, ref = 'list') { if (key) this.filter = key; this.$nextTick(() => this.$refs[ref]?.scrollIntoView({ behavior: 'smooth', block: 'start' })); },
     roleTint,
     newDraft() { return { text: '', links: [], files: [], adding: false, linkName: '', linkUrl: '', error: '', sending: null }; },
+    // 4 Dec 2026: what the page keeps after a reload (the draft option above); only parts that have something in them
+    draftOf() {
+      const strip = o => { if (!o) return null; const { error, ...rest } = o; return rest; };
+      const r = this.raise, c = this.draft;
+      return {
+        search: this.search, filter: this.filter, tagFilter: this.tagFilter, ticketId: this.ticket?.id || '',
+        raise: r && (r.title.trim() || r.body.trim() || r.unit.trim() || r.property.trim() || (r.links || []).length) ? strip(r) : null,
+        comment: this.ticket && c && (c.text.trim() || (c.links || []).length) ? { text: c.text, links: c.links } : null,
+        edit: this.ticket ? strip(this.edit) : null, toCust: this.ticket ? strip(this.toCust) : null, tagEdit: this.ticket ? strip(this.tagEdit) : null,
+        done: this.ticket && this.confirmDone ? { form: this.doneForm } : null,
+        del: this.ticket && this.del?.reason?.trim() ? strip(this.del) : null
+      };
+    },
     async route() {
       const id = this.$route.query.id;
       try {

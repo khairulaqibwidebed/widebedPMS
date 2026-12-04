@@ -376,6 +376,31 @@ function blankForm() {
 
 export default {
   components: { RefreshButton, FileViewer, FormulaInfo, OptionPicker },
+  // 4 Dec 2026 (lib/drafts.js): after a reload or update the open agent (and its tab) opens again, and an unsaved add or
+  // edit comes back. The bank account holder and number are never kept (an edit reads them again). An edit is dropped
+  // with a warning if someone saved the agent in between.
+  draft: {
+    name: 'agents', label: 'the agent',
+    when() { return !!(this.drawer || this.search || this.filter !== 'all'); },
+    save() {
+      const dr = this.drawer, edit = dr?.mode === 'edit' && this.dirty();
+      const f = edit ? Object.fromEntries(Object.entries(this.f).filter(([k]) => !['holder', 'accountNo', 'error', 'bankLoading', 'uploading', 'pct', 'commStart'].includes(k))) : null;
+      return { filter: this.filter, search: this.search, id: dr ? dr.agent?.id || '' : null, mode: dr?.mode || '', tab: dr?.mode === 'view' ? dr.tab : '', f };
+    },
+    ready() { return !this.loading; },
+    sending() { return this.busy; },
+    quiet(d) { return !d.f; },
+    stamp(d) { const x = d || this.$options.draft.save.call(this); const a = x.f && x.id ? this.agents.find(y => y.id === x.id) : null; return a?.updatedAt?.seconds || ''; },
+    async restore(d) {
+      this.filter = d.filter || 'all'; this.search = d.search || '';
+      if (d.id == null) return;
+      const a = d.id ? this.agents.find(x => x.id === d.id) : null;
+      if (d.id && !a) return;
+      if (d.mode === 'view' && a) { await this.openView(a); if (d.tab) this.drawer.tab = d.tab; return; }
+      if (d.mode === 'edit') { await this.openForm(a); if (d.f) Object.assign(this.f, d.f); }
+    },
+    discard() { if (this.drawer?.mode === 'edit') this.openForm(this.drawer.agent); }
+  },
   data() {
     return { VIEW_TABS, RULE_STEPS, STATUS_PILL, STATUS_LABEL, lines: null, pay: { line: null }, AGENCIES, BANKS, SIDES, branchList: [], isBD: me.role === 'branchDirector', agents: [], loading: true, busy: false, error: '', okMsg: '', filter: 'all', search: '', drawer: null, f: blankForm() };
   },

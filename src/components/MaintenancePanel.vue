@@ -186,6 +186,34 @@ export default {
   components: { OptionPicker, SkeletonRows },
   props: { propertyId: { type: String, default: '' }, propertyName: { type: String, default: '' }, month: { type: String, required: true } },
   emits: ['charged'],
+  // 4 Dec 2026 (lib/drafts.js): after a reload or update the filter, search, open ticket and the charges typed in the rows
+  // (WB Charge, Invoice No., cost, reason) come back. A row is only put back if the ticket is still in the same state
+  // (not charged, or charged, as when it was typed); one charged by someone else meanwhile is left as it is now.
+  draft: {
+    name() { return `maintenance:${this.propertyId}:${this.month}`; },
+    label: 'maintenance charges',
+    when() { return !!(this.search || this.detail || this.filter !== 'pending' || Object.keys(this.typedRows()).length); },
+    save() {
+      return { filter: this.filter, search: this.search, detailId: this.detail?.id || '', rows: this.typedRows(),
+        purge: this.purge?.reason ? { reason: this.purge.reason } : null };
+    },
+    quiet(d) { return !Object.keys(d.rows || {}).length && !d.purge; },
+    ready() { return !this.loading; },
+    sending() { return this.busy; },
+    restore(d) {
+      this.filter = d.filter || 'pending'; this.search = d.search || '';
+      for (const [id, saved] of Object.entries(d.rows || {})) {
+        const t = this.tickets.find(x => x.id === id);
+        if (!t || this.isCharged(t) !== saved.charged) continue;
+        if (saved.charged) this.startEdit(t);
+        const { charged, ...vals } = saved;
+        Object.assign(this.row(t), vals);
+      }
+      const t = d.detailId && this.tickets.find(x => x.id === d.detailId);
+      if (t) { this.detail = t; if (d.purge && this.isDirector) this.purge = { id: t.id, t, reason: d.purge.reason, error: '' }; }
+    },
+    discard() { this.rows = {}; this.purge = null; }
+  },
   data() { return { me: useSession(), FILTERS, PILL, EMPTY, MAINT_STATUS, filter: 'pending', detail: null, search: '', tickets: [], rows: {}, locked: {}, loading: true, busy: false, error: '', okMsg: '', moreOpen: false, purge: null, sheetFailed: false, sheetChecked: false,
     sheets: [], sheetBusy: '', sheetNote: '', sheetTimer: null, sheetLinks: {} }; },
   computed: { year() { return this.month.slice(0, 4); }, allProps() { return this.propertyId === 'all'; }, isDirector() { return ['director', 'branchDirector'].includes(this.me.role); }, nextYear() { return String(new Date().getFullYear() + 1); }, sheetLinked() { return this.sheets.length > 0 && !this.sheetFailed; } },   // 'all': the page's All properties
@@ -199,6 +227,18 @@ export default {
   methods: {
     amt, dmy, monthName,
     isCharged(t) { return t.billing?.status === 'charged'; },
+    // 4 Dec 2026: rows with something typed, by ticket id (drafts)
+    typedRows() {
+      const out = {};
+      for (const [id, r] of Object.entries(this.rows)) {
+        const t = this.tickets.find(x => x.id === id);
+        if (!t || !r) continue;
+        const charged = this.isCharged(t);
+        if (charged ? !r.editing : !(String(r.wb ?? '') || String(r.inv ?? '') || String(r.cost ?? ''))) continue;
+        out[id] = { charged, wb: r.wb, inv: r.inv, cost: r.cost, reason: r.reason, editing: r.editing };
+      }
+      return out;
+    },
     st(t) { return maintStatus(t); },
     // Click anywhere on a table row opens the ticket popup (the Pending row's inputs and Save button still work as usual)
     closeDetail() { this.purge = null; const t = this.detail; if (t && this.isCharged(t) && this.rows[t.id]?.editing) delete this.rows[t.id]; this.detail = null; },

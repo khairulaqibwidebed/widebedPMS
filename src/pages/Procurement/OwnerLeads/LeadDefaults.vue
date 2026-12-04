@@ -81,6 +81,7 @@
 // Owner Leads > Defaults (/Procurement/listing-flow/defaults), 16 Nov 2026. Directors only.
 // The Operations Setup rows and the Marketing checklist that every NEW listing starts with (config/ownerLeadDefaults,
 // read by createListing in lib/owner-leads.js). Listings already started keep their own rows.
+import { isUpdating } from '@/lib/drafts.js';
 import { loadLeadDefaults, saveLeadDefaults, SETUP_DEFAULT, MK_DEFAULT, mkGroupOf, lineId, errText } from '@/lib/owner-leads.js';
 import { askConfirm } from '@/lib/confirm.js';
 
@@ -95,6 +96,18 @@ const rowsOf = d => ({
 const snap = l => JSON.stringify({ s: l.setup.map(x => [x.key, x.title.trim(), x.kind]), m: l.marketing.map(x => [x.title.trim(), (x.group || '').trim()]) });
 
 export default {
+  // 4 Dec 2026 (lib/drafts.js): unsaved changes to the lists come back after a reload or update; dropped with a warning
+  // if someone saved the defaults in between.
+  draft: {
+    name: 'lead-defaults', label: 'the listing defaults',
+    when() { return this.dirty || !!(this.adding.setup.trim() || this.adding.marketing.trim()); },
+    save() { return { lists: this.lists, tab: this.tab, adding: this.adding }; },
+    ready() { return !this.loading; },
+    sending() { return this.busy; },
+    stamp() { return this.meta?.updatedAt?.seconds || ''; },
+    restore(d) { this.lists = d.lists; this.tab = d.tab || 'setup'; this.adding = { setup: '', marketing: '', ...d.adding }; this.catsFromRows(); },
+    discard() { this.lists = rowsOf(this.meta); this.catsFromRows(); this.adding = { setup: '', marketing: '' }; }
+  },
   data() { return { BOXES, tab: 'setup', lists: { setup: [], marketing: [] }, adding: { setup: '', marketing: '' }, mkCats: [], catName: '', drag: null, over: null, start: '', loading: true, busy: false, error: '', okMsg: '', meta: null }; },
   computed: {
     dirty() { return !this.loading && snap(this.lists) !== this.start; },
@@ -115,7 +128,7 @@ export default {
     return askConfirm({ title: 'Leave without saving?', message: 'Your changes to the defaults will be lost.', confirmText: 'Leave', danger: true });
   },
   methods: {
-    warn(e) { if (!this.dirty) return; e.preventDefault(); e.returnValue = ''; },
+    warn(e) { if (isUpdating() || !this.dirty) return; e.preventDefault(); e.returnValue = ''; },
     add(k) { const t = this.adding[k].trim(); if (!t) return; this.lists[k].push({ id: lineId(), title: t, kind: '' }); this.adding[k] = ''; },
     reset(k) {
       this.lists[k] = k === 'setup' ? SETUP_DEFAULT.map(x => ({ id: lineId(), key: x.key, title: x.title, kind: x.kind || '' })) : MK_DEFAULT.map(t => ({ id: lineId(), title: t, group: mkGroupOf({ title: t }), kind: '' }));

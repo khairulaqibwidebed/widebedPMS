@@ -338,6 +338,8 @@
 </template>
 
 <script setup>
+import { useDraft, until } from '@/lib/drafts.js';
+import { nextTick } from 'vue';
 import { ref, reactive, computed, watch, onMounted } from 'vue';
 import FormField from '@/components/FormField.vue';
 import RatingPicker from '@/components/RatingPicker.vue';
@@ -653,6 +655,56 @@ async function reopenForDiscussion() {
 }
 
 
+
+// 4 Dec 2026 (lib/drafts.js): after a reload or update the quarter and tab, your unsubmitted self-ratings and dates,
+// the KPI being added or edited and an open review come back
+const myTyped = () => Object.fromEntries(myAssignments.value.filter(a => {
+  const d = drafts[a.id], s = mySubs.value[a.id];
+  return d && ((d.selfRating ?? null) !== (s?.selfRating ?? null) || (d.completionTimestamp || '') !== (s?.completionTimestamp || ''));
+}).map(a => [a.id, { selfRating: drafts[a.id].selfRating, completionTimestamp: drafts[a.id].completionTimestamp }]));
+const kpiNow = () => {
+  const p = employeeKpis.value, r = reviewing.value, x = assignForm.value;
+  const adding = p && (editingId.value || x.title || x.description || x.target || x.weightage || x.deadline || x.completionCriteria);
+  const mine = myTyped();
+  return { quarterId: quarterId.value, tab: tab.value, mine,
+    emp: p ? { id: p.employeeId, editingId: editingId.value, form: adding ? x : null } : null,
+    review: r ? { id: r.assignment.id, rating: reviewRating.value } : null,
+    typed: !!(adding || r || Object.keys(mine).length) };
+};
+useDraft({
+  name: 'kpi', label: 'KPIs',
+  save: kpiNow,
+  stamp: d => {
+    const x = d || kpiNow(), id = x.review?.id || x.emp?.editingId;
+    const r = id && allRows.value.find(y => y.assignment.id === id);
+    const a = r?.assignment, s = r?.submission;
+    // another quarter is checked after it has loaded (restore finds nothing if the KPI is gone)
+    return id && x.quarterId === quarterId.value ? JSON.stringify(a ? [a.title, a.weightage, s?.status, s?.directorRating] : '-') : '';
+  },
+  ready: () => !loading.value, sending: () => saving.value,
+  quiet: d => !d.typed,
+  async restore(d) {
+    if (d.quarterId && d.quarterId !== quarterId.value && quarters.value.some(q => q.id === d.quarterId)) {
+      quarterId.value = d.quarterId; await nextTick(); await until(() => !loading.value);
+    }
+    if (d.quarterId !== quarterId.value) return;
+    tab.value = d.tab;
+    for (const [id, v] of Object.entries(d.mine || {})) if (drafts[id]) Object.assign(drafts[id], v);
+    const p = d.emp && participants.value.find(y => y.employeeId === d.emp.id);
+    if (p) {
+      openEmployeeKpis(p);
+      const a = d.emp.editingId && allRows.value.find(y => y.assignment.id === d.emp.editingId)?.assignment;
+      if (a) startEdit(a);
+      if (d.emp.form && (a || !d.emp.editingId)) assignForm.value = d.emp.form;
+    }
+    const row = d.review && allRows.value.find(y => y.assignment.id === d.review.id);
+    if (row) { await openReview(row); reviewRating.value = d.review.rating; }
+  },
+  discard() {
+    reviewing.value = null; employeeKpis.value = null; startAdd();
+    for (const a of myAssignments.value) { const s = mySubs.value[a.id]; if (drafts[a.id]) Object.assign(drafts[a.id], { selfRating: s?.selfRating ?? null, completionTimestamp: s?.completionTimestamp || '' }); }
+  }
+});
 </script>
 
 <style scoped>
