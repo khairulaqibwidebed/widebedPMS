@@ -72,7 +72,7 @@
               <tr v-for="d in WEEKDAYS" :key="d">
                 <td><b>{{ DAY_LONG[d] }}</b></td>
                 <td>
-                  <div class="wd-seg" role="group" :aria-label="`${DAY_LONG[d]}: working or rest`">
+                  <div class="seg slide light inline wd-seg" role="group" :aria-label="`${DAY_LONG[d]}: working or rest`">
                     <button type="button" :class="{ on: draft[d].on }" :aria-pressed="String(draft[d].on)" @click="draft[d].on = true">Work</button>
                     <button type="button" :class="{ on: !draft[d].on }" :aria-pressed="String(!draft[d].on)" @click="draft[d].on = false">Rest</button>
                   </div>
@@ -380,7 +380,7 @@ export default {
 /* The selected card is tinted with --accent-soft, the same as a working-day chip, so chips there get a white face and an outline. */
 .wd-item.on .wd-d.w { background: var(--card, #fff); box-shadow: inset 0 0 0 1px var(--accent); }
 .wd-item.on .wd-d.r { background: rgba(0, 0, 0, .05); }
-.wd-next-label { margin-left: 4px; padding: 2px 7px; border-radius: 999px; background: #FDF1DC; color: #8A5A00; font-size: 11px; font-weight: 600; white-space: nowrap; }
+.wd-next-label { margin-left: 4px; padding: 2px 7px; border-radius: 999px; background: var(--amber-soft); color: var(--amber); font-size: 11px; font-weight: 600; white-space: nowrap; }
 .wd-empty { padding: 8px 16px; margin: 0; font-size: 13px; color: var(--muted); }
 .wd-add { padding: 12px 16px 4px; }
 .wd-add-btn { width: 100%; justify-content: center; }
@@ -394,9 +394,8 @@ export default {
 .wd-table td { vertical-align: middle; }
 .wd-time { width: 140px; min-width: 140px; height: 36px; }
 .wd-rules { margin-bottom: 16px; line-height: 1.5; }
-.wd-seg { display: inline-flex; padding: 3px; gap: 2px; border-radius: 8px; background: var(--head); }
-.wd-seg button { border: 0; background: none; height: 30px; padding: 0 12px; border-radius: 6px; font: inherit; font-size: 13px; color: var(--muted); cursor: pointer; }
-.wd-seg button.on { background: var(--card, #fff); color: var(--text, inherit); font-weight: 600; box-shadow: 0 1px 2px rgba(0, 0, 0, .12); }
+/* 4 Dec 2026: Work | Rest is the shared white sliding toggle (.seg.slide.light.inline in app.css) */
+.wd-seg button { padding: 0 12px; }
 .wd-tools { display: flex; flex-wrap: wrap; gap: 8px; padding: 12px 20px; }
 .wd-tools .btn { white-space: normal; height: auto; min-height: 28px; max-width: 100%; }   /* 3 Dec 2026: long labels wrap on phones */
 .table-wrap.wd-table-wrap { border: 0; border-radius: 0; background: none; }

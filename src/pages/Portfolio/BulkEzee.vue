@@ -111,7 +111,7 @@
                 <td><b>{{ x.booking.id }}</b><div class="muted">{{ `${x.booking.guestName || '—'} · ${x.booking.source || '—'} · RM ${amt(x.booking.totalInclTax)}` }}</div></td>
                 <td>{{ x.booking.unitCode || '—' }}<div class="muted">{{ stay(x.booking) }}</div></td>
                 <td>{{ x.row ? 'Cancelled in eZee (no room)' : 'Not in this file' }}<div class="muted">{{ x.why }}</div></td>
-                <td><span class="bz-seg" v-if="!x.locked"><button type="button" :class="{ on: x.choice === 'keep' }" @click="x.choice = 'keep'">Keep</button><button type="button" :class="{ on: x.choice === 'cancel', danger: x.choice === 'cancel' }" @click="x.choice = 'cancel'">Cancel in PMS</button></span>
+                <td><span class="seg inline sm fit bz-seg" v-if="!x.locked"><button type="button" :class="{ on: x.choice === 'keep' }" @click="x.choice = 'keep'">Keep</button><button type="button" :class="{ on: x.choice === 'cancel', danger: x.choice === 'cancel' }" @click="x.choice = 'cancel'">Cancel in PMS</button></span>
                   <span class="pill grey" v-else>Locked</span></td>
               </tr></tbody>
             </table></div>
@@ -132,7 +132,7 @@
                   <div v-for="w in (sec.key === 'ready' ? [] : x.with)" :key="w.kind + w.ref" class="bz-with">{{ `Clashes: ${w.kind === 'offline' ? 'offline booking' : w.kind === 'file' ? 'this file' : 'eZee'} ${w.ref}${w.guest ? ` · ${w.guest}` : ''} · ${dmy(w.arrival)} – ${dmy(w.departure)}` }}</div>
                   <div class="bz-ok" v-if="x.edited?.length && !x.with.length && (sec.key === 'clash' || sec.key === 'cancelled')">No clash after the edit</div>
                 </td>
-                <td v-if="sec.opts" @click.stop><span class="bz-seg"><button v-for="o in sec.opts(x)" :key="o.v" type="button" :class="{ on: x.choice === o.v, danger: o.danger && x.choice === o.v }" @click="x.choice = o.v">{{ o.label }}</button></span>
+                <td v-if="sec.opts" @click.stop><span class="seg inline sm fit bz-seg"><button v-for="o in sec.opts(x)" :key="o.v" type="button" :class="{ on: x.choice === o.v, danger: o.danger && x.choice === o.v }" @click="x.choice = o.v">{{ o.label }}</button></span>
                   <div class="bz-with" v-if="x.choice === 'replace'">{{ `Cancels ${x.with.map(w => w.ref).join(', ')} in the PMS` }}</div>
                   <button type="button" class="link bz-cmp-btn" @click="openCompare(x, sec.key)">Compare and edit</button></td>
                 <td v-if="sec.key !== 'cant'" @click.stop>
@@ -171,7 +171,7 @@
                 <td><b>{{ x.row.resNo }}</b><div class="muted">{{ reportLine(x.row) }}</div></td>
                 <td><div v-for="o in x.offline" :key="o.id">{{ `${o.bookingNo || o.id} · ${o.unitCode || '—'}` }}<div class="muted">{{ `${stay(o)}${o.status === 'pending' ? ' · Awaiting payment' : ''}` }}</div></div></td>
                 <td>{{ x.why }}</td>
-                <td><span class="bz-seg"><button type="button" :class="{ on: !x.go }" @click="x.go = false">Leave</button><button type="button" :class="{ on: x.go, danger: x.go }" @click="x.go = true">Cancel</button></span></td>
+                <td><span class="seg inline sm fit bz-seg"><button type="button" :class="{ on: !x.go }" @click="x.go = false">Leave</button><button type="button" :class="{ on: x.go, danger: x.go }" @click="x.go = true">Cancel</button></span></td>
               </tr></tbody>
             </table></div>
           </section>
@@ -184,7 +184,7 @@
                 <td><b>{{ x.row.resNo }}</b><div class="muted">{{ reportLine(x.row) }}</div></td>
                 <td>{{ `${x.booking.reservationNo} · ${x.booking.unitCode || '—'}` }}<div class="muted">{{ `${x.booking.guestName || '—'} · ${stay(x.booking)} · RM ${amt(x.booking.totalInclTax)}` }}</div></td>
                 <td>{{ x.why }}</td>
-                <td><span class="bz-seg"><button type="button" :class="{ on: !x.go }" @click="x.go = false">Leave</button><button type="button" :class="{ on: x.go, danger: x.go }" @click="x.go = true">Cancel</button></span></td>
+                <td><span class="seg inline sm fit bz-seg"><button type="button" :class="{ on: !x.go }" @click="x.go = false">Leave</button><button type="button" :class="{ on: x.go, danger: x.go }" @click="x.go = true">Cancel</button></span></td>
               </tr></tbody>
             </table></div>
           </section>
@@ -221,7 +221,7 @@
     </template>
 
     <!-- 24 Nov 2026: the New booking form for one eZee row (the same form as Portfolio > Bookings > + New booking) -->
-    <div class="modal-back" v-if="form" @click.self="closeForm">
+    <div class="modal-back" v-if="form" @click.self="closeForm" v-esc="closeForm">
       <div class="modal bz-form-modal" role="dialog" aria-modal="true" aria-label="New booking from eZee">
         <div class="bz-form-head"><span><b>{{ form.prefill.fillId ? `Fill in ${fillTarget(form.x)?.ref || form.prefill.fillId} · eZee ${form.prefill.ezeeNo}` : `New booking · eZee ${form.prefill.ezeeNo}` }}</b>
             <span class="muted bz-small" v-if="!form.now && queue.length">{{ ` · row ${queueAt(form) + 1} of ${queue.length} to fill in` }}</span></span>
@@ -236,7 +236,7 @@
     </div>
 
     <!-- Review one row: the system's record next to the file's, what will change, and the file's details can be edited -->
-    <div class="modal-back" v-if="cmp" @click.self="cmp = null">
+    <div class="modal-back" v-if="cmp" @click.self="cmp = null" v-esc="() => { cmp = null }">
       <div class="modal bz-modal bz-cmp-modal" role="dialog" aria-modal="true" aria-labelledby="bzCmpTitle">
         <h2 id="bzCmpTitle">{{ `${cmp.x.r.docId} · ${cmpTitle}` }}</h2>
         <p class="muted" style="margin:-6px 0 12px">{{ cmpLead }}</p>
@@ -276,7 +276,7 @@
     </div>
 
     <!-- The last check before anything is written: every property in one list -->
-    <div class="modal-back" v-if="confirming" @click.self="confirming = false">
+    <div class="modal-back" v-if="confirming" @click.self="confirming = false" v-esc="() => { confirming = false }">
       <div class="modal bz-modal" role="dialog" aria-modal="true" aria-labelledby="bzConfirmTitle">
         <template v-if="isNew">
           <h2 id="bzConfirmTitle">{{ `${isMonth ? 'Apply' : 'Save'} ${count} ${count === 1 ? 'change' : 'changes'} to ${ready.length} ${ready.length === 1 ? 'property' : 'properties'}?` }}</h2>
@@ -1053,10 +1053,9 @@ export default {
 .bz-group.amber > header { background: var(--amber-soft); } .bz-group.green > header { background: var(--green-soft); } .bz-group.grey > header { background: var(--chip); }
 .bz-group .table-wrap { border: 0; border-radius: 0; }
 .bz-more { margin: 0.5rem 1rem 0.875rem; }
-.bz-seg { display: inline-flex; border: 1px solid var(--border); border-radius: 0.5rem; overflow: hidden; }
-.bz-seg button { border: 0; background: var(--surface); padding: 0.375rem 0.625rem; font: inherit; font-size: 0.75rem; font-weight: 600; color: var(--text-2); cursor: pointer; min-height: 2rem; white-space: nowrap; }
-.bz-seg button.on { background: var(--accent); color: #fff; }
-.bz-seg button.on.danger { background: var(--danger); }
+/* Keep | Cancel and Skip | Replace | Add: the shared toggle, small, each option its own width (.seg.inline.sm.fit in app.css,
+   4 Dec 2026). A destructive pick (.danger) turns danger red. */
+.bz-seg button { font-weight: 600; }
 .bz-foot { position: sticky; bottom: 0; display: flex; justify-content: space-between; align-items: center; gap: 0.75rem; flex-wrap: wrap; padding: 0.75rem 0; background: var(--bg); }
 .bz-bar { height: 0.375rem; border-radius: 0.1875rem; background: var(--chip); margin-top: 0.625rem; overflow: hidden; } .bz-bar span { display: block; height: 100%; background: var(--accent); transition: width .3s; }
 .bz-modal { max-width: 38.75rem; }

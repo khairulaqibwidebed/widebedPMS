@@ -186,7 +186,7 @@
     </section>
 
     <!-- Fix a booking row that has a problem -->
-    <div class="modal-back" v-if="fix" @click.self="fix = null">
+    <div class="modal-back" v-if="fix" @click.self="fix = null" v-esc="() => { fix = null }">
       <div class="modal" role="dialog" aria-label="Fix this row">
         <h2 style="margin:0 0 4px">{{ `Fix row ${fix.row.line}` }}</h2>
         <p class="help" style="margin:0 0 14px">{{ fix.row.note }}</p>

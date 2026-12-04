@@ -35,7 +35,7 @@
             <small class="help" v-else>{{ usedText(f) }}</small>
             <small class="bad-text" v-if="problemOf(f)">{{ problemOf(f) }}</small>
           </div>
-          <div class="mini-seg" role="group" :aria-label="`${f.label} charged`">
+          <div class="seg slide inline mini-seg" role="group" :aria-label="`${f.label} charged`">
             <button type="button" :class="{ on: f.kind === 'oneOff' }" :aria-pressed="String(f.kind === 'oneOff')" @click="f.kind = 'oneOff'">One-off</button>
             <button type="button" :class="{ on: f.kind === 'monthly' }" :aria-pressed="String(f.kind === 'monthly')" @click="f.kind = 'monthly'">Monthly</button>
           </div>
@@ -221,10 +221,8 @@ export default {
 .fs-name { min-width: 0; }
 .fs-name input { width: 100%; }
 .fs-name small { display: block; margin-top: 4px; }
-.mini-seg { display: inline-grid; grid-auto-flow: column; background: var(--chip); border-radius: 8px; padding: 3px; }
-.mini-seg button { border: 0; background: none; height: 30px; padding: 0 10px; border-radius: 6px; font-size: 12.5px; font-weight: 500; color: var(--text-2); white-space: nowrap; }
-.mini-seg button.on { background: var(--accent); color: #fff; font-weight: 600; }
-.mini-seg button:not(.on):hover { color: var(--accent); }
+/* One-off | Monthly: the shared red sliding toggle (.seg.slide.inline in app.css, 4 Dec 2026) */
+.mini-seg button { padding: 0 10px; }
 .fs-c { text-align: center; }
 .fs-tick { width: 18px; height: 18px; margin-top: 8px; accent-color: var(--accent); }
 .fs-def { min-width: 150px; }

@@ -266,7 +266,7 @@ export default {
 /* Main content area sits next to the sidebar and scrolls independently */
 .main {flex: 1;display: flex;flex-direction: column;min-width: 0; /* Prevents flex children from pushing wider than screen */height: 100vh;height: 100dvh;overflow-y: auto;}
 /* Fixed/sticky topbar height */
-.topbar {height: var(--topbar-h);flex-shrink: 0;display: flex;align-items: center;padding: 0 20px;background: #fff;border-bottom: 1px solid rgba(128, 128, 128, 0.2);position: sticky;top: 0;z-index: 10;}
+.topbar {height: var(--topbar-h);flex-shrink: 0;display: flex;align-items: center;padding: 0 20px;background: var(--surface);border-bottom: 1px solid rgba(128, 128, 128, 0.2);position: sticky;top: 0;z-index: 10;}
 /* Global content container for all views */
 /* Fills the space beside the sidebar (open or collapsed) and stays centred; only very wide screens hit the cap.
    Side padding grows with the screen so big monitors don't look cramped at the edges. */
@@ -342,7 +342,7 @@ main.content {flex: 1;width: 100%;max-width: none;margin: 0;padding: clamp(20px,
 
 /* Neo's Notification: */
 .bell-btn {position: relative;}
-.notification-dot {position: absolute;top: 8px;right: 8px;width: 8px;height: 8px;background-color: #e53935;border-radius: 50%;border: 2px solid #fff;}
+.notification-dot {position: absolute;top: 8px;right: 8px;width: 8px;height: 8px;background-color: #e53935;border-radius: 50%;border: 2px solid var(--surface);}
 
 /* Drawer (half screen, tablet, phone): dvh so the pinned button is not hidden under the browser's address bar; keep clear of the home bar. */
 @media (max-width: 1024px) {

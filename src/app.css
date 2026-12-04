@@ -63,14 +63,20 @@ button { font: inherit; cursor: pointer; -webkit-tap-highlight-color: transparen
   height: 2.375rem; padding: 0 1rem; border-radius: 0.625rem; border: 1px solid var(--border);
   background: var(--surface); color: var(--text); font-weight: 600; white-space: nowrap;
   transition: background var(--fast), border-color var(--fast), color var(--fast), transform var(--fast); }
-.btn:active:not(:disabled) { transform: translateY(1px); }
+/* 4 Dec 2026: pressing a button pushes it in a little (1px down, 2% smaller) so every click visibly lands */
+.btn:active:not(:disabled) { transform: translateY(1px) scale(.98); }
 @media (hover: hover) { .btn:not(.btn-primary):not(.btn-danger):not(.btn-navy):hover:not(:disabled) { background: var(--accent-soft); border-color: var(--accent); color: var(--accent); } }
 .btn:not(.btn-primary):not(.btn-danger):not(.btn-navy):focus-visible:not(:disabled) { background: var(--accent-soft); border-color: var(--accent); color: var(--accent); }
 .btn-danger { background: var(--danger); border-color: var(--danger); color: #fff; }
-.btn-danger:hover { background: color-mix(in srgb, var(--danger) 86%, #000); border-color: color-mix(in srgb, var(--danger) 86%, #000); }
+/* 4 Dec 2026: hover colours only for a real mouse (hover: hover). On a phone the darker colour used to stay stuck after a tap. */
+@media (hover: hover) { .btn-danger:hover:not(:disabled) { background: color-mix(in srgb, var(--danger) 86%, #000); border-color: color-mix(in srgb, var(--danger) 86%, #000); } }
 .bell-btn { padding: 0; width: 2.5rem; height: 2.5rem; display: inline-flex; align-items: center; justify-content: center; }
 .btn-primary { background: var(--accent); border-color: var(--accent); color: #fff; }
-.btn-primary:hover { background: color-mix(in srgb, var(--accent) 86%, #000); border-color: color-mix(in srgb, var(--accent) 86%, #000); }
+@media (hover: hover) { .btn-primary:hover:not(:disabled) { background: color-mix(in srgb, var(--accent) 86%, #000); border-color: color-mix(in srgb, var(--accent) 86%, #000); } }
+/* Touch screens get the same darker colour while the finger is down, instead of hover */
+.btn-primary:active:not(:disabled) { background: color-mix(in srgb, var(--accent) 80%, #000); border-color: color-mix(in srgb, var(--accent) 80%, #000); }
+.btn-danger:active:not(:disabled) { background: color-mix(in srgb, var(--danger) 80%, #000); border-color: color-mix(in srgb, var(--danger) 80%, #000); }
+@media (prefers-reduced-motion: reduce) { .btn:active:not(:disabled) { transform: none; } }
 .btn:disabled { opacity: .55; cursor: not-allowed; }
 .link { color: var(--accent); font-size: 0.8125rem; font-weight: 500; }
 .link:hover { text-decoration: underline; }
@@ -474,6 +480,11 @@ body:has(.drawer) .modal-back { z-index: 52; }
 .seg.slide:not(:has(> button.on))::before { opacity: 0; }
 .seg.slide button, .seg.slide button.on { background: none; box-shadow: none; transition: color .2s; }
 .seg.slide button.on { color: #fff; }
+/* 4 Dec 2026: one weight for picked and not picked, so the toggle never changes width when you click it */
+.seg.slide button { font-weight: 600; }
+/* 4 Dec 2026: .seg.slide.light = a white button slides instead of the red one (view switches: Week/Month, Work/Rest) */
+.seg.slide.light::before { background: var(--surface); box-shadow: 0 1px 2px rgba(0,0,0,.1), 0 1px 6px rgba(0,0,0,.06); }
+.seg.slide.light button.on { color: var(--text); }
 @media (prefers-reduced-motion: reduce) { .seg.slide::before { transition: none; } }
 .side-grid { display: grid; grid-template-columns: minmax(0,1fr) 20rem; gap: 1.25rem; align-items: start; }
 .kv { display: flex; justify-content: space-between; gap: 0.75rem; padding: 0.4375rem 0; font-size: 0.8125rem; }
@@ -716,7 +727,17 @@ label.req::after { content: ' *'; color: #D93025; font-weight: 700; }
   .btn { min-height: 2.75rem; }
   .input:not(textarea), .select { min-height: 2.75rem; }
   .nav-item { height: 2.75rem; }
-  .icon-btn { width: 2.5rem; height: 2.5rem; }
+  .icon-btn { width: 2.75rem; height: 2.75rem; }
+  /* 4 Dec 2026: the rest of the shared buttons get finger-size too (44px; a toggle's options 40px inside its 4px frame) */
+  .seg button, .seg.inline button { min-height: 2.5rem; }
+  .pill-btn, .act-pill { min-height: 2.75rem; }
+  .pg { min-width: 2.75rem; min-height: 2.75rem; }
+  /* Tiny icon buttons keep their look; an invisible 44px area around them takes the tap */
+  .toast-x, .view-chev, .pw button { position: relative; }
+  .pw button { position: absolute; }
+  .toast-x::after, .view-chev::after, .pw button::after { content: ""; position: absolute; left: 50%; top: 50%; width: 2.75rem; height: 2.75rem; transform: translate(-50%, -50%); }
+  /* No 300ms wait or grey flash when a button is tapped */
+  .btn, .seg button, .icon-btn, .pill-btn, .act-pill, .pg, .toast-x, .view-chev { touch-action: manipulation; -webkit-tap-highlight-color: transparent; }
 }
 
 /* Shown only in phone cards (e.g. the unit next to the ticket number) */
@@ -848,6 +869,15 @@ td.chev-col { width: 1%; padding-left: 0; text-align: right; white-space: nowrap
 .seg.inline button { height: 30px; padding: 0 14px; white-space: nowrap; }
 .seg.inline.slide::before { top: 3px; bottom: 3px; left: 3px; width: calc((100% - 6px) / 2); }
 .seg.inline.slide:has(> button:nth-child(3))::before { width: calc((100% - 6px) / 3); }
+.seg.inline.slide:has(> button:nth-child(4))::before { width: calc((100% - 6px) / 4); }
+/* 4 Dec 2026: .seg.inline.sm = the small version for table rows (Keep / Cancel, Work / Rest) */
+.seg.inline.sm button { height: 26px; padding: 0 10px; font-size: 0.75rem; }
+/* .seg .danger = the picked option is a destructive one (Cancel a booking): the highlight turns danger red */
+.seg button.on.danger { background: var(--danger); color: #fff; }
+.seg.slide button.on.danger { background: none; }
+.seg.slide:has(> button.on.danger)::before { background: var(--danger); }
+/* .seg.fit = options keep their own width (long and short labels side by side); no slide with it */
+.seg.fit { grid-auto-columns: auto; }
 
 /* Cards and tables: rounder corners follow --radius; rows open and close smoothly */
 .table-wrap { border-radius: var(--radius); }

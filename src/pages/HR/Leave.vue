@@ -453,7 +453,7 @@ export default {
 .lv-block { display: block; }
 .lv-table td { vertical-align: top; }
 .lv-note { max-width: 260px; overflow-wrap: anywhere; font-size: 13px; }
-.lv-wait td { background: #fffbf0; }
+.lv-wait td { background: var(--amber-soft); }
 .lv-acts { white-space: nowrap; text-align: right; }
 .lv-acts .btn + .btn { margin-left: 6px; }
 .lv-answer td { background: var(--accent-soft); }
@@ -470,7 +470,7 @@ export default {
 .lv-days td { vertical-align: top; }
 .lv-in { width: 100%; max-width: 120px; height: 38px; text-align: center; font-weight: 600; }
 .lv-used { display: block; font-size: 11px; color: var(--muted); margin-top: 4px; white-space: nowrap; }
-.lv-dirty td { background: #fffbf0; }
+.lv-dirty td { background: var(--amber-soft); }
 .lv-types { max-width: 760px; }
 .lv-type { display: flex; align-items: center; gap: 10px; padding: 8px 0; border-bottom: 1px solid var(--line, var(--border)); }
 .lv-type .input { flex: 1; height: 38px; }

@@ -27,7 +27,7 @@
           <div class="hk-cap-row" v-for="r in shownOf(s.key)" :key="r.id" :class="{ changed: changed(r) }">
             <span class="hk-cap-name" :title="r.name">{{ r.name }}
               <small class="hk-soft" v-if="r.dayCount">{{ r.dayCount }} day{{ r.dayCount === 1 ? '' : 's' }} set differently on Today</small></span>
-            <div class="hk-cap-seg" :class="{ soft: r.mode === 'soft' }" role="group" :aria-label="'Rule for ' + r.name">
+            <div class="seg slide inline hk-cap-seg" role="group" :aria-label="'Rule for ' + r.name">
               <button type="button" :class="{ on: r.mode === 'hard' }" :aria-pressed="String(r.mode === 'hard')" @click="r.mode = 'hard'">Hard</button>
               <button type="button" :class="{ on: r.mode === 'soft' }" :aria-pressed="String(r.mode === 'soft')" @click="r.mode = 'soft'">Soft</button>
             </div>
@@ -155,16 +155,8 @@ export default {
 .hk-cap-name { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: 14px; font-weight: 600; }
 .hk-cap-name small { display: block; font-weight: 400; font-size: 12px; }
 .hk-cap-row.changed .hk-cap-name { color: var(--accent); }
-/* Hard | Soft switch: a theme-coloured pill that slides */
-.hk-cap-seg { position: relative; display: inline-grid; grid-template-columns: 1fr 1fr; padding: 3px; border-radius: 10px; background: var(--head, #eef0f2); border: 1px solid var(--border); }
-.hk-cap-seg::before { content: ''; position: absolute; top: 3px; bottom: 3px; left: 3px; width: calc(50% - 3px); border-radius: 7px; background: var(--accent);
-  box-shadow: 0 2px 6px color-mix(in srgb, var(--accent) 35%, transparent); transition: transform .25s cubic-bezier(.2,.8,.2,1); }
-.hk-cap-seg.soft::before { transform: translateX(100%); }
-.hk-cap-seg button { position: relative; z-index: 1; min-width: 52px; border: 0; background: none; padding: 5px 12px; border-radius: 7px; font: inherit; font-size: 13px;
-  color: var(--text-2); cursor: pointer; transition: color .2s ease; }
-.hk-cap-seg button.on { color: #fff; font-weight: 600; }
-.hk-cap-seg button:not(.on):hover { color: var(--accent); }
-.hk-cap-seg button:active { transform: scale(.96); }
+/* Hard | Soft switch: the shared red sliding toggle (.seg.slide.inline in app.css, 4 Dec 2026) */
+.hk-cap-seg button { min-width: 52px; padding: 0 12px; }
 .hk-cap-val { display: inline-flex; align-items: center; gap: 8px; font-size: 13px; }
 .hk-cap-num { width: 70px; height: 2.25rem !important; padding-top: 0; padding-bottom: 0; font-size: 14px !important; transition: border-color .15s ease, box-shadow .15s ease; }
 .hk-cap-num:focus { border-color: var(--accent); box-shadow: 0 0 0 3px var(--accent-soft); }

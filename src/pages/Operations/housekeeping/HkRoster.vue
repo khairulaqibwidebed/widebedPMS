@@ -4,30 +4,42 @@
          clocked in (attendance app). Green = clocked in where planned, amber = somewhere else, red = planned but no clock-in. -->
     <!-- The calendar (week or month). Clicking a month day opens the day page instead (below, ?day=YYYY-MM-DD). -->
     <template v-if="mode === 'plan'">
-    <div class="hk-bar" v-if="view === 'week'">
+    <!-- 4 Dec 2026: the date row stays in both views (only its labels change), so switching Week/Month never moves the page.
+         Week: Prev / This week / Next + the dates; Month: Prev / This month / Next + the month picker (was on the tab line). -->
+    <div class="hk-bar">
       <div class="hk-week">
-        <button type="button" class="btn btn-sm" @click="move(-7)" aria-label="Previous week">‹ Prev</button>
-        <button type="button" class="btn btn-sm" @click="thisWeek()" :disabled="monday === mondayOf(today)">This week</button>
-        <button type="button" class="btn btn-sm" @click="move(7)" aria-label="Next week">Next ›</button>
-        <b class="hk-wk-label">{{ weekLabel(monday) }}</b>
+        <button type="button" class="btn btn-sm" @click="view === 'week' ? move(-7) : moveMonth(-1)" :aria-label="view === 'week' ? 'Previous week' : 'Previous month'">‹ Prev</button>
+        <button type="button" class="btn btn-sm hk-now" @click="view === 'week' ? thisWeek() : thisMonth()"
+                :disabled="view === 'week' ? monday === mondayOf(today) : month === today.slice(0, 7)">
+          <span :class="{ out: view !== 'week' }">This week</span><span :class="{ out: view !== 'month' }">This month</span>
+        </button>
+        <button type="button" class="btn btn-sm" @click="view === 'week' ? move(7) : moveMonth(1)" :aria-label="view === 'week' ? 'Next week' : 'Next month'">Next ›</button>
+        <Transition name="hk-fade" mode="out-in">
+          <b class="hk-wk-label" v-if="view === 'week'" key="w">{{ weekLabel(monday) }}</b>
+          <!-- Same month picker as the other pages; up to 2 years ahead for future rosters -->
+          <MonthPicker v-else key="m" v-model="month" :ahead="24" />
+        </Transition>
       </div>
-      <button type="button" class="btn btn-sm" :disabled="busy" @click="copyLast()">Copy last week's roster</button>
+      <Transition name="hk-fade">
+        <button type="button" class="btn btn-sm" v-if="view === 'week'" :disabled="busy" @click="copyLast()">Copy last week's roster</button>
+      </Transition>
     </div>
-    <!-- On the tab line (Housekeeping.vue #hk-tab-tools): Week/Month, month picker (Month view), + Add duty -->
+    <!-- On the tab line (Housekeeping.vue #hk-tab-tools): Week/Month and + Add duty. The same in both views, so nothing shifts.
+         4 Dec 2026: the shared sliding toggle (.seg.slide, as on Today), fixed width. -->
     <Teleport to="#hk-tab-tools">
-        <div class="hk-seg" role="group" aria-label="Calendar view">
-          <button type="button" :class="{ on: view === 'week' }" @click="setView('week')">Week</button>
-          <button type="button" :class="{ on: view === 'month' }" @click="setView('month')">Month</button>
+        <div class="seg slide light inline hk-vseg" role="group" aria-label="Calendar view">
+          <button type="button" :class="{ on: view === 'week' }" :aria-pressed="String(view === 'week')" @click="setView('week')">Week</button>
+          <button type="button" :class="{ on: view === 'month' }" :aria-pressed="String(view === 'month')" @click="setView('month')">Month</button>
         </div>
-        <!-- Same month picker as the other pages; up to 2 years ahead for future rosters -->
-        <MonthPicker v-if="view === 'month'" v-model="month" :ahead="24" />
         <button type="button" class="btn btn-sm btn-primary" @click="openAdd([])">+ Add duty</button>
     </Teleport>
     <div class="notice error" v-show="error">{{ error }}</div>
     <div class="notice warn" v-show="actualError">{{ actualError }}</div>
 
-    <!-- Month view: a normal calendar, Monday to Sunday. Each day lists who is on duty where. -->
-    <div class="hk-month" v-if="view === 'month'">
+    <!-- 4 Dec 2026: switching Week/Month fades the old calendar out and the new one in -->
+    <Transition name="hk-view" mode="out-in">
+    <!-- Month view: a normal calendar, Sunday to Saturday. Each day lists who is on duty where. -->
+    <div class="hk-month" v-if="view === 'month'" key="month">
       <div class="hk-mhead" v-for="w in ['Sun', 'Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat']" :key="w">{{ w }}</div>
       <template v-for="(d, i) in days" :key="d">
         <!-- Days of the next or previous month stay empty -->
@@ -63,7 +75,7 @@
     </div>
 
     <!-- 1 Dec 2026 (redesign): Plan = one number per person per day (properties), the names under it, clock-in under that. A date opens Today. -->
-    <div class="table-wrap" v-else>
+    <div class="table-wrap" v-else key="week">
       <table class="table hk-grid">
         <thead>
           <tr>
@@ -96,6 +108,7 @@
         </tfoot>
       </table>
     </div>
+    </Transition>
     <div class="small hk-legend">
       <span><i class="dot ok"></i> On time, where planned</span><span><i class="dot late"></i> Late</span>
       <span><i class="dot miss"></i> Not on location or no clock-in</span><span>{{ view === 'week' ? 'Click a number to change that person\'s day. Click a date to open it in Today. Covered counts properties that have a cleaning request or staff that day.' : 'Point at a day to see who is on duty. Click it to open it in Today.' }}</span>
@@ -755,6 +768,7 @@ export default {
     move(n) { this.monday = addDays(this.monday, n); },
     thisWeek() { this.monday = mondayOf(this.today); },
     moveMonth(n) { this.month = shiftMonth(this.month, n); },
+    thisMonth() { this.month = this.today.slice(0, 7); },
     // Maintenance staff (the custom role named "Maintenance" on Settings > Roles). None if that role doesn't exist.
     // Runs once; load() waits for it so Maintenance clock-ins can be read with the role id.
     loadMaint() {
@@ -1121,10 +1135,24 @@ thead .hk-name { background: var(--head); }
 .hk-legend { display: flex; gap: 16px; flex-wrap: wrap; margin-top: 10px; color: var(--text-2); }
 .dot { display: inline-block; width: 8px; height: 8px; border-radius: 50%; margin-right: 4px; }
 .dot.ok { background: var(--green); } .dot.late { background: var(--amber); } .dot.diff { background: var(--red); } .dot.miss { background: var(--red); }
-.hk-seg { display: inline-flex; border: 1px solid var(--border); border-radius: 8px; overflow: hidden; }
-.hk-seg button { border: 0; background: var(--surface); color: var(--text-2); font: inherit; font-size: 13px; padding: 5px 12px; cursor: pointer; }
-.hk-seg button + button { border-left: 1px solid var(--border); }
-.hk-seg button.on { background: var(--accent-soft); color: var(--text); font-weight: 600; }
+/* 4 Dec 2026: Week/Month toggle, fixed width. The white slide and one weight come from .seg.slide.light in app.css */
+.hk-vseg { width: 148px; }
+.hk-vseg button { padding: 0; }
+/* "This week" / "This month" share one button: both labels sit in the same cell, the hidden one faded out (width = the longer one) */
+.hk-now { display: inline-grid; }
+.hk-now > span { grid-area: 1 / 1; transition: opacity .2s ease, transform .25s cubic-bezier(.2, .8, .2, 1); }
+.hk-now > span.out { opacity: 0; transform: translateY(4px); pointer-events: none; }
+/* Dates label <-> month picker, and Copy last week's roster */
+.hk-fade-enter-active, .hk-fade-leave-active { transition: opacity .18s ease; }
+.hk-fade-enter-from, .hk-fade-leave-to { opacity: 0; }
+/* The calendar itself: old one fades up and out, new one fades in from slightly below */
+.hk-view-enter-active { transition: opacity .24s ease, transform .3s cubic-bezier(.2, .8, .2, 1); }
+.hk-view-leave-active { transition: opacity .14s ease, transform .14s ease; }
+.hk-view-enter-from { opacity: 0; transform: translateY(8px); }
+.hk-view-leave-to { opacity: 0; transform: translateY(-4px); }
+@media (prefers-reduced-motion: reduce) {
+  .hk-now > span, .hk-fade-enter-active, .hk-fade-leave-active, .hk-view-enter-active, .hk-view-leave-active { transition: none; }
+}
 .hk-month { display: grid; grid-template-columns: repeat(7, minmax(0, 1fr)); border: 1px solid var(--border); border-radius: 10px; background: var(--surface); }
 .hk-mhead { background: var(--head); padding: 8px 10px; font-size: 13px; font-weight: 600; color: var(--text-2); border-bottom: 1px solid var(--border); }
 .hk-mhead:first-child { border-top-left-radius: 10px; }

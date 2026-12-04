@@ -114,13 +114,13 @@ export default {
 .bdf-day:hover { background: var(--accent-soft); color: var(--accent); }
 .bdf-day.out { color: var(--muted); opacity: .6; }
 .bdf-day.now { border-color: var(--border); font-weight: 700; }
-.bdf-day.booked { background: #fde2e1; color: #b42318; text-decoration: line-through; text-decoration-thickness: 1px; }
-.bdf-day.booked:hover { background: #fbcfcd; }
+.bdf-day.booked { background: var(--red-soft); color: var(--red); text-decoration: line-through; text-decoration-thickness: 1px; }
+.bdf-day.booked:hover { background: color-mix(in srgb, var(--red) 22%, var(--surface)); }
 .bdf-day.on { background: var(--accent); border-color: var(--accent); color: #fff; font-weight: 700; text-decoration: none; }
 .bdf-note { margin: 8px 0 0; font-size: 12px; color: var(--muted); }
 .bdf-foot { display: flex; align-items: center; justify-content: space-between; gap: 8px; margin-top: 10px; padding-top: 10px; border-top: 1px solid var(--line); font-size: 12px; }
 .bdf-key { display: inline-flex; align-items: center; gap: 6px; color: var(--muted); }
-.bdf-key i { width: 14px; height: 14px; border-radius: 4px; background: #fde2e1; border: 1px solid #f5b5b1; }
+.bdf-key i { width: 14px; height: 14px; border-radius: 4px; background: var(--red-soft); border: 1px solid color-mix(in srgb, var(--red) 40%, transparent); }
 .bdf-links { display: inline-flex; gap: 14px; }
 .bdf-links .link { background: none; border: 0; cursor: pointer; padding: 0; font: inherit; font-size: 13px; font-weight: 600; color: var(--accent); }
 </style>

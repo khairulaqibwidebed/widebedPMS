@@ -274,7 +274,7 @@ export default {
 /* Tooltip above the price box on hover / focus */
 .hk-price { position: relative; }
 .hk-price::after { content: attr(data-tip); position: absolute; left: 50%; bottom: calc(100% - 4px); transform: translate(-50%, 4px); z-index: 20; width: 240px; padding: 8px 10px;
-  border-radius: 8px; background: var(--text, #1f2937); color: #fff; font-size: 12px; font-weight: 400; line-height: 1.4; text-align: left;
+  border-radius: 8px; background: var(--text, #1f2937); color: var(--surface, #fff); font-size: 12px; font-weight: 400; line-height: 1.4; text-align: left;
   opacity: 0; pointer-events: none; transition: opacity .15s ease, transform .15s ease; }
 .hk-price:hover::after, .hk-price:focus-within::after { opacity: 1; transform: translate(-50%, 0); }
 .hk-total b { font-weight: 700; font-size: 13px; }

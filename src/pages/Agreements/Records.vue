@@ -107,7 +107,7 @@
     </NameDialog>
     <ConfirmDialog v-if="ask && ask.kind === 'confirm'" :title="ask.title" :text="ask.text" :items="ask.items" :confirm="ask.confirm" :danger="ask.danger" @close="ask = null" @ok="ask.run(); ask = null" />
 
-    <div class="modal-back" v-if="importing" @click.self="importing = null">
+    <div class="modal-back" v-if="importing" @click.self="importing = null" v-esc="() => { importing = null }">
       <div class="modal" role="dialog" aria-label="Import records">
         <h2>Import {{ importing.records.length }} rows into {{ form.name }}</h2>
         <p class="help">Columns are matched to fields by name. Formula, signature and file columns are skipped.</p>

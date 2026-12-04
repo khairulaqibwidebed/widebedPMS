@@ -88,7 +88,7 @@
     </div>
 
     <!-- ===== Director: pick workspace(s), done columns and tasks for one employee (redesigned 18 Nov 2026) ===== -->
-    <div class="modal-back" v-if="picker" @click.self="closePicker">
+    <div class="modal-back" v-if="picker" @click.self="closePicker" v-esc="closePicker">
       <div class="modal tms-picker">
         <div class="tp-head">
           <span class="tp-av" aria-hidden="true">{{ initials(picker.employeeName) }}</span>

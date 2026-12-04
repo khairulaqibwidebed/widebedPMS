@@ -1689,9 +1689,9 @@ export default {
 .op-table td :deep(.op-btn) { min-width: 6.875rem; }
 .tag { display: inline-block; padding: 0.125rem 0.625rem; border-radius: 6.1875rem; font-size: 0.75rem; font-weight: 500; background: var(--head); color: var(--muted); }
 .tag.st-checked { background: var(--green-soft); color: var(--green); }
-.tag.st-pending { background: #FDEFD9; color: #B26A00; }
-.tag.st-unknown { background: #ECEEF2; color: #555B66; }
-.tag.st-mixed { background: #ECEEF2; color: #333A45; }
+.tag.st-pending { background: var(--amber-soft); color: var(--amber); }
+.tag.st-unknown { background: var(--chip); color: var(--text-2); }
+.tag.st-mixed { background: var(--chip); color: var(--text); }
 .g-units { display: grid; gap: 0.375rem; margin-bottom: 0.375rem; }
 .g-unit { display: flex; justify-content: space-between; gap: 0.75rem; align-items: center; text-align: left; padding: 0.5rem 0.75rem; border: 1px solid var(--border); border-radius: 0.5rem; background: var(--surface, #fff); font: inherit; cursor: pointer; }
 .g-unit:hover { border-color: var(--accent); }
