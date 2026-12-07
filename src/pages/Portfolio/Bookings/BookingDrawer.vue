@@ -60,8 +60,38 @@
         <!-- 23 Nov 2026 (Khairul): a drop-down of Booking settings > Booking sources; a saved source not in the list stays shown -->
         <div class="field"><label>Booking source</label><OptionPicker class="fld-pick" v-model="bk.f.bookingSource" :options="sourceOpts" label="Booking source" placeholder="Choose source…" :disabled="!editable" /></div>
         <!-- 25 Nov 2026 (Khairul): a booking made for several units at once (Reservation form): the other units' bookings, read-only -->
-        <div class="field" v-if="booking.groupId"><label>Booked together with</label>
+        <!-- 7 Dec 2026 (Khairul): with Bookings edit, add this booking to a group (search by guest name) or take bookings out -->
+        <div class="field" v-if="bk.groupId && !editable"><label>Booked together with</label>
           <input class="input" :value="groupText" disabled :title="groupText"></div>
+        <div class="field grp-field" v-else-if="editable"><label>Booked together with</label>
+          <div class="grp-box">
+            <template v-if="bk.groupId">
+              <div class="grp-head"><b>{{ `Group ${groupNo(bk.groupId)}` }}</b><button type="button" class="btn btn-sm" @click="removeFromGroup(bk)" :disabled="grpBusy">Take this booking out</button></div>
+              <p class="help" v-if="!group">Loading…</p>
+              <div class="grp-row" v-for="g in groupOthers" :key="g.id"><span>{{ memberText(g) }}</span>
+                <button type="button" class="btn btn-sm" @click="removeFromGroup(g)" :disabled="grpBusy">Remove</button></div>
+              <p class="help" v-if="group && !groupOthers.length">No other bookings in this group can be seen.</p>
+            </template>
+            <p class="help" v-else>Not in a group.</p>
+            <!-- 7 Dec 2026 (Khairul): tick several bookings, then add them all at once -->
+            <div class="grp-add" v-if="grpAdding">
+              <input class="input" id="grpSearch" type="search" autocomplete="off" v-model="grpQ" placeholder="Search by guest name, booking no. or unit" aria-label="Search bookings">
+              <div class="grp-list" role="group" aria-label="Bookings to add">
+                <p class="help" v-if="grpLoading">Loading bookings…</p>
+                <p class="help" v-else-if="!grpShown.length">No booking matches.</p>
+                <label class="grp-opt" v-for="o in grpShown" :key="o.key" :class="{ on: grpPicked.includes(o.key) }">
+                  <input type="checkbox" :value="o.key" v-model="grpPicked">
+                  <b>{{ o.value }}</b><small>{{ o.hint }}</small></label>
+                <p class="help" v-if="grpMatches.length > grpShown.length">{{ `${grpMatches.length - grpShown.length} more, keep typing` }}</p>
+              </div>
+              <div class="grp-foot">
+                <span class="help">{{ grpPicked.length ? `${grpPicked.length} picked` : 'Tick the bookings to add' }}</span>
+                <button type="button" class="btn btn-sm" @click="grpAdding = false; grpQ = ''; grpPicked = []">Cancel</button>
+                <button type="button" class="btn btn-sm btn-primary" @click="addToGroup" :disabled="!grpPicked.length || grpBusy">{{ grpBusy ? 'Adding…' : `Add ${grpPicked.length || ''} to group`.replace('  ', ' ') }}</button>
+              </div>
+            </div>
+            <button v-else type="button" class="btn btn-sm grp-addbtn" @click="startGroupAdd" :disabled="grpBusy">{{ bk.groupId ? '+ Add more bookings' : '+ Add to a group' }}</button>
+          </div></div>
         <div class="field" v-if="bk.salesPersonName"><label>Sales person</label><input class="input" :value="bk.salesPersonName" disabled></div>
         <!-- 20 Nov 2026: the agent picked on the booking form (booking source Agent), for their commission -->
         <div class="field" v-if="bk.agentName"><label>Agent</label><input class="input" :value="[bk.agentName, bk.agentCompany].filter(Boolean).join(' · ')" disabled></div>
@@ -305,6 +335,9 @@ import FormulaInfo from '@/components/FormulaInfo.vue';
 import TenantPortalBox from './TenantPortalBox.vue';
 import { loadLine, stepsOf, STATUS_LABEL } from '@/lib/agent-commission.js';
 import { uploadForLink } from '@/lib/drive.js';
+import { loadAllBookings, guestNames, forgetBookings } from '@/lib/booking-search.js';
+import { writeBatch, deleteField } from 'firebase/firestore';
+import { audit } from '@/lib/finance-data.js';
 
 const me = useSession();
 const PRIV = ['name', 'phone', 'email', 'icPassport', 'mainDoorPasscode', 'currentExpiryDate', 'nextDoorPasscode', 'nextExpiryDate'];
@@ -367,7 +400,7 @@ export default {
       arrival: r.arrival || '', departure: r.departure || '', rent: rm(r.longTerm ? r.monthlyRent : ''), extraNight: !!r.extraNight,
       bookingSource: r.bookingSource || '', rentalStatus: r.rentalStatus || '', ezeeReservationNo: r.ezeeReservationNo || '', remark: r.remark || '',
       monthCharges: cleanCharges(allMonthCharges(r)) };
-    return { startF: '', comm: null, group: null, PILL, billOpen: '', billEd: null, billBusy: false, billErr: '', MONTH_PAY, FEE_LABELS, sources: normSources(null), feeSet: normFees(null), tab: 'details', chargesOpen: false, mpFilter: 'all', yearsShut: {}, add: { m: '', key: '', amount: '', note: '' }, canForms: can(me, 'bookingForms.view'), invoice: null, invBusy: false, cancelling: false, cancelReason: '',
+    return { startF: '', comm: null, group: null, grpAdding: false, grpQ: '', grpPicked: [], grpAll: [], grpLoading: false, grpBusy: false, PILL, billOpen: '', billEd: null, billBusy: false, billErr: '', MONTH_PAY, FEE_LABELS, sources: normSources(null), feeSet: normFees(null), tab: 'details', chargesOpen: false, mpFilter: 'all', yearsShut: {}, add: { m: '', key: '', amount: '', note: '' }, canForms: can(me, 'bookingForms.view'), invoice: null, invBusy: false, cancelling: false, cancelReason: '',
       terminating: false, term: { date: '', type: '', noticeDate: '', reason: '', files: [], upBusy: false, progress: 0 }, refund: { open: false, charges: '', note: '' }, bk: { ...r, f, hasPrivate: false, bills: null, reason: '', error: '', busy: false, loaded: false } };
   },
   computed: {
@@ -389,10 +422,25 @@ export default {
     groupText() {
       const g = this.group;
       if (!g) return 'Loading…';
-      const others = g.filter(x => x.id !== this.booking.id), gno = `Group ${String(this.booking.groupId).replace(/^offline_/, '')}`;   // the group id searched in Offline Payments
+      const others = g.filter(x => x.id !== this.booking.id), gno = `Group ${this.groupNo(this.bk.groupId)}`;   // the group id searched in Offline Payments
       return others.length ? `${gno}: ` + others.map(x => [x.bookingNo || x.id, x.unitCode, x.status === 'cancelled' ? 'cancelled' : ''].filter(Boolean).join(' · ')).join(', ')
-        : `${gno}: ${this.booking.groupSize || 'Several'} units were booked together; the others can't be seen.`;
+        : `${gno}: ${this.bk.groupSize || 'Several'} units were booked together; the others can't be seen.`;
     },
+    // 7 Dec 2026: the other bookings in this booking's group
+    groupOthers() { return (this.group || []).filter(x => x.id !== this.booking.id); },
+    // 7 Dec 2026: bookings that can be added: not this one, not cancelled, not already in this group. Shown by guest name.
+    grpOptions() {
+      const mine = this.bk.groupId;
+      return this.grpAll.filter(b => b.id !== this.booking.id && b.status !== 'cancelled' && !(mine && b.groupId === mine))
+        .map(b => ({ key: b.id, value: guestNames[b.id] || b.bookingNo || b.id,
+          hint: [b.bookingNo, b.unitCode || b.unitId, b.propertyName, dmy(b.arrival) + ' to ' + dmy(b.departure), b.groupId ? `in group ${this.groupNo(b.groupId)}` : ''].filter(Boolean).join(' · ') }));
+    },
+    // Ticked ones stay listed even when the search changes
+    grpMatches() {
+      const q = this.grpQ.trim().toLowerCase();
+      return this.grpOptions.filter(o => !q || this.grpPicked.includes(o.key) || o.value.toLowerCase().includes(q) || o.hint.toLowerCase().includes(q));
+    },
+    grpShown() { return this.grpMatches.slice(0, 50); },
     commSteps() { return this.comm ? stepsOf(this.comm) : []; },
     // Guest details on a tenant record can only be changed by Accounting and Directors; on an imported booking Operations can too
     cancelled() { return this.bk.status === 'cancelled'; },
@@ -527,9 +575,7 @@ export default {
   },
   async created() {
     if (this.booking.agentId) loadLine(this.booking.id).then(l => { this.comm = l; });   // 24 Nov 2026: null when none or not readable
-    if (this.booking.groupId) getDocs(query(collection(db, 'offlineBookings'), where('groupId', '==', this.booking.groupId)))
-      .then(s => { this.group = s.docs.map(d => ({ id: d.id, ...d.data() })).sort((a, b) => String(a.bookingNo || '').localeCompare(String(b.bookingNo || ''))); })
-      .catch(() => { this.group = []; });   // 25 Nov 2026: booked together
+    if (this.booking.groupId) this.loadGroup();   // 25 Nov 2026: booked together
     Promise.all([sourcesForForms(), feesForForms()]).then(([s, f]) => { this.sources = s; this.feeSet = f; });   // 23 Nov 2026
     try {
       const d = await loadBookingDetails(this.booking);
@@ -544,6 +590,99 @@ export default {
     } catch (e) { this.bk.error = friendlyError(e, 'load the booking'); }
   },
   methods: {
+    // ---- 7 Dec 2026 (Khairul): groups (several bookings booked together, same groupId) ----
+    groupNo(id) { return String(id || '').replace(/^offline_/, ''); },
+    memberText(g) { return [guestNames[g.id], g.bookingNo || g.id, g.unitCode || g.unitId, g.status === 'cancelled' ? 'cancelled' : ''].filter(Boolean).join(' · '); },
+    // Every booking with this group id (falls back to the bookings this person can see if the full read is refused)
+    async groupMembers(gid) {
+      try {
+        const s = await getDocs(query(collection(db, 'offlineBookings'), where('groupId', '==', gid)));
+        return s.docs.map(d => ({ id: d.id, ...d.data() }));
+      } catch { return (await loadAllBookings()).filter(b => b.groupId === gid); }
+    },
+    async loadGroup() {
+      const gid = this.bk.groupId;
+      if (!gid) { this.group = null; return; }
+      try { this.group = (await this.groupMembers(gid)).sort((a, b) => String(a.bookingNo || '').localeCompare(String(b.bookingNo || ''))); }
+      catch { this.group = []; }
+    },
+    async startGroupAdd() {
+      this.grpAdding = true; this.grpQ = ''; this.grpPicked = [];
+      this.$nextTick(() => document.getElementById('grpSearch')?.focus());
+      if (this.grpAll.length) return;
+      this.grpLoading = true;
+      try { this.grpAll = await loadAllBookings(); } catch (e) { this.bk.error = friendlyError(e, 'load the bookings'); }
+      this.grpLoading = false;
+    },
+    // The ticked bookings (grpPicked). This booking in a group: they join it. Not in a group: this booking and the ticked
+    // ones join the first ticked booking's group, or a new group named after this booking. A ticked booking in another
+    // group is moved; that group gets smaller (a group of one is no group).
+    async addToGroup() {
+      const picked = this.grpPicked.map(id => this.grpAll.find(x => x.id === id)).filter(Boolean); if (!picked.length) return;
+      const me0 = this.bk, mineG = me0.groupId || '';
+      const gid = mineG || picked.find(b => b.groupId)?.groupId || this.booking.id;
+      const moved = picked.filter(b => b.groupId && b.groupId !== gid), oldGroups = [...new Set(moved.map(b => b.groupId))];
+      const who = b => [guestNames[b.id], b.bookingNo || b.id].filter(Boolean).join(' · ');
+      const otherGuest = picked.filter(b => b.tenantId && me0.tenantId && b.tenantId !== me0.tenantId);
+      const noOverlap = picked.filter(b => (b.arrival || '') > (me0.departure || '') || (b.departure || '') < (me0.arrival || ''));
+      const n = picked.length, them = n === 1 ? who(picked[0]) : `${n} bookings`;
+      let message = mineG ? `${them} ${n === 1 ? 'joins' : 'join'} group ${this.groupNo(gid)}.`
+        : gid !== this.booking.id ? `This booking and ${them} join group ${this.groupNo(gid)}.` : `This booking and ${them} become group ${this.groupNo(gid)}.`;
+      if (moved.length) message += ` Taken out of their old group: ${moved.map(who).join(', ')}.`;
+      if (otherGuest.length) message += ` Different guest from this booking: ${otherGuest.map(who).join(', ')}.`;
+      if (noOverlap.length) message += ` Dates do not overlap with this booking: ${noOverlap.map(who).join(', ')}.`;
+      message += ' Payments already saved stay as they are.';
+      if (!await askConfirm({ title: 'Add to group?', message, confirmText: 'Add to group' })) return;
+      this.grpBusy = true; this.bk.error = '';
+      try {
+        const members = await this.groupMembers(gid), ids = new Set(members.map(x => x.id));
+        const add = [me0, ...picked].filter(x => !ids.has(x.id) && (ids.add(x.id), true));
+        const all = [...members, ...add], size = all.length, batch = writeBatch(db);
+        const touch = (x, fields, changes) => {
+          batch.update(doc(db, 'offlineBookings', x.id), fields);
+          audit(batch, me, { action: 'offlineBooking.group', entity: `offlineBookings/${x.id}`, propertyId: x.propertyId || null, changes });
+        };
+        all.forEach(x => touch(x, { groupId: gid, groupSize: size },
+          [{ field: 'groupId', old: x.groupId || null, new: gid }, { field: 'groupSize', old: x.groupSize || null, new: size }]));
+        for (const og of oldGroups) {
+          const left = (await this.groupMembers(og)).filter(x => !ids.has(x.id));
+          left.forEach(x => touch(x, left.length > 1 ? { groupSize: left.length } : { groupId: deleteField(), groupSize: deleteField() },
+            left.length > 1 ? [{ field: 'groupSize', old: x.groupSize || null, new: left.length }] : [{ field: 'groupId', old: x.groupId, new: null }]));
+        }
+        await batch.commit();
+        this.bk.groupId = gid; this.bk.groupSize = size;
+        this.$emit('patched', { groupId: gid, groupSize: size });
+        forgetBookings(); this.grpAll = []; this.grpAdding = false; this.grpQ = ''; this.grpPicked = [];
+        await this.loadGroup();
+        toast('Added to the group');
+      } catch (e) { this.bk.error = friendlyError(e, 'add to the group'); }
+      this.grpBusy = false;
+    },
+    // Takes one booking (this one or another) out of this booking's group. A group left with one booking ends.
+    async removeFromGroup(x) {
+      const gid = this.bk.groupId; if (!gid) return;
+      const self = x.id === this.booking.id, label = self ? 'this booking' : [guestNames[x.id], x.bookingNo || x.id].filter(Boolean).join(' · ');
+      if (!await askConfirm({ title: 'Take out of the group?', message: `${label[0].toUpperCase() + label.slice(1)} is taken out of group ${this.groupNo(gid)}. Payments already saved stay as they are.`, confirmText: 'Take out' })) return;
+      this.grpBusy = true; this.bk.error = '';
+      try {
+        const left = (await this.groupMembers(gid)).filter(y => y.id !== x.id), batch = writeBatch(db);
+        const touch = (y, fields, changes) => {
+          batch.update(doc(db, 'offlineBookings', y.id), fields);
+          audit(batch, me, { action: 'offlineBooking.group', entity: `offlineBookings/${y.id}`, propertyId: y.propertyId || null, changes });
+        };
+        touch(x, { groupId: deleteField(), groupSize: deleteField() }, [{ field: 'groupId', old: gid, new: null }]);
+        left.forEach(y => touch(y, left.length > 1 ? { groupSize: left.length } : { groupId: deleteField(), groupSize: deleteField() },
+          left.length > 1 ? [{ field: 'groupSize', old: y.groupSize || null, new: left.length }] : [{ field: 'groupId', old: gid, new: null }]));
+        await batch.commit();
+        const stillIn = !self && left.length > 1;
+        if (!stillIn) { this.bk.groupId = null; this.bk.groupSize = null; this.$emit('patched', { groupId: null, groupSize: null }); }
+        else { this.bk.groupSize = left.length; this.$emit('patched', { groupSize: left.length }); }
+        forgetBookings(); this.grpAll = [];
+        await this.loadGroup();
+        toast(self ? 'Taken out of the group' : 'Removed from the group');
+      } catch (e) { this.bk.error = friendlyError(e, 'change the group'); }
+      this.grpBusy = false;
+    },
     // 4 Dec 2026: something typed in the drawer since it loaded (lib/drafts.js)
     edited() {
       return this.bk.loaded && (JSON.stringify(this.bk.f) !== this.startF || !!this.bk.reason.trim() || (this.cancelling && !!this.cancelReason.trim())
@@ -869,6 +1008,23 @@ export default {
 @media (max-width: 600px) { .bk-tabs { overflow-x: auto; overflow-y: hidden; } }   /* 3 Dec 2026: on phones only the tab row swipes sideways, not the whole popup */
 .bk-grid { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); column-gap: 1rem; }
 .bk-grid > .form-sec, .bk-grid > .help, .bk-grid > .field:has(textarea) { grid-column: 1 / -1; }
+/* 7 Dec 2026: Booked together with (add to a group, take out) */
+.bk-grid > .grp-field { grid-column: 1 / -1; }
+.grp-box { display: grid; gap: 0.375rem; padding: 0.625rem 0.75rem; border: 1px solid var(--border); border-radius: 0.625rem; }
+.grp-box .help { margin: 0; }
+.grp-head, .grp-row { display: flex; align-items: center; justify-content: space-between; gap: 0.75rem; }
+.grp-row { font-size: 0.875rem; padding: 0.25rem 0; border-top: 1px solid var(--line); }
+.grp-add { display: grid; gap: 0.5rem; margin-top: 0.25rem; }
+.grp-list { max-height: 16rem; overflow-y: auto; border: 1px solid var(--border); border-radius: 0.5rem; padding: 0.25rem; }
+.grp-list > .help { padding: 0.375rem 0.5rem; }
+.grp-opt { display: grid; grid-template-columns: auto minmax(0, 1fr) auto; gap: 0.625rem; align-items: center; padding: 0.4rem 0.5rem; border-radius: 0.375rem; cursor: pointer; font-size: 0.875rem; margin: 0; }
+.grp-opt:hover { background: var(--accent-soft); }
+.grp-opt.on { background: var(--accent-soft); }
+.grp-opt small { color: var(--muted); text-align: right; }
+@media (max-width: 640px) { .grp-opt { grid-template-columns: auto minmax(0, 1fr); } .grp-opt small { grid-column: 2; text-align: left; } }
+.grp-foot { display: flex; align-items: center; justify-content: flex-end; gap: 0.5rem; }
+.grp-foot .help { margin: 0 auto 0 0; }
+.grp-addbtn { justify-self: start; }
 @media (max-width: 640px) { .bk-grid { grid-template-columns: 1fr; } }
 .bk-tabs button { padding: 0.625rem 0.875rem; }   /* 20 Nov 2026: tighter than the page tabs */
 .bk-grid .form-sec:first-child { margin-top: 0; }

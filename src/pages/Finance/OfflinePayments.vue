@@ -418,8 +418,7 @@
             <div class="field wide"><label class="req">Receipts / documents</label><DriveFiles kind="offline-payments" :record-id="newId" :label="[f.date, groupNo(f.groupId), f.guest].filter(Boolean).join(' ')" :list-on-load="false" @folder="l => f.docsLink = l" /></div>
             <div class="field wide" v-if="f.status === 'Checked'"><label class="req">Payment code</label><input class="input" v-model="f.remarks"></div>
           </div>
-          <div class="np-cols" v-else-if="tab === 'personal'">
-          <div class="grid np-main">
+          <div class="grid" v-else-if="tab === 'personal'">
             <div class="op-sep wide op-sep-first"><span>Payment</span></div>
             <div class="field"><label class="req">Status</label>
               <OptionPicker class="fld-pick" v-model="f.status" :options="newStatusOptions.filter(o => o.value !== 'Unknown')" label="Status" /></div>
@@ -436,16 +435,12 @@
             <div class="op-sep wide"><span>Amount</span></div>
             <FormField label="Amount (RM) (optional)" type="number" min="0" step="0.01" v-model="f.amount" placeholder="0.00" />
 
-          </div>
-          <div class="grid np-side">
-            <div class="op-sep wide np-first"><span>Details</span></div>
+            <div class="op-sep wide"><span>Details</span></div>
             <div class="field wide"><label class="req">Purpose</label><textarea class="input purpose-box purpose-new" rows="3" maxlength="1000" v-model="f.purpose" placeholder="What this payment is for"></textarea></div>
             <div class="field wide"><label class="req">Receipts / documents</label><DriveFiles kind="offline-payments" :record-id="newId" :label="[f.date, 'Personal', f.guest].filter(Boolean).join(' ')" :list-on-load="false" @folder="l => f.docsLink = l" /></div>
             <div class="field wide" v-if="f.status === 'Checked'"><label class="req">Payment code</label><input class="input" v-model="f.remarks"></div>
           </div>
-          </div>
-          <div class="np-cols np-single" :class="{ solo: f.status === 'Unknown' }" v-else>
-          <div class="grid np-main">
+          <div class="grid" v-else>
             <!-- 23 Nov 2026 (Khairul): light separators: Payment, Booking, Amount, Details -->
             <div class="op-sep wide op-sep-first"><span>Payment</span></div>
             <div class="field"><label class="req">Status <span class="muted">(Unknown = no receipt)</span></label>
@@ -476,17 +471,12 @@
               <PaymentLines class="wide" :lines="f.lines" :u="f.u" :booked="!!f.bookingId" :month-opts="monthOptions(f.bookingMonths, f.monthNotes)" :can-edit="canEdit"
                 :label="`${f.unitCode || ''} ${f.bookingNo || ''} utility`.trim()" />
 
-            </template>
-          </div>
-          <div class="grid np-side" v-if="f.status !== 'Unknown'">
-            <template v-if="f.status !== 'Unknown'">
-              <div class="op-sep wide np-first"><span>Details</span></div>
+              <div class="op-sep wide"><span>Details</span></div>
               <div class="field wide"><label class="req">Purpose</label><textarea class="input purpose-box purpose-new" rows="3" maxlength="1000" v-model="f.purpose" placeholder="e.g. Rental, security deposit. Long notes are fine, e.g. Deposit = RM2000, Rental = RM2200, Total = RM4200; (-) Payroll = RM3050; Balance = RM950"></textarea></div>
               <div class="field wide"><label class="req">Receipts / documents</label><DriveFiles kind="offline-payments" :record-id="newId" :label="nameOf(f)" :list-on-load="false" @folder="l => f.docsLink = l" /></div>
               <!-- 19 Nov 2026: Payment code is filled when checking, so it shows only once the status is Checked -->
               <div class="field wide" v-if="f.status === 'Checked'"><label class="req">Payment code</label><input class="input" v-model="f.remarks"></div>
             </template>
-          </div>
           </div>
           <div class="modal-foot">
             <button type="button" class="btn" @click="closeNew">Cancel</button>
@@ -1817,20 +1807,9 @@ export default {
 @media (max-width: 640px) { .grid { grid-template-columns: minmax(0, 1fr); } }
 /* 3 Dec 2026 (Khairul): New offline payment fits a 720p screen: two columns from 1024px (details and receipts on the right),
    and Cancel / Submit stay at the bottom of the screen while a long form scrolls */
-.np-cols > .grid { margin-bottom: 0; align-content: start; }
-.np-cols { margin-bottom: 0.75rem; }
+/* 7 Dec 2026 (Khairul): Single booking and Personal back to one form with Purpose and Receipts at the bottom (two columns removed) */
 @media (min-width: 1024px) {
-  .modal.new-pay { max-width: 76rem; width: min(76rem, 100%); }
-  .np-cols { display: grid; grid-template-columns: minmax(0, 1.55fr) minmax(0, 1fr); gap: 0 1.75rem; align-items: start; margin-bottom: 0; }
-  .np-cols.solo { grid-template-columns: minmax(0, 1fr); }
-  .np-main { grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 0.625rem 0.875rem; }
-  .np-single .np-main > .field.wide { grid-column: span 2; }   /* guest name, property and unit share one row */
-  .np-side { grid-template-columns: minmax(0, 1fr); }
-  .np-first { margin-top: 0.125rem; }
-  .np-main > .op-sep-first { margin-top: 0.125rem; }
-  .np-main > .op-sep { margin-top: 0.375rem; }
   .modal-back:has(> .new-pay) { padding-top: 1rem; }
-  .np-main > .field > label > .muted { display: none; }   /* "(Unknown = no receipt)" wrapped the row; picking Unknown still explains itself */
   .new-pay .modal-foot { position: sticky; bottom: 0; z-index: 6; background: var(--surface); border-top: 1px solid var(--line); }
 }
 /* ONE-TIME import popup (18 Nov 2026) */
