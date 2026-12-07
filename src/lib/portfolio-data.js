@@ -805,6 +805,15 @@ export async function updateProperty(me, id, { name, info, changes, reason }) {
   await b.commit();
   if (top.state) rememberStates([{ id, state: top.state }]);
 }
+// 4 Dec 2026: a building's photo for the owner portal (My units and the unit page there read properties/{id}.photoFileId,
+// a Google Drive file id, through the portal's own server). fileId '' removes it. Same rule as Edit property (portfolioEditor).
+export async function setPropertyPhoto(me, id, fileId, oldFileId = '') {
+  const b = writeBatch(db);
+  b.update(doc(db, 'properties', id), { photoFileId: fileId || deleteField(), updatedAt: serverTimestamp(), updatedBy: me.user.uid });
+  audit(b, me, { action: 'property.photo', entity: `properties/${id}`, propertyId: id,
+    changes: [{ field: 'photoFileId', old: oldFileId || null, new: fileId || null }], reason: fileId ? 'Building photo for the owner portal' : 'Building photo removed' });
+  await b.commit();
+}
 // A new property starts with the standard OTA rates.
 export async function createProperty(me, id, { name, code, info }) {
   const b = writeBatch(db);

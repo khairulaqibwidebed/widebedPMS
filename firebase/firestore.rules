@@ -1,4 +1,8 @@
 rules_version = '2';
+// Draft 1.38, 4 Dec 2026 (Khairul): Tenant requests now need the new tick: tenantRequests.view reads, tenantRequests.edit
+//   replies, accepts and declines (own properties; Directors all). Operations have both in their preset.
+// Draft 1.37, 4 Dec 2026 (Khairul): Tenant requests. New tenantRequests/{id} and its chat: a tenant's report is reviewed by
+//   Directors and Operations of that property, who accept it (a ticket) or decline it. Written by the portal server first.
 // Draft 1.36, 2 Dec 2026 (Khairul): Tenant portal cleaning. New hkCapacity/{propertyId} (cleanings per session per property,
 //   Directors and Operations of that property write; housekeepers read). cleaningLinks rules removed (the old tenant links).
 // Draft 1.35, 2 Dec 2026 (Khairul): same rules as 1.34, made smaller. Publishing 1.34 failed: "Total size of compiled executables
@@ -64,7 +68,7 @@ service cloud.firestore {
           'bulkUpload.view', 'bulkUpload.edit', 'offlineInquiries.view', 'offlineInquiries.edit', 'claims.view', 'claims.edit', 'split.v2']   // Draft 1.22: claims
         : r == 'operations' ? ['owners.view', 'portfolio.view', 'bookings.view', 'bookings.edit', 'offlineInquiries.view', 'offlineInquiries.edit',
           'bookingForms.view', 'newOwnerListings.view', 'newOwnerListings.edit', 'offlinePayments.view', 'driveFolders.view', 'driveFolders.edit',
-          'bookingSettings.edit', 'split.v2']   // Draft 1.01: bookingSettings.edit
+          'bookingSettings.edit', 'tenantRequests.view', 'tenantRequests.edit', 'split.v2']   // Draft 1.01: bookingSettings.edit; 1.38
         : r == 'it' ? ['split.v2']
         : r == 'hr' ? ['playbook.edit', 'sops.edit', 'split.v2']
         : r == 'procurement' ? ['owners.view', 'portfolio.view', 'bookings.view', 'newOwnerListings.view', 'newOwnerListings.edit',
@@ -1126,6 +1130,31 @@ service cloud.firestore {
     }
 
     // Not the bookings collection: Finance's month-end reads bookings, and these are paid from eZee.
+    // Draft 1.37: reports from the tenant portal waiting for review (Site Ops > Tenant Requests)
+    match /tenantRequests/{id} {
+      function mineReq(d) { return isDirector() || d.get('propertyId', '') in myRec().get('properties', []); }
+      function reviews(d) { return can('tenantRequests.edit') && mineReq(d); }
+      function reads(d)   { return can('tenantRequests.view') && mineReq(d); }
+      allow read: if reads(resource.data);
+      allow update: if resource.data.status == 'review' && changed().hasOnly(['chatLast', 'updatedAt']) && reviews(resource.data);
+      allow update: if resource.data.status == 'review'
+        && changed().hasOnly(['status', 'issueId', 'declineReason', 'decidedByName', 'decidedByUid', 'decidedAt', 'updatedAt'])
+        && nd().decidedByUid == request.auth.uid
+        && ((nd().status == 'accepted' && nd().issueId is string) || (nd().status == 'declined' && sReq(nd().get('declineReason', ''), 300)))
+        && reviews(resource.data);
+      allow update: if resource.data.status == 'accepted' && changed().hasOnly(['chatCopied']) && reviews(resource.data);
+      allow create, delete: if false;
+      // The chat with the tenant, open only while the request is in review. One photo per message, kept in the message.
+      match /chat/{mid} {
+        allow read: if reads(get(docPath('tenantRequests', id)).data);
+        allow create: if reviews(get(docPath('tenantRequests', id)).data)
+          && get(docPath('tenantRequests', id)).data.status == 'review'
+          && newKeysOnly(['from', 'text', 'image', 'hasImage', 'byName', 'byUid', 'createdAt'])
+          && nd().from == 'staff' && nd().byUid == request.auth.uid
+          && sMax(nd().text, 2000) && sMax(nd().get('image', ''), 420000);
+      }
+    }
+
     match /ownerBookingRequests/{id} {
       allow update: if resource.data.status == 'pending'
         && changed().hasOnly(['status', 'decidedAt', 'decidedByUid', 'decidedByName', 'declineReason', 'updatedAt'])

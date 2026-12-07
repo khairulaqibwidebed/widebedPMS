@@ -1,7 +1,7 @@
 <template>
   <main class="content soft-page">
     <div class="page-head">
-      <div><h1>Claims</h1><div class="sub">Staff claims. The Director approves, Finance checks, pays and attaches the proof of payment slip. Salary advances stay under HR.</div></div>
+      <div><h1>Staff Claims</h1><div class="sub">Staff claims. The Director approves, Finance checks, pays and attaches the proof of payment slip. Salary advances stay under HR.</div></div>
     </div>
 
     <div class="notice error" v-show="loadErr">{{ loadErr }}</div>
@@ -28,11 +28,18 @@
           <table class="table">
             <thead><tr><th>Ref</th><th>Staff</th><th>Date spent</th><th>For</th><th class="num">Amount</th><th>Status</th><th></th></tr></thead>
             <tbody>
-              <tr class="clickable" v-for="c in pageRows" :key="c.id" @click="open(c)">
+              <tr class="clickable m-row" v-for="c in pageRows" :key="c.id" @click="open(c)">
                 <td>{{ c.ref }}</td><td>{{ c.name }}</td><td>{{ dmy(c.date) }}</td><td>{{ TYPES[c.type] || c.type }}</td>
                 <td class="num">{{ rm(c.amount) }}</td>
                 <td><span class="pill" :class="st(c)[2]">{{ st(c)[0] }}</span></td>
                 <td class="num"><button class="editlink" @click.stop="open(c)">Open</button></td>
+                <!-- 3 Dec 2026 (Khairul): phone card -->
+                <td class="ct-m"><div class="mc-body">
+                  <div class="mc-top"><span class="mc-title">{{ c.name }}</span><span class="mc-tags"><span class="pill" :class="st(c)[2]">{{ st(c)[0] }}</span></span></div>
+                  <div class="mc-sub">{{ `${c.ref} · ${TYPES[c.type] || c.type} · spent ${dmy(c.date)}` }}</div>
+                  <div class="mc-sub cl-m-desc" v-if="c.description">{{ c.description }}</div>
+                  <div class="mc-line"><span>Amount</span><b>{{ rm(c.amount) }}</b></div>
+                </div></td>
               </tr>
               <SkeletonRows v-if="loading && !list.length" table :cols="7" />
               <tr v-show="!loading && !shown.length"><td colspan="7" class="muted">{{ filtered ? 'No claims match the search or filters.' : 'Nothing here.' }}</td></tr>
@@ -127,6 +134,30 @@ const blankPay = () => ({ payDate: todayIso(), payMethod: '', payRef: '', paySli
 export default {
   components: { DriveFiles, OptionPicker },
   mixins: [liveMixin],
+  // 4 Dec 2026 (lib/drafts.js): after a reload or update the search, filters and the open claim come back, with a half-filled
+  // pay or reject form. If the claim moved on since (paid, rejected, edited), the draft is dropped with a warning.
+  draft: {
+    name: 'finance-claims', label: 'the claim you had open',
+    when() { return !!this.sel || this.filtered; },
+    save() { return { selId: this.sel?.id || '', pay: this.pay, rejecting: this.rejecting, reason: this.reason, search: this.search, fStatus: this.fStatus, fType: this.fType, fMonth: this.fMonth }; },
+    stamp(d) {   // only matters with a pay or reject form typed; a claim just being looked at opens as it is now
+      const typed = x => !!(x.pay?.payMethod || x.pay?.payRef || x.rejecting || x.reason);
+      if (!typed(d || { pay: this.pay, rejecting: this.rejecting, reason: this.reason }) || !(d ? d.selId : this.sel)) return '';
+      const id = d ? d.selId : this.sel?.id, c = id && this.list.find(x => x.id === id);
+      return id ? (c ? `${c.id}:${c.status}:${c.updatedAt?.toMillis?.() || ''}` : 'gone') : '';
+    },
+    quiet(d) { return !(d.pay?.payMethod || d.pay?.payRef || d.rejecting || d.reason); },
+    ready() { return !this.loading; },
+    sending() { return this.busy; },
+    restore(d) {
+      Object.assign(this, { search: d.search || '', fStatus: d.fStatus || 'all', fType: d.fType || 'all', fMonth: d.fMonth || 'all' });
+      const c = d.selId && this.list.find(x => x.id === d.selId);
+      if (!c) return;
+      this.open(c);
+      this.pay = { ...blankPay(), ...(d.pay || {}) }; this.rejecting = !!d.rejecting; this.reason = d.reason || '';
+    },
+    discard() { this.sel = null; this.pay = blankPay(); this.rejecting = false; this.reason = ''; }
+  },
   data() {
     const isDir = ['director', 'branchDirector'].includes(me.role);
     return { TYPES, STEP, PAY_METHODS, list: [], loading: true, loadErr: '', okMsg: '', sel: null, actErr: '', busy: false,
@@ -229,4 +260,15 @@ export default {
 .appr .st { display: grid; }
 .appr .st > span { grid-area: 1 / 1; }
 .appr .st > .off { visibility: hidden; }
+/* 3 Dec 2026: phones: search on its own line, filters two across */
+@media (max-width: 600px) {
+  .toolbar { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); }
+  .toolbar > .input { grid-column: 1 / -1; max-width: none; }
+  .toolbar > * { min-width: 0; }
+  .toolbar > :deep(.op), .toolbar > :deep(.op .op-btn) { width: 100%; max-width: 100%; }
+  .toolbar > .appr { grid-column: 1 / -1; margin-left: 0; }
+  .card-head { flex-wrap: wrap; gap: 2px; }
+  .card-head .help { flex: 1 1 100%; }
+  .cl-m-desc { display: -webkit-box; -webkit-line-clamp: 2; line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; }
+}
 </style>

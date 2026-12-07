@@ -30,6 +30,8 @@ import { can } from '@/lib/access.js';
 export default {
   popups: { error: 'err' },   // 16 Nov 2026: its messages show as corner popups (lib/page-popups.js)
   components: { SopList, SopNewModal, SopView },
+  // 4 Dec 2026 (lib/drafts.js): the "New SOP" popup opens again after a reload or update (its text is kept by the popup)
+  draft: { name: 'sops', keys: ['newOpen'], when() { return this.newOpen; }, quiet: true },
   data() { return { sops: [], loading: false, err: '', newOpen: false, canEdit: can(useSession(), 'sops.edit') }; },
   computed: { key() { return this.$route.params.key || ''; } },
   // Coming back from one SOP to the list loads the list again (titles or steps may have changed).

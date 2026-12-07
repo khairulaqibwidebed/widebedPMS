@@ -3,8 +3,8 @@
 // (from each notification's type) and by Unread / Starred, and clearing: × on a row, or "Clear read" (read and not starred).
 // Personal notifications are deleted; team ones are hidden for you only. Only the last 30 days are fetched.
 // Same shared listener as the bell (composables/useNotifications.js).
-import { computed, ref } from "vue"
-import { useRouter } from "vue-router"
+import { computed, ref, watch } from "vue"
+import { useRoute, useRouter } from "vue-router"
 import { useNotifications } from "@/composables/useNotifications"
 import {
   KEEP_DAYS, clearNotification, clearReadNotifications, markAllNotificationsAsRead, markNotificationAsRead, markNotificationAsUnread, setNotificationStarred,
@@ -17,7 +17,11 @@ const session = useSession()
 
 const router = useRouter()
 const { notifications, unreadCount, loading, error } = useNotifications()
-const show = ref("all")      // all / unread / starred
+const route = useRoute()
+const SHOWS = ["all", "unread", "starred"]
+const show = ref(SHOWS.includes(route.query.tab) ? route.query.tab : "all")      // all / unread / starred; ?tab=unread|starred (3 Dec 2026)
+watch(show, v => { if ((route.query.tab || "all") === v) return; const q = { ...route.query }; if (v === "all") delete q.tab; else q.tab = v; router.replace({ query: q }) })
+watch(() => route.query.tab, t => { const v = SHOWS.includes(t) ? t : "all"; if (v !== show.value) show.value = v })
 const area = ref("all")
 const actionError = ref("")
 const okMsg = ref("")
@@ -107,10 +111,10 @@ async function clearRead() {
 
     <!-- Tabs for what you switch most (All / Unread / Starred), the area drop-down on the same line -->
     <div class="nf-bar">
-      <div class="nf-tabs" role="tablist" aria-label="Show">
-        <button type="button" role="tab" class="nf-tab" :class="{ on: show === 'all' }" :aria-selected="String(show === 'all')" @click="show = 'all'">All</button>
-        <button type="button" role="tab" class="nf-tab" :class="{ on: show === 'unread' }" :aria-selected="String(show === 'unread')" @click="show = 'unread'">Unread<span class="nf-n" v-if="unreadCount">{{ unreadCount }}</span></button>
-        <button type="button" role="tab" class="nf-tab" :class="{ on: show === 'starred' }" :aria-selected="String(show === 'starred')" @click="show = 'starred'">Starred<span class="nf-n star" v-if="starredCount">{{ starredCount }}</span></button>
+      <div class="tabs nf-tabs" role="tablist" aria-label="Show">
+        <button type="button" role="tab" :class="{ on: show === 'all' }" :aria-selected="String(show === 'all')" @click="show = 'all'">All</button>
+        <button type="button" role="tab" :class="{ on: show === 'unread' }" :aria-selected="String(show === 'unread')" @click="show = 'unread'">Unread<span class="nf-n" v-if="unreadCount">{{ unreadCount }}</span></button>
+        <button type="button" role="tab" :class="{ on: show === 'starred' }" :aria-selected="String(show === 'starred')" @click="show = 'starred'">Starred<span class="nf-n star" v-if="starredCount">{{ starredCount }}</span></button>
       </div>
       <OptionPicker class="nf-area-pick" v-model="area" :options="areaOptions" label="Area" />
     </div>
@@ -151,12 +155,10 @@ async function clearRead() {
 /* Full width, like the other pages (Khairul, 3 Nov) */
 .nf-tools { display: flex; gap: 8px; flex-wrap: wrap; }
 .nf-alerts.on { border-color: var(--accent); color: var(--accent); background: var(--accent-soft); }
-.nf-bar { display: flex; align-items: flex-end; justify-content: space-between; gap: 12px; flex-wrap: wrap; border-bottom: 1px solid var(--border); margin-bottom: 18px; }
-.nf-tabs { display: flex; gap: 4px; }
-.nf-tab { display: inline-flex; align-items: center; gap: 6px; border: 0; background: none; padding: 10px 14px; margin-bottom: -1px; font: inherit; font-size: 14px; font-weight: 500;
-  color: var(--text-2); border-bottom: 2px solid transparent; cursor: pointer; }
-.nf-tab:hover { color: var(--accent); }
-.nf-tab.on { color: var(--accent); font-weight: 600; border-bottom-color: var(--accent); }
+/* 3 Dec 2026: the shared page tabs (app.css .tabs); the grey line runs under the tabs and the Area picker */
+.nf-bar { display: flex; align-items: flex-end; justify-content: space-between; gap: 12px; flex-wrap: wrap; box-shadow: inset 0 -1px 0 var(--border); margin-bottom: 18px; }
+.nf-tabs { margin: 0; box-shadow: none; flex: 0 1 auto; min-width: 0; }
+.nf-tabs button { display: inline-flex; align-items: center; gap: 6px; }
 .nf-n { min-width: 20px; padding: 1px 7px; border-radius: 999px; background: #d92d20; color: #fff; font-size: 11px; font-weight: 700; text-align: center; }
 .nf-n.star { background: #f79009; color: #fff; }   /* same orange as the star icon */
 .nf-area-pick { margin-bottom: 8px; }

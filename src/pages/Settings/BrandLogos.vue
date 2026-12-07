@@ -2,7 +2,7 @@
   <main class="content">
     <div class="page-head">
       <div>
-        <h1>Brand logos</h1>
+        <h1>Brand Logos</h1>
         <div class="sub">Director only. The logo shown in the sidebar and printed on statements, invoices and receipts.</div>
       </div>
     </div>

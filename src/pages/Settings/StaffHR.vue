@@ -3,7 +3,7 @@
     <div class="loading-bar" v-show="loading"></div>
     <div class="page-head">
       <div>
-        <h1>Staff accounts</h1>
+        <h1>Staff Accounts</h1>
         <div class="sub">HR details: IC number, join date and monthly salary. Only HR and Directors see this. The department on the form is the role on Accounts.</div>
       </div>
     </div>
@@ -29,7 +29,7 @@
         <table class="table hover-rows cards-tablet">
           <thead><tr><th>Name</th><th>Role</th><th>IC number</th><th>Join date</th><th class="num">Monthly salary</th><th>Last changed</th><th></th></tr></thead>
           <tbody>
-            <tr v-for="u in pageRows" :key="u.id">
+            <tr v-for="u in pageRows" :key="u.id" class="m-row">
               <td>{{ u.displayName || u.email }}<span class="you" v-show="u.id === myUid">You</span></td>
               <td>{{ ROLE_LABEL[u.role] || u.role || '—' }}<span class="intern-tag" v-if="u.intern">Intern</span></td>
               <template v-if="u.intern"><td class="na">Not needed</td><td>{{ joinOf(u) || '—' }}</td><td class="num na">Not needed</td></template>
@@ -42,6 +42,13 @@
               <td class="row-acts">
                 <button class="act-pill" @click="edit(u)">Edit</button>
               </td>
+              <td class="ct-m"><div class="mc-body" role="button" tabindex="0" @click="edit(u)" @keydown.enter.prevent="edit(u)">
+                <div class="mc-top"><span class="mc-title">{{ u.displayName || u.email }}<span class="you" v-if="u.id === myUid">You</span></span><span class="mc-tags"><span class="intern-tag" v-if="u.intern">Intern</span></span></div>
+                <div class="mc-sub">{{ ROLE_LABEL[u.role] || u.role || '—' }}</div>
+                <div class="mc-sub">{{ [u.intern ? '' : `IC ${hrOf(u).ic || '—'}`, `Joined ${joinOf(u) || '—'}`].filter(Boolean).join(' · ') }}</div>
+                <div class="mc-line" v-if="!u.intern"><span>Monthly salary</span><b>{{ hrOf(u).salary != null ? rm(hrOf(u).salary) : '—' }}</b></div>
+                <div class="mc-sub" v-if="hrOf(u).updatedAt">{{ `Changed ${day(hrOf(u).updatedAt)}${hrOf(u).updatedByName ? ' · ' + hrOf(u).updatedByName : ''}` }}</div>
+              </div></td>
             </tr>
             <SkeletonRows v-if="loading && !shown().length" table :cols="7" />
             <tr v-show="!loading && !shown().length"><td colspan="7" class="muted">No staff match.</td></tr>
@@ -89,6 +96,22 @@ const me = useSession();
 
 export default {
   components: { OptionPicker },
+  // 4 Dec 2026 (lib/drafts.js): the open person comes back with the join date and intern tick. IC number and salary
+  // are never kept: they come back as saved.
+  draft: {
+    name: 'staff-hr', label: 'the HR details (IC number and salary are not kept)',
+    save() { return this.sel || this.q ? { q: this.q, id: this.sel?.id || '', intern: this.form.intern, joinDate: this.form.joinDate } : null; },
+    ready() { return !this.loading; },
+    sending() { return this.busy || this.copying; },
+    quiet(d) { return !d.id; },
+    stamp(d) { const id = d ? d.id : this.sel?.id; return id ? String(this.hr[id]?.updatedAt?.toMillis?.() ?? '') : ''; },
+    restore(d) {
+      this.q = d.q || '';
+      const u = d.id && this.users.find(x => x.id === d.id);
+      if (u) { this.edit(u); Object.assign(this.form, { intern: d.intern, joinDate: d.joinDate }); }
+    },
+    discard() { if (this.sel) this.edit(this.sel); }
+  },
   data() {
     return { ROLE_LABEL, STATES, statesOf, statesText, myUid: me.user.uid, users: [], hr: {}, loading: true, error: '', q: '', sel: null, form: {}, formErr: '', busy: false, copying: false };
   },

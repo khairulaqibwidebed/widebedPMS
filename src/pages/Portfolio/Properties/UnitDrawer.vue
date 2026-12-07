@@ -146,6 +146,14 @@ export default {
     acc: { type: Object, required: true }
   },
   emits: ['close', 'saved', 'busy', 'type-added'],
+  // 4 Dec 2026 (lib/drafts.js, form mode): what was typed and the tab come back after a reload or update; dropped with a
+  // warning if the unit was saved by someone else meanwhile. PropertyPage reopens this drawer.
+  draft: {
+    name() { return 'unit:' + (this.unit?.id || `new:${this.property.id}`); },
+    label: 'the unit', form: 'u', omit: ['history'], extra: ['udTab'],
+    sending() { return this.busy; },
+    stamp() { const t = this.unit?.updatedAt; return this.unit ? String(t?.toMillis?.() || t?.seconds || '') : ''; }
+  },
   data() {
     const unit = this.unit, t = unit?.terms || {};
     return {
@@ -334,6 +342,7 @@ export default {
 .drive-plan { overflow-wrap: anywhere; }
 .ud-tabs { margin: -6px 0 18px; overflow: visible; }
 .ud-tabs button { padding: 10px 14px; }
+@media (max-width: 600px) { .ud-tabs { overflow-x: auto; overflow-y: hidden; } }   /* 3 Dec 2026: on phones only the tab row swipes sideways, not the whole popup */
 .drive-plan .seg-new { color: var(--accent); }
 .drive-plan .seg-new small { font-size: 10px; font-weight: 600; text-transform: uppercase; }
 .drive-plan .seg-make { color: var(--accent); }

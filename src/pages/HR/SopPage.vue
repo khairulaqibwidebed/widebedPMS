@@ -171,7 +171,7 @@ export default {
 .act-menu { position: absolute; right: 0; top: 38px; z-index: 20; min-width: 140px; background: var(--surface); border: 1px solid var(--border); border-radius: 10px; box-shadow: 0 12px 32px rgba(0,0,0,.14); padding: 6px; display: flex; flex-direction: column; }
 .act-menu button { display: flex; align-items: center; gap: 10px; text-align: left; background: none; border: 0; border-radius: 6px; padding: 8px 10px; font-size: 13px; font-weight: 500; color: var(--text); cursor: pointer; }
 .act-menu button.danger { color: var(--danger); }
-@media (hover: hover) { .act-menu button:hover:not(:disabled) { background: var(--accent-soft); color: var(--accent); } .act-menu button.danger:hover:not(:disabled) { background: #fdecea; color: var(--danger); } }
+@media (hover: hover) { .act-menu button:hover:not(:disabled) { background: var(--accent-soft); color: var(--accent); } .act-menu button.danger:hover:not(:disabled) { background: color-mix(in srgb, var(--danger) 12%, transparent); color: var(--danger); } }
 .ico-btn.danger { color: var(--muted); }
 @media (hover: hover) { .ico-btn:hover:not(:disabled) { background: var(--accent-soft); border-color: var(--accent); } .ico-btn.danger:hover:not(:disabled) { color: var(--danger); border-color: var(--danger); background: #fdecea; } }
 .ico-btn:disabled { opacity: .5; }

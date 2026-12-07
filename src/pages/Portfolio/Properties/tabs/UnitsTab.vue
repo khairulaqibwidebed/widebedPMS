@@ -14,7 +14,7 @@
       </div>
       <Paged :items="shown" v-slot="{ pageRows }">
       <div class="table-wrap">
-        <table class="table">
+        <table class="table uf-table">
           <thead v-if="acc.viewOnly"><tr><th>Unit</th><th>Owner</th><th>Type</th><th class="num">Bedrooms</th><th class="num">Bathrooms</th><th class="num">Size (sq ft)</th></tr></thead>
           <thead v-else><tr><th>Unit</th><th>Booking source</th><th class="num">Rental amount (RM)</th><th>Rent status</th><th>Next move-out</th><th>Next move-in</th><th>Vacant since</th><th></th></tr></thead>
           <tbody>
@@ -174,10 +174,13 @@ export default {
 </script>
 
 <style scoped>
-.dash { color: #cbd5e1; }   /* 20 Nov 2026: empty cells fade back */
+.dash { color: var(--muted); opacity: .6; }   /* 20 Nov 2026: empty cells fade back (3 Dec: theme colour, works in dark mode) */
 .owner-sub { font-size: 12px; font-weight: 400; color: var(--muted); margin-top: 2px; }
 /* 16 Nov 2026: Vacant only tick box beside the filter drop-down; the drop-down button and its list are the same width */
 .uf-pick { width: 220px; flex: none; }
+/* 3 Dec 2026: unit code on one line (C-01-03A broke over three lines at half screen); owner name wraps under it. Too wide: the table scrolls in its box */
+@media (min-width: 601px) { .uf-table td:first-child { white-space: nowrap; min-width: 9rem; } .uf-table td:first-child .owner-sub { white-space: normal; } }
+@media (max-width: 600px) { .toolbar > .input, .uf-pick { flex: 1 1 100%; width: 100%; max-width: none; } }   /* 3 Dec 2026: phone, search and filter full width */
 .term-tag { display: block; margin-top: 2px; font-size: 11px; }
 .uf-pick :deep(.op-btn) { width: 100%; min-height: 40px; }
 .uf-pick :deep(.op-pop) { width: 100%; max-width: none; min-width: 0; }

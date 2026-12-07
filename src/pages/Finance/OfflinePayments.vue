@@ -2,7 +2,7 @@
   <main class="content">
     <div class="page-head">
       <div>
-        <h1>Offline payments</h1>
+        <h1>Offline Payments</h1>
         <div class="sub">Cash and bank transfers received outside the booking sites. Check each one against the bank and mark it Checked, Pending or Unknown. Unknown (no receipt) can be filled in by Operations, which makes it Edited.</div>
         <LiveStatus class="live-line" :status="liveStatus.list?.status" :last-updated="liveStatus.list?.lastUpdated" />
       </div>
@@ -37,13 +37,13 @@
       <div class="list-head">
         <p class="help">{{ loading ? 'Loading…' : `${shown.length} record${shown.length === 1 ? '' : 's'}` }}</p>
         <!-- 13 Nov 2026: table (default) or cards (one full-width card per payment, as a list); remembered on this browser -->
-        <div class="seg slide layout-seg" role="radiogroup" aria-label="Show payments as">
+        <div class="seg slide layout-seg" role="radiogroup" aria-label="Show payments as" v-if="!isPhone">
           <button type="button" role="radio" :aria-checked="layout === 'table'" :class="{ on: layout === 'table' }" @click="setLayout('table')">Table</button>
           <button type="button" role="radio" :aria-checked="layout === 'cards'" :class="{ on: layout === 'cards' }" @click="setLayout('cards')">Cards</button>
         </div>
       </div>
       <Paged :items="shown" :size="15" v-slot="{ pageRows }">
-        <div class="pay-list" v-if="layout === 'cards'">
+        <div class="pay-list" v-if="shownView === 'cards'">
           <div class="pay-card" v-for="r in pageRows" :key="r.id" role="button" tabindex="0" :aria-label="`View payment ${r.bookingNo || r.guest || ''}`"
             @click="openRow(r)" @keydown.enter.prevent="openRow(r)" @keydown.space.prevent="openRow(r)">
             <!-- 13 Nov 2026 hierarchy: who paid, then where, then what for, then the small print; amount and status on the right -->
@@ -271,7 +271,7 @@
       <div class="modal-back" @click.self="gKey = ''" v-esc="() => { gKey = '' }">
         <div class="modal view-modal" role="dialog" aria-label="Group offline payment">
           <div class="v-head">
-            <div><div class="v-title">Offline payment · group booking</div><div class="v-sub">{{ `${gView.date} · submitted by ${gView.submittedByName || '—'}` }}</div></div>
+            <div><div class="v-title">Offline Payment · Group Booking</div><div class="v-sub">{{ `${gView.date} · submitted by ${gView.submittedByName || '—'}` }}</div></div>
             <div class="v-status" v-if="canEdit"><OptionPicker class="fld-pick" :model-value="gView.status" :options="statusOptions(gView.status === 'Mixed' ? '' : gView.status)" label="Status" @update:modelValue="v => setStatus(gView, v)" /></div>
             <span class="tag" v-else :class="'st-' + (gView.status || '').toLowerCase()">{{ gView.status }}</span>
           </div>
@@ -418,7 +418,8 @@
             <div class="field wide"><label class="req">Receipts / documents</label><DriveFiles kind="offline-payments" :record-id="newId" :label="[f.date, groupNo(f.groupId), f.guest].filter(Boolean).join(' ')" :list-on-load="false" @folder="l => f.docsLink = l" /></div>
             <div class="field wide" v-if="f.status === 'Checked'"><label class="req">Payment code</label><input class="input" v-model="f.remarks"></div>
           </div>
-          <div class="grid" v-else-if="tab === 'personal'">
+          <div class="np-cols" v-else-if="tab === 'personal'">
+          <div class="grid np-main">
             <div class="op-sep wide op-sep-first"><span>Payment</span></div>
             <div class="field"><label class="req">Status</label>
               <OptionPicker class="fld-pick" v-model="f.status" :options="newStatusOptions.filter(o => o.value !== 'Unknown')" label="Status" /></div>
@@ -435,12 +436,16 @@
             <div class="op-sep wide"><span>Amount</span></div>
             <FormField label="Amount (RM) (optional)" type="number" min="0" step="0.01" v-model="f.amount" placeholder="0.00" />
 
-            <div class="op-sep wide"><span>Details</span></div>
+          </div>
+          <div class="grid np-side">
+            <div class="op-sep wide np-first"><span>Details</span></div>
             <div class="field wide"><label class="req">Purpose</label><textarea class="input purpose-box purpose-new" rows="3" maxlength="1000" v-model="f.purpose" placeholder="What this payment is for"></textarea></div>
             <div class="field wide"><label class="req">Receipts / documents</label><DriveFiles kind="offline-payments" :record-id="newId" :label="[f.date, 'Personal', f.guest].filter(Boolean).join(' ')" :list-on-load="false" @folder="l => f.docsLink = l" /></div>
             <div class="field wide" v-if="f.status === 'Checked'"><label class="req">Payment code</label><input class="input" v-model="f.remarks"></div>
           </div>
-          <div class="grid" v-else>
+          </div>
+          <div class="np-cols np-single" :class="{ solo: f.status === 'Unknown' }" v-else>
+          <div class="grid np-main">
             <!-- 23 Nov 2026 (Khairul): light separators: Payment, Booking, Amount, Details -->
             <div class="op-sep wide op-sep-first"><span>Payment</span></div>
             <div class="field"><label class="req">Status <span class="muted">(Unknown = no receipt)</span></label>
@@ -471,12 +476,17 @@
               <PaymentLines class="wide" :lines="f.lines" :u="f.u" :booked="!!f.bookingId" :month-opts="monthOptions(f.bookingMonths, f.monthNotes)" :can-edit="canEdit"
                 :label="`${f.unitCode || ''} ${f.bookingNo || ''} utility`.trim()" />
 
-              <div class="op-sep wide"><span>Details</span></div>
+            </template>
+          </div>
+          <div class="grid np-side" v-if="f.status !== 'Unknown'">
+            <template v-if="f.status !== 'Unknown'">
+              <div class="op-sep wide np-first"><span>Details</span></div>
               <div class="field wide"><label class="req">Purpose</label><textarea class="input purpose-box purpose-new" rows="3" maxlength="1000" v-model="f.purpose" placeholder="e.g. Rental, security deposit. Long notes are fine, e.g. Deposit = RM2000, Rental = RM2200, Total = RM4200; (-) Payroll = RM3050; Balance = RM950"></textarea></div>
               <div class="field wide"><label class="req">Receipts / documents</label><DriveFiles kind="offline-payments" :record-id="newId" :label="nameOf(f)" :list-on-load="false" @folder="l => f.docsLink = l" /></div>
               <!-- 19 Nov 2026: Payment code is filled when checking, so it shows only once the status is Checked -->
               <div class="field wide" v-if="f.status === 'Checked'"><label class="req">Payment code</label><input class="input" v-model="f.remarks"></div>
             </template>
+          </div>
           </div>
           <div class="modal-foot">
             <button type="button" class="btn" @click="closeNew">Cancel</button>
@@ -504,6 +514,7 @@
 </template>
 
 <script>
+import { screenSize } from '@/lib/phone.js';
 import { collection, doc, getDoc, getDocs, limit, orderBy, query, where, writeBatch, serverTimestamp, Timestamp } from 'firebase/firestore';
 import { SHEET as IMPORT_SHEET, parseSheet, matchRows, sameKey, nameFromEmail, norm, unitKey, unitIndex, similarUnits, guessProperty, cleanCode } from '@/lib/offline-import.js';   // ONE-TIME import
 import { saveUnit, forgetUnits } from '@/lib/portfolio-data.js';
@@ -515,6 +526,7 @@ import { scopedOrBlank, getScoped } from '@/lib/property-scope.js';
 import { can } from '@/lib/access.js';
 import { toast } from '@/lib/toast.js';
 import { askConfirm } from '@/lib/confirm.js';
+import { isUpdating } from '@/lib/drafts.js';
 import FormField from '@/components/FormField.vue';
 import OptionPicker from '@/components/OptionPicker.vue';
 import PropertyPicker from '@/components/PropertyPicker.vue';
@@ -563,6 +575,54 @@ export default {
   popups: { ok: 'done' },   // 16 Nov 2026: its messages show as corner popups (lib/page-popups.js)
   mixins: [liveMixin],
   components: { PropertyPicker, FormField, OptionPicker, Paged, DriveFiles, MonthPicker, LiveStatus, ComboInput, UtilityPart, PaymentLines },
+  // 4 Dec 2026 (lib/drafts.js): after a reload or update these come back: the search and filters, a half-typed New payment
+  // (same newId, so receipts already in Drive show again; bills are read again, not kept), and an open payment with its
+  // edit form. If that payment was changed by someone else since, the draft is dropped with a warning.
+  draft: {
+    name: 'offline-payments', label: 'Offline payment',
+    when() { return (this.open && this.newDirty()) || !!this.view || !!(this.q || this.from || this.to || this.month || this.status); },
+    save() {
+      const f = this.open && this.newDirty() ? JSON.parse(JSON.stringify(this.f)) : null;
+      if (f) { if (f.u) f.u.bills = null; (f.groupRows || []).forEach(r => { delete r.bills; r.owing = 0; }); }
+      let ed = null;
+      if (this.view && this.editing) { ed = JSON.parse(JSON.stringify(this.ed)); if (ed.u) delete ed.u.bills; }
+      return { q: this.q, from: this.from, to: this.to, month: this.month, status: this.status,
+        newForm: f ? { tab: this.tab, newId: this.newId, f } : null, viewId: this.view?.id || '', editing: !!ed, ed };
+    },
+    stamp(d) {   // only matters while editing; a payment just being looked at simply opens as it is now
+      if (!(d ? d.editing : this.view && this.editing)) return '';
+      const id = d ? d.viewId : this.view?.id, r = id && this.rows.find(x => x.id === id);
+      return id ? (r ? `${r.id}:${r.status}:${r.editedAt?.toMillis?.() || r.updatedAt?.toMillis?.() || ''}` : 'gone') : '';
+    },
+    quiet(d) { return !d.newForm && !d.editing; },
+    ready() { return !this.loading; },
+    sending() { return this.busy || !!this.imp?.busy || !!this.chk?.busy; },
+    async restore(d) {
+      Object.assign(this, { q: d.q || '', from: d.from || '', to: d.to || '', month: d.month || '', status: d.status || '' });
+      if (d.newForm) {
+        await this.openForm();
+        this.tab = d.newForm.tab || 'single'; this.newId = d.newForm.newId || this.newId;
+        const f = { ...blank(), ...d.newForm.f };
+        f.u = { ...blankUtil(), ...(f.u || {}), bills: null };
+        this.f = f;   // fSnap stays the empty form's, so it still counts as typed (asks before leaving, kept again on reload)
+        if (f.propertyId && f.propertyId !== HQ) { try { this.units = await loadUnits(f.propertyId); } catch { this.units = []; } }
+        if (f.unitCode && !this.units.some(u => u.unitCode === f.unitCode)) this.units = [...this.units, { unitCode: f.unitCode }];
+        if (f.bookingId) this.loadBookingBills({ id: f.bookingId, propertyId: f.propertyId }, this.f.u);
+        (this.f.groupRows || []).forEach(r => this.loadGroupBills(r));
+        return;
+      }
+      const r = d.viewId && this.rows.find(x => x.id === d.viewId);
+      if (!r) return;
+      this.openRow(r);
+      if (!d.editing || !d.ed) return;
+      await this.startEdit();
+      const { u, ...rest } = d.ed;
+      Object.assign(this.ed, rest);
+      if (u && this.ed.u) Object.assign(this.ed.u, { ticks: u.ticks || {}, amount: u.amount ?? '', touched: !!u.touched, add: u.add || this.ed.u.add });
+      if (rest.propertyId && rest.propertyId !== HQ) { try { this.units = await loadUnits(rest.propertyId); } catch { /* keep */ } }
+    },
+    discard() { this.open = false; this.editing = false; this.view = null; this.f = blank(); }
+  },
   data() { return { HQ, KINDS, MODES, STATUSES, STATUS_OPTS, rows: [], hist: [], showHist: false, loading: true, q: '', from: '', to: '', month: '', rep: null, imp: null, pendingLink: '', status: '', open: false, tab: 'single', newId: '', view: null, gKey: '', chk: null, editing: false, ed: {}, f: blank(), activeBookings: [], names: guestNames, viewBills: {}, fSnap: '', bkNote: '', layout: savedLayout(), properties: [], units: [], busy: false, error: '', formError: '', done: '' }; },
   watch: {
     view(r) { this.loadHistory(r); this.loadViewBills(r); },
@@ -570,6 +630,9 @@ export default {
     autoPurpose(v) { const f = this.f; if (!f.bookingId) return; if (!f.purpose.trim() || f.purpose === f.lastAuto) f.purpose = v; f.lastAuto = v; }
   },
   computed: {
+    // 3 Dec 2026 (Khairul): no Table | Cards switch on phones; the saved choice is kept for bigger screens
+    isPhone() { return screenSize.phone; },
+    shownView() { return this.isPhone ? 'cards' : this.layout; },
     // 25 Nov 2026 (Khairul): group bookings (several units booked together, offlineBookings.groupId), one row per group
     groupOptions() {
       const by = {};
@@ -705,7 +768,7 @@ export default {
         (f.lines || []).map(x => [x.type, x.amount, x.forMonth, x.note]), r2(f.u?.amount), Object.keys(f.u?.ticks || {}).filter(k => f.u.ticks[k]).sort(), !!f.u?.add?.on]);
     },
     newDirty() { return this.open && !!this.fSnap && this.snapOf(this.f) !== this.fSnap; },
-    warnLeave(e) { if (this.newDirty()) { e.preventDefault(); e.returnValue = ''; } },
+    warnLeave(e) { if (this.newDirty() && !isUpdating()) { e.preventDefault(); e.returnValue = ''; } },   // 4 Dec 2026: not while the PMS updates (the form comes back, lib/drafts.js)
     // Cancel, ×, Esc or a click outside: ask first when something was entered
     async closeNew() {
       if (this.busy) return;
@@ -1626,9 +1689,9 @@ export default {
 .op-table td :deep(.op-btn) { min-width: 6.875rem; }
 .tag { display: inline-block; padding: 0.125rem 0.625rem; border-radius: 6.1875rem; font-size: 0.75rem; font-weight: 500; background: var(--head); color: var(--muted); }
 .tag.st-checked { background: var(--green-soft); color: var(--green); }
-.tag.st-pending { background: #FDEFD9; color: #B26A00; }
-.tag.st-unknown { background: #ECEEF2; color: #555B66; }
-.tag.st-mixed { background: #ECEEF2; color: #333A45; }
+.tag.st-pending { background: var(--amber-soft); color: var(--amber); }
+.tag.st-unknown { background: var(--chip); color: var(--text-2); }
+.tag.st-mixed { background: var(--chip); color: var(--text); }
 .g-units { display: grid; gap: 0.375rem; margin-bottom: 0.375rem; }
 .g-unit { display: flex; justify-content: space-between; gap: 0.75rem; align-items: center; text-align: left; padding: 0.5rem 0.75rem; border: 1px solid var(--border); border-radius: 0.5rem; background: var(--surface, #fff); font: inherit; cursor: pointer; }
 .g-unit:hover { border-color: var(--accent); }
@@ -1696,6 +1759,18 @@ export default {
   .pc-side { grid-column: 2; grid-row: 1 / span 2; }
   .pay-card .view-chev { grid-column: 1 / -1; justify-self: start; }
 }
+/* 3 Dec 2026: phone card: who and the arrow on top, then purpose, then amount and status on their own full line */
+@media (max-width: 600px) {
+  .pay-card { grid-template-columns: minmax(0, 1fr) auto; gap: 0.5rem; padding: 0.75rem 0.875rem; }
+  .pay-card .pc-main { grid-column: 1; grid-row: 1; }
+  .pay-card .view-chev { grid-column: 2; grid-row: 1; justify-self: end; align-self: center; }
+  .pay-card .pc-mid { grid-column: 1 / -1; align-items: stretch; text-align: left; }
+  .pay-card .pc-purpose { text-align: left; }
+  .pay-card .pc-meta { white-space: normal; }
+  .pay-card .pc-side { grid-column: 1 / -1; grid-row: auto; align-items: stretch; }
+  .pay-card .pc-top { flex-direction: row-reverse; justify-content: space-between; }
+  .pay-card .pc-parts { text-align: left; }
+}
 .modal { max-width: 57.5rem; width: min(57.5rem, 100%); }
 .modal { padding: 1.125rem 1.5rem 0; }
 .modal .modal-foot { padding: 0.75rem 0 1.125rem; margin-top: 0.5rem; }
@@ -1710,6 +1785,24 @@ export default {
 .modal :deep(.field label) { font-size: 0.875rem; margin-bottom: 0.25rem; }
 .grid { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 0.625rem 1.25rem; margin-bottom: 0.75rem; }
 @media (max-width: 640px) { .grid { grid-template-columns: minmax(0, 1fr); } }
+/* 3 Dec 2026 (Khairul): New offline payment fits a 720p screen: two columns from 1024px (details and receipts on the right),
+   and Cancel / Submit stay at the bottom of the screen while a long form scrolls */
+.np-cols > .grid { margin-bottom: 0; align-content: start; }
+.np-cols { margin-bottom: 0.75rem; }
+@media (min-width: 1024px) {
+  .modal.new-pay { max-width: 76rem; width: min(76rem, 100%); }
+  .np-cols { display: grid; grid-template-columns: minmax(0, 1.55fr) minmax(0, 1fr); gap: 0 1.75rem; align-items: start; margin-bottom: 0; }
+  .np-cols.solo { grid-template-columns: minmax(0, 1fr); }
+  .np-main { grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 0.625rem 0.875rem; }
+  .np-single .np-main > .field.wide { grid-column: span 2; }   /* guest name, property and unit share one row */
+  .np-side { grid-template-columns: minmax(0, 1fr); }
+  .np-first { margin-top: 0.125rem; }
+  .np-main > .op-sep-first { margin-top: 0.125rem; }
+  .np-main > .op-sep { margin-top: 0.375rem; }
+  .modal-back:has(> .new-pay) { padding-top: 1rem; }
+  .np-main > .field > label > .muted { display: none; }   /* "(Unknown = no receipt)" wrapped the row; picking Unknown still explains itself */
+  .new-pay .modal-foot { position: sticky; bottom: 0; z-index: 6; background: var(--surface); border-top: 1px solid var(--line); }
+}
 /* ONE-TIME import popup (18 Nov 2026) */
 .imp-modal { max-width: 45rem; display: grid; gap: 0.75rem; }
 .imp-sum { display: grid; grid-template-columns: repeat(auto-fit, minmax(6.875rem, 1fr)); gap: 0.5rem; }

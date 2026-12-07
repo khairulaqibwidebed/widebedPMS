@@ -4,7 +4,7 @@
 
     <div class="page-head" :style="selOpen ? 'margin-bottom:0' : ''">
       <div v-show="!selOpen">
-        <h1>Month-end payout</h1>
+        <h1>Owner Payouts</h1>
         <div class="sub">{{ `${monthName(month)} · ${propertyName()} · owner statements by checkout month` }}</div>
       </div>
       <div class="head-tools" v-show="!selOpen">
@@ -73,7 +73,7 @@
         <tbody>
           <tr v-if="!rows.length" class="no-rows"><td colspan="8">No bookings or fixed-rent units for this month. Upload the eZee report for it first.</td></tr>
           <template v-for="r in pageRows" :key="r.unitId">
-            <tr class="clickable" @click="open(r)">
+            <tr class="clickable m-row" @click="open(r)">
               <td><b>{{ r.unitCode }}</b></td>
               <td>{{ r.arrangementLabel }}</td>
               <td class="num">{{ r.bookingCount }}</td>
@@ -82,10 +82,21 @@
               <td class="num" :class="r.totals.payout < 0 ? 'neg-amt' : ''"><b>{{ amt(r.totals.payout) }}</b></td>
               <td class="st-cell"><span class="pill" :class="r.status === 'completed' ? 'green' : sentState(r) === 'submitted' ? 'blue' : sentState(r) === 'returned' ? 'amber' : 'grey'">{{ r.status === 'completed' ? 'Completed' : sentState(r) === 'submitted' ? 'Sent to Director' : sentState(r) === 'returned' ? 'Sent back' : 'Open' }}</span><span class="pill" :class="STATUS[r.status][1]" v-if="r.status !== 'completed' && r.status !== 'draft'">{{ STATUS[r.status][0] }}</span></td>
               <td class="num"><button class="editlink" @click.stop="open(r)">{{ r.status === 'completed' || sentState(r) === 'submitted' ? 'View' : 'Edit' }}</button></td>
+              <!-- 3 Dec 2026 (Khairul): phone card (shared .mc styles in app.css) -->
+              <td class="ct-m"><div class="mc"><div class="mc-body">
+                <div class="mc-top"><span class="mc-title">{{ r.unitCode }}</span><span class="mc-tags"><span class="pill" :class="r.status === 'completed' ? 'green' : sentState(r) === 'submitted' ? 'blue' : sentState(r) === 'returned' ? 'amber' : 'grey'">{{ r.status === 'completed' ? 'Completed' : sentState(r) === 'submitted' ? 'Sent to Director' : sentState(r) === 'returned' ? 'Sent back' : 'Open' }}</span><span class="pill" :class="STATUS[r.status][1]" v-if="r.status !== 'completed' && r.status !== 'draft'">{{ STATUS[r.status][0] }}</span></span></div>
+                <div class="mc-sub">{{ `${r.arrangementLabel} · ${r.bookingCount} ${r.bookingCount === 1 ? 'booking' : 'bookings'}` }}</div>
+                <div class="mc-sub">{{ `Income ${amt(r.totals.totalReceivable)} · Fees & expenses ${amt(r.fixed ? r.totals.reimburse - r.totals.deduction : -(r.totals.serviceFee + r.totals.utilityFee + r.totals.sstOnFee) + r.totals.totalExpenses)}` }}</div>
+                <div class="mc-line"><span>Payout</span><b :class="r.totals.payout < 0 ? 'neg-amt' : ''">{{ `RM ${amt(r.totals.payout)}` }}</b></div>
+              </div></div></td>
             </tr>
           </template>
         </tbody>
-        <tfoot><tr><td colspan="3">Total</td><td class="num">{{ amt(summary.income) }}</td><td></td><td class="num">{{ amt(rows.reduce((s, r) => s + r.totals.payout, 0)) }}</td><td></td><td></td></tr></tfoot>
+        <tfoot><tr class="m-row"><td colspan="3">Total</td><td class="num">{{ amt(summary.income) }}</td><td></td><td class="num">{{ amt(rows.reduce((s, r) => s + r.totals.payout, 0)) }}</td><td></td><td></td>
+          <td class="ct-m"><div class="mc-body">
+            <div class="mc-line"><span>Total income</span><b>{{ `RM ${amt(summary.income)}` }}</b></div>
+            <div class="mc-line"><span>Total payout</span><b>{{ `RM ${amt(rows.reduce((s, r) => s + r.totals.payout, 0))}` }}</b></div>
+          </div></td></tr></tfoot>
       </table>
     </div>
     </Paged>
@@ -203,7 +214,7 @@
                       <td><span class="pill blue">Editing</span></td><td class="muted">-</td>
                       </template>
                     </tr>
-                    <tr v-else :class="{ est: l.estimated }">
+                    <tr v-else class="m-row" :class="{ est: l.estimated }">
                       <td v-if="removing"><input type="checkbox" :value="l.id || l.reservationNo" v-model="picked" :aria-label="'Select ' + l.reservationNo"></td>
                       <td><span>{{ l.reservationNo }}</span><div class="tag-est" v-show="l.note && !l.estimated" :title="l.note">{{ l.note }}</div><div class="tag-moved" v-if="l.moved">{{ 'Moved from ' + l.moved }}</div></td>
                       <td>{{ l.source }}</td>
@@ -218,6 +229,18 @@
                       <td class="num" v-show="sel.lines.some(l => l.financeAmount != null)" :class="{ 'neg-amt': l.financeAmount != null && Math.abs(l.financeAmount - l.pto) >= 0.05 }">{{ amt(l.financeAmount) }}</td>
                       <td><span class="pill" :class="l.manual || l.estimated ? 'amber' : (l.edited ? 'blue' : 'green')">{{ l.manual ? 'Manual' : l.estimated ? 'Estimated' : (l.edited ? 'Edited' : (l.final ? 'Final' : 'Entered')) }}</span></td>
                       <td><label v-if="l.cleaning > 0 && l.method === 'Net'" class="cl-in" :title="'Commission also taken off the cleaning fee (RM ' + amt(l.cleaning) + ')'"><input type="checkbox" :checked="l.cleaningIn" :disabled="busy || locked(sel)" @change="saveCleaning(l, $event.target.checked)" :aria-label="'Cleaning fee in commission for ' + l.reservationNo"> {{ amt(l.cleaning) }}</label><span class="muted" v-else>-</span></td>
+                      <td class="ct-m"><div class="mc-body">
+                        <div class="mc-top"><label class="mc-title"><input type="checkbox" class="mc-pick" v-if="removing" :value="l.id || l.reservationNo" v-model="picked" :aria-label="'Select ' + l.reservationNo">{{ l.reservationNo }}</label><span class="mc-tags"><span class="pill" :class="l.manual || l.estimated ? 'amber' : (l.edited ? 'blue' : 'green')">{{ l.manual ? 'Manual' : l.estimated ? 'Estimated' : (l.edited ? 'Edited' : (l.final ? 'Final' : 'Entered')) }}</span></span></div>
+                        <div class="mc-sub">{{ `${l.source} · ${l.nights} ${l.nights === 1 ? 'night' : 'nights'}` }}</div>
+                        <div class="mc-sub">{{ `${dmy(l.arrival)} to ${dmy(l.departure)}` }}</div>
+                        <div class="mc-sub">{{ [l.guestPaid == null ? '' : `Guest paid ${amt(l.guestPaid)}`, l.platform == null ? '' : `Platform cut ${amt(-l.platform)}`].filter(Boolean).join(' · ') }}</div>
+                        <div class="mc-warn" v-if="l.note && !l.estimated">{{ l.note }}</div>
+                        <div class="mc-sub" v-if="l.moved">{{ 'Moved from ' + l.moved }}</div>
+                        <div class="mc-sub" v-if="l.financeAmount != null" :class="{ 'neg-amt': Math.abs(l.financeAmount - l.pto) >= 0.05 }">{{ `Accounting ${amt(l.financeAmount)}` }}</div>
+                        <label class="mc-sub cl-in" v-if="l.cleaning > 0 && l.method === 'Net'"><input type="checkbox" :checked="l.cleaningIn" :disabled="busy || locked(sel)" @change="saveCleaning(l, $event.target.checked)"> {{ `Commission on cleaning fee ${amt(l.cleaning)}` }}</label>
+                        <button v-if="l.otaKey === 'ctrip' && !locked(sel) && !editing" type="button" class="btn ctrip-btn mc-ctrip" @click="openCtrip(l)">{{ l.estimated ? 'Enter Trip.com amount' : 'Edit Trip.com amount' }}</button>
+                        <div class="mc-line"><span>Owner share</span><b>{{ `RM ${amt(l.pto)}` }}</b></div>
+                      </div></td>
                     </tr>
                   </template>
                   <tr v-show="!sel.lines.length"><td colspan="11" class="muted">No bookings checked out this month.</td></tr>
@@ -1079,6 +1102,8 @@ export default {
     .side-grid.stmt-grid { grid-template-columns: minmax(0,1fr); }
     .payout-strip { table-layout: fixed; width: 100%; }
     .payout-strip th, .payout-strip td { text-align: right; padding-left: 0.375rem; padding-right: 0.625rem; }
+    .stmt-page .table.payout-strip th, .stmt-page .table.payout-strip td { padding-left: 0.25rem; padding-right: 0.375rem; }
+    @media (min-width: 601px) { .payout-strip { min-width: 52rem; } }   /* 3 Dec 2026: amounts no longer spill; scrolls in its box when narrow */
     .payout-strip .total-col { border-left: 1px solid var(--border); width: 11%; }
     .stmt-page .table th, .stmt-page .table td { padding: 0.625rem 0.5625rem; white-space: nowrap; }
     .stmt-page .table .tag-est { white-space: normal; max-width: 12.5rem; }
@@ -1123,4 +1148,18 @@ export default {
     @media (hover: hover) { .mb-pop button:hover:not(:disabled) { background: var(--accent-soft); color: var(--accent); } }
     .mb-pop button:focus-visible { background: var(--accent-soft); color: var(--accent); }
     .stmt-page .table .tag-moved { font-size: 0.6875rem; color: var(--accent); white-space: normal; }
+    /* 3 Dec 2026 (Khairul): phones */
+    @media (max-width: 600px) {
+      .card-head { flex-wrap: wrap; }
+      .head-note { margin-left: 0; text-align: left; flex: 1 1 100%; }
+      .stmt-page .table td.ct-m { white-space: normal; }
+      .mc-pick { width: 1.125rem; height: 1.125rem; margin: 0 0.5rem 0 0; vertical-align: middle; }
+      .mc-ctrip { margin: 0.25rem 0 0; justify-self: start; }
+      /* Monthly payout summary: three months across instead of thirteen lines */
+      .stmt-page .table.payout-strip tr { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 0.5rem; }
+      .stmt-page .table.payout-strip td { flex-direction: column; align-items: flex-start; justify-content: flex-start; gap: 0; text-align: left; }
+      .stmt-page .table.payout-strip td:empty { display: none; }
+      .stmt-page .table.payout-strip td::before { max-width: none; }
+      .stmt-page .table.payout-strip .total-col { border: 0; width: auto !important; }
+    }
 </style>

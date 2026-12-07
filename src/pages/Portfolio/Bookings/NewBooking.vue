@@ -20,6 +20,7 @@
 // Access: still the Booking Forms tick for now (the access system is being redone).
 import { defineAsyncComponent } from 'vue';
 import { askConfirm } from '@/lib/confirm.js';
+import { isUpdating } from '@/lib/drafts.js';
 
 export default {
   components: { ReservationForm: defineAsyncComponent(() => import('../../Operations/booking-forms/ReservationForm.vue')) },
@@ -34,8 +35,9 @@ export default {
     return askConfirm({ title: 'Leave?', message: "What you've entered will be lost.", confirmText: 'Leave', danger: true });
   },
   methods: {
-    // Closing or reloading the browser tab: the browser's own "Leave site?" warning
-    warn(e) { if (!this.dirty) return; e.preventDefault(); e.returnValue = ''; }
+    // Closing or reloading the browser tab: the browser's own "Leave site?" warning.
+    // 4 Dec 2026: not while the PMS updates itself; the form keeps a tab draft and comes back (lib/drafts.js)
+    warn(e) { if (!this.dirty || isUpdating()) return; e.preventDefault(); e.returnValue = ''; }
   }
 };
 </script>

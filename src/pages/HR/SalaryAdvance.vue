@@ -1,7 +1,7 @@
 <template>
   <component :is="embedded ? 'div' : 'main'" class="soft-page" :class="{ content: !embedded }">
     <div class="page-head" v-if="!embedded">
-      <div><h1>Salary advance</h1><div class="sub">Ask HR for part of your salary early. How it works: <RouterLink to="/HR/sops/advance">Advance SOP</RouterLink></div></div>
+      <div><h1>Salary Advance</h1><div class="sub">Ask HR for part of your salary early. How it works: <RouterLink to="/HR/sops/advance">Advance SOP</RouterLink></div></div>
     </div>
 
     <section class="card" v-if="intern">
@@ -150,6 +150,15 @@ export default {
   // embedded (30 Nov 2026): shown as the "Salary advance" tab of My Claims (pages/Claims/MyClaims.vue): only the person's own
   // advances, no page heading and no HR tabs. HR and Directors still open the full page from HR > Salary Advance.
   props: { embedded: { type: Boolean, default: false } },
+  // 4 Dec 2026 (lib/drafts.js): a new request being typed (amount and reason) comes back after a reload or update.
+  // The signature pad and a picked signed copy can't come back.
+  draft: {
+    name() { return this.embedded ? 'advance-mine' : 'advance-page'; }, label: 'the salary advance request',
+    keys: ['newOpen', 'amount', 'reason'],
+    when() { return this.newOpen && !!(String(this.amount).trim() || this.reason.trim()); },
+    ready() { return !this.loading; },
+    sending() { return this.busy; }
+  },
   data() {
     const staffSide = !this.embedded && ['hr', 'director', 'branchDirector'].includes(me.role), isDirector = ['director', 'branchDirector'].includes(me.role);
     const q = this.$route.query.tab;
@@ -157,6 +166,12 @@ export default {
     return { intern: !!me.intern, staffSide, isDirector, tab, STATUS, STEP, SIGN_METHOD, PAY_TYPES, limit: null, list: [], loading: true, loadErr: '',
       newOpen: false, amount: '', reason: '', err: '', okMsg: '', busy: false, sel: null, actErr: '',
       signWay: 'drawn', padDrawn: false, agree: false, upload: null, signed: null, copy: null };
+  },
+  watch: {
+    '$route.query.tab'(t) {
+      if (this.embedded || !this.staffSide || this.$route.path !== '/HR/salary-advance') return;
+      this.tab = TABS.includes(t) && (t !== 'log' || this.isDirector) ? t : 'requests';
+    }
   },
   async mounted() {
     // Staff without the HR tabs now use My Claims > Salary advance (old links and notifications land there)

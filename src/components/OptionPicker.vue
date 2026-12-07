@@ -4,7 +4,7 @@
     <button type="button" class="select op-btn" :class="{ searching: searchable && open }" :disabled="disabled" :aria-expanded="String(open)" aria-haspopup="listbox" :aria-label="label" @click="toggle" @keydown.down.prevent="move(1)" @keydown.up.prevent="move(-1)" @keydown.enter.prevent="enter" @keydown="typeAhead">
       <span class="op-val" :class="{ ph: (!current && placeholder) || /^choose\b/i.test(current || '') }">{{ current || placeholder }}</span>
     </button>
-    <ul class="op-pop" :class="{ up }" ref="pop" v-if="open" role="listbox" :aria-label="label" :aria-multiselectable="multiple ? 'true' : null" @keydown.esc="open = false">
+    <ul class="op-pop" :class="{ up }" :style="nudge ? { translate: nudge + 'px 0' } : null" ref="pop" v-if="open" role="listbox" :aria-label="label" :aria-multiselectable="multiple ? 'true' : null" @keydown.esc="open = false">
       <li v-if="!list.length" class="op-none" role="presentation">No match</li>
       <!-- 20 Nov 2026: column-heads = a header row for column lists; it stays pinned while the list scrolls -->
       <li v-else-if="columns && columnHeads.length" class="op-head" role="presentation"><span class="op-cols" :style="{ gridTemplateColumns: columns }"><span v-for="(h, j) in columnHeads" :key="j">{{ h }}</span></span><span class="op-tick-sp"></span></li>
@@ -46,7 +46,7 @@ export default {
     // 20 Nov 2026: header labels for the columns, and a class per column ('strong' = bold, 'muted' = grey)
     columnHeads: { type: Array, default: () => [] }, columnClasses: { type: Array, default: () => [] } },
   emits: ['update:modelValue', 'change', 'add'],
-  data() { return { open: false, hot: 0, q: '', up: false, adding: false, newText: '', order: null }; },
+  data() { return { nudge: 0, open: false, hot: 0, q: '', up: false, adding: false, newText: '', order: null }; },
   computed: {
     // The options in the order fixed when the list opened (picked-first), else as given
     sorted() {
@@ -64,6 +64,7 @@ export default {
       return this.options.find(o => o.value === this.modelValue)?.label || '';
     }
   },
+  watch: { q() { if (this.open) this.$nextTick(() => this.keepOnScreen()); } },   // searching changes the list's width
   mounted() { document.addEventListener('mousedown', this.away); },
   beforeUnmount() { document.removeEventListener('mousedown', this.away); },
   methods: {
@@ -78,6 +79,7 @@ export default {
     place() {
       const pop = this.$refs.pop, root = this.$refs.root;
       if (!pop || !root) return;
+      this.keepOnScreen();
       // 20 Nov 2026: `down` always opens below (the page scrolls to show it)
       if (this.down) { this.up = false; pop.scrollIntoView({ block: 'nearest', behavior: 'smooth' }); return; }
       const r = root.getBoundingClientRect(), h = Math.min(pop.scrollHeight + 14, 340);
@@ -89,6 +91,16 @@ export default {
       }
       const above = r.top - clipTop;
       this.up = r.bottom + 6 + h > window.innerHeight - 8 && r.top > window.innerHeight - r.bottom && above >= h;
+    },
+    // 3 Dec 2026: the list opens from the button's left edge; near the right of a phone it is slid back onto the screen
+    keepOnScreen() {
+      this.nudge = 0;
+      this.$nextTick(() => {
+        const pop = this.$refs.pop; if (!pop) return;
+        const r = pop.getBoundingClientRect(), w = document.documentElement.clientWidth, gap = 8;
+        const to = r.right > w - gap ? w - gap - r.right : 0;
+        this.nudge = Math.round(r.left + to < gap ? gap - r.left : to);
+      });
     },
     enter() { if (!this.open) { this.toggle(); return; } const o = this.list[this.hot]; if (o && !o.disabled) this.pick(o.value); },
     typeAhead(e) {
@@ -133,7 +145,7 @@ export default {
 .op { position: relative; display: inline-block; }
 .op-btn { display: block; text-align: left; white-space: nowrap; }
 .op-val { max-width: 220px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.op-pop { position: absolute; left: 0; top: calc(100% + 6px); z-index: 30; min-width: 100%; width: max-content; max-width: 320px; max-height: 340px; overflow: auto;
+.op-pop { position: absolute; left: 0; top: calc(100% + 6px); z-index: 30; min-width: 100%; width: max-content; max-width: min(320px, calc(100vw - 16px)); max-height: 340px; overflow: auto;
   margin: 0; padding: 6px; list-style: none; background: var(--surface); border: 1px solid var(--border); border-radius: 12px; box-shadow: 0 10px 30px rgba(0, 0, 0, .12); }
 .op-pop.up { top: auto; bottom: calc(100% + 6px); }
 .op-item { display: flex; align-items: center; justify-content: space-between; gap: 16px; padding: 9px 12px; border-radius: 8px; font-size: 13px; font-weight: 500; color: var(--text); cursor: pointer; }

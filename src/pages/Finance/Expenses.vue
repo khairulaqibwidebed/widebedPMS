@@ -4,7 +4,7 @@
 
     <div class="page-head">
       <div>
-        <h1>Expenses & Reimbursements</h1>
+        <h1>Expenses & Others</h1>
         <div class="sub">{{ `${propName()} · ${monthName(month)} · add them as they happen; each line goes onto its unit's statement` }}</div>
       </div>
       <div class="head-tools">
@@ -18,12 +18,10 @@
     <div class="notice warn" v-show="!loading && !properties.length">No properties yet. Upload an eZee report first; it creates the property and its units.</div>
 
     <!-- 18 Nov 2026: Maintenance tab (Accounting and Directors): completed Customer tickets, charge the owner -->
-    <!-- Same tab style as Operations > Booking forms (18 Nov 2026) -->
-    <div class="exp-bar" v-if="billing">
-      <div class="exp-tabs" role="tablist" aria-label="Expenses">
-        <button type="button" role="tab" class="exp-tab" :aria-selected="String(tab === 'lines')" :class="{ on: tab === 'lines' }" @click="setTab('lines')">Expense lines</button>
-        <button type="button" role="tab" class="exp-tab" :aria-selected="String(tab === 'maintenance')" :class="{ on: tab === 'maintenance' }" @click="setTab('maintenance')">Maintenance</button>
-      </div>
+    <!-- 3 Dec 2026: the shared page tabs (app.css .tabs), same as Leave -->
+    <div class="tabs" role="tablist" aria-label="Expenses" v-if="billing">
+      <button type="button" role="tab" :aria-selected="String(tab === 'lines')" :class="{ on: tab === 'lines' }" @click="setTab('lines')">Expense lines</button>
+      <button type="button" role="tab" :aria-selected="String(tab === 'maintenance')" :class="{ on: tab === 'maintenance' }" @click="setTab('maintenance')">Maintenance</button>
     </div>
     <MaintenancePanel v-if="billing && tab === 'maintenance'" :property-id="propertyId" :property-name="propName()" :month="month" @charged="load()" />
 
@@ -33,7 +31,7 @@
         <button class="btn btn-primary" @click="openAdd()" :disabled="completed || !units.length">+ Add line</button>
       </div>
       <p class="card-intro">Add an expense or reimbursement on the day it happens, for any unit, fixed rent included. Expenses are deducted on the unit's statement; reimbursements are money back to the owner and are added. Lines can be edited with a reason until that unit's statement for the month is completed.</p>
-      <div class="toolbar">
+      <div class="toolbar ex-tools">
         <input class="input" type="search" placeholder="Search unit, e.g. DM 14-02" v-model="search" aria-label="Search" style="max-width:220px">
         <OptionPicker v-model="filter" :options="filters.map(f => ({ value: f.key, label: f.label }))" label="Type" />
       </div>
@@ -43,7 +41,7 @@
           <thead><tr><th>Date</th><th>Unit</th><th>Type</th><th>Description</th><th>Added by</th><th class="num">Amount (RM)</th><th></th></tr></thead>
           <tbody>
             <template v-for="e in pageRows" :key="e.id">
-              <tr :class="{ bf: e.kind === 'broughtForward' }">
+              <tr class="m-row" :class="{ bf: e.kind === 'broughtForward' }">
                 <td>{{ ddmm(e.date) }}</td>
                 <td>{{ unitCode(e.unitId) }}</td>
                 <td>{{ typeLabel(e.type) }}</td>
@@ -56,14 +54,29 @@
                   <span class="clip" v-show="(e.files || []).length" title="Files">{{ (e.files || []).length }}</span>
                   <button class="editlink" v-show="canEdit(e)" @click="openEdit(e)">Edit</button>
                 </td>
+                <!-- 3 Dec 2026 (Khairul): phone card; tap it to edit when the line can still be changed -->
+                <td class="ct-m"><div class="mc-body" :role="canEdit(e) ? 'button' : null" :tabindex="canEdit(e) ? 0 : -1" @click="canEdit(e) && openEdit(e)" @keydown.enter.prevent="canEdit(e) && openEdit(e)">
+                  <div class="mc-top"><span class="mc-title">{{ unitCode(e.unitId) }}</span><b class="ex-m-amt" :class="e.kind === 'reimburse' ? 'pos-amt' : 'neg-amt'">{{ (e.kind === 'reimburse' ? '+' : '-') + 'RM ' + amt(e.amount) }}</b></div>
+                  <div class="mc-sub ex-m-desc" v-if="e.description">{{ e.description }}</div>
+                  <div class="mc-sub">{{ [typeLabel(e.type), ddmm(e.date), e.auto ? 'System' : (e.createdByName || '')].filter(Boolean).join(' · ') }}</div>
+                  <div class="ex-m-tags" v-if="e.auto || (e.source && e.source.issueId) || (e.files || []).length">
+                    <span class="auto-chip" v-if="e.auto">{{ `Auto · from ${prevShort()}` }}</span>
+                    <span class="auto-chip" v-if="e.source && e.source.issueId">{{ String(e.description || '').includes(e.source.issueId) ? (e.invoiceNo ? `Invoice ${e.invoiceNo}` : 'Maintenance charge') : e.source.issueId + (e.invoiceNo ? ' · ' + e.invoiceNo : '') }}</span>
+                    <span class="auto-chip" v-if="(e.files || []).length">{{ `${e.files.length} ${e.files.length === 1 ? 'file' : 'files'}` }}</span>
+                  </div>
+                </div></td>
               </tr>
             </template>
             <SkeletonRows v-if="loading && !shown().length" table :cols="7" />
             <tr v-show="!loading && !shown().length"><td colspan="7" class="muted">No lines for this month yet.</td></tr>
           </tbody>
           <tfoot v-show="live().length">
-            <tr><td colspan="2"></td><td colspan="3">Total expenses</td><td class="num neg-amt">{{ '-' + amt(total('expense') + total('broughtForward')) }}</td><td></td></tr>
-            <tr><td colspan="2"></td><td colspan="3">Total reimbursements</td><td class="num pos-amt">{{ '+' + amt(total('reimburse')) }}</td><td></td></tr>
+            <tr class="m-row"><td colspan="2"></td><td colspan="3">Total expenses</td><td class="num neg-amt">{{ '-' + amt(total('expense') + total('broughtForward')) }}</td><td></td>
+              <td class="ct-m"><div class="mc-body">
+                <div class="mc-line"><span>Total expenses</span><b class="neg-amt">{{ '-RM ' + amt(total('expense') + total('broughtForward')) }}</b></div>
+                <div class="mc-line"><span>Total reimbursements</span><b class="pos-amt">{{ '+RM ' + amt(total('reimburse')) }}</b></div>
+              </div></td></tr>
+            <tr class="ex-total2"><td colspan="2"></td><td colspan="3">Total reimbursements</td><td class="num pos-amt">{{ '+' + amt(total('reimburse')) }}</td><td></td></tr>
           </tfoot>
         </table>
       </div>
@@ -184,6 +197,33 @@ const savedMonth = () => { try { const m = localStorage.getItem(MONTH_KEY) || ''
 export default {
   components: { PropertyPicker, FormField, OptionPicker, MonthPicker, UploadFile, FileViewer, MaintenancePanel },
   beforeCreate() { params = new URLSearchParams(location.search); },
+  // 4 Dec 2026 (lib/drafts.js): after a reload or update the search, filter and an open Add or Edit line popup (with its
+  // receipts list) come back, for the same property and month. An edited line changed or deleted by someone else since is
+  // dropped with a warning. (The Maintenance tab keeps its own, components/MaintenancePanel.vue.)
+  draft: {
+    name() { return `expenses:${this.propertyId}:${this.month}`; },
+    label: 'the expense line',
+    when() { return !!(this.search || this.filter !== 'all' || this.panelDraft()); },
+    save() { return { search: this.search, filter: this.filter, panel: this.panelDraft() }; },
+    stamp(d) {
+      const id = d ? d.panel?.id : this.panelOpen && this.panel.id;
+      if (!id) return '';
+      const e = this.expenses.find(x => x.id === id);
+      return e && !e.deleted ? String(e.updatedAt?.toMillis?.() || e.updatedAt?.seconds || '') : 'gone';
+    },
+    quiet(d) { return !d.panel; },
+    ready() { return !this.loading; },
+    sending() { return !!this.panel?.busy; },
+    restore(d) {
+      this.search = d.search || ''; this.filter = d.filter || 'all';
+      const p = d.panel;
+      if (!p) return;
+      if (p.id) { const e = this.expenses.find(x => x.id === p.id); if (!e || !this.canEdit(e)) return; this.openEdit(e); }
+      else { if (this.completed) return; this.openAdd(); }
+      Object.assign(this.panel, p, { busy: false, error: '' });
+    },
+    discard() { this.panelOpen = false; }
+  },
   data() {
     return {
       KINDS, TYPES, rm, amt, dmy, ddmm, monthName,
@@ -199,7 +239,11 @@ export default {
     };
   },
   // Remember the property for the next page (see lib/last-property.js)
-  watch: { propertyId(v) { rememberProperty(v); } },
+  watch: {
+    propertyId(v) { rememberProperty(v); },
+    // The page stays open on tab changes, so it follows the address (3 Dec 2026)
+    '$route.query.tab'(t) { if (this.$route.path !== '/Finance/expenses') return; const v = t === 'maintenance' ? 'maintenance' : 'lines'; if (v !== this.tab) this.setTab(v); }
+  },
   async mounted() {
     try {
       this.properties = await loadProperties();
@@ -262,6 +306,14 @@ export default {
       if (t === 'lines' && this.propertyId === 'all') { const one = lastProperty(); this.propertyId = this.properties.some(p => p.id === one) ? one : this.properties[0]?.id || ''; this.load(); }
     },
 
+    // 4 Dec 2026: the open Add / Edit popup as a draft (an Add popup only once something is in it), else null
+    panelDraft() {
+      const p = this.panel;
+      if (!this.panelOpen || !p) return null;
+      if (!p.id && !(p.unitId || p.description.trim() || String(p.cost) || String(p.marginValue) || p.files.length)) return null;
+      const { original, busy, error, ...rest } = p;
+      return rest;
+    },
     addReceipts(list) { for (const f of list) if (!this.panel.files.some(x => x.link === f.url)) this.panel.files.push({ name: f.name, link: f.url }); },
     openAdd() {
       this.okMsg = '';
@@ -347,13 +399,6 @@ export default {
 </script>
 
 <style scoped>
-    .exp-bar { border-bottom: 1px solid var(--border); margin-bottom: 18px; }
-    .exp-tabs { display: flex; gap: 4px; overflow-x: auto; scrollbar-width: none; }
-    .exp-tabs::-webkit-scrollbar { display: none; }
-    .exp-tab { display: inline-flex; align-items: center; border: 0; background: none; padding: 10px 14px; margin-bottom: -1px; font: inherit; font-size: 14px; font-weight: 500;
-      color: var(--text-2); border-bottom: 2px solid transparent; cursor: pointer; white-space: nowrap; flex: none; }
-    .exp-tab:hover { color: var(--accent); }
-    .exp-tab.on { color: var(--accent); font-weight: 600; border-bottom-color: var(--accent); }
     .unit-pick { display: block; width: 100%; }
     .unit-pick :deep(.op-btn) { width: 100%; min-height: 40px; }
     .unit-pick :deep(.op-pop) { max-width: none; width: 100%; }
@@ -377,6 +422,15 @@ export default {
 .rcpt-name small { color: var(--muted); }
 .ico-btn { width: 32px; height: 32px; display: grid; place-items: center; border-radius: 8px; border: 1px solid var(--border); background: var(--surface); color: var(--accent); cursor: pointer; flex: none; }
 .ico-btn.danger { color: var(--muted); }
-@media (hover: hover) { .ico-btn:hover { background: var(--accent-soft); border-color: var(--accent); } .ico-btn.danger:hover { color: #c0392b; border-color: #c0392b; background: #fdecea; } }
+@media (hover: hover) { .ico-btn:hover { background: var(--accent-soft); border-color: var(--accent); } .ico-btn.danger:hover { color: var(--danger); border-color: var(--danger); background: color-mix(in srgb, var(--danger) 12%, transparent); } }
 .file-row { display: flex; align-items: center; gap: 12px; flex-wrap: wrap; }
+/* 3 Dec 2026: phones */
+@media (max-width: 600px) {
+  .ex-tools { flex-wrap: nowrap; }
+  .ex-tools > .input { flex: 1 1 auto; min-width: 0; max-width: none !important; }
+  .ex-m-amt { flex: none; white-space: nowrap; font-size: 0.9375rem; font-variant-numeric: tabular-nums; }
+  .ex-m-desc { color: var(--text); }
+  .ex-m-tags { display: flex; flex-wrap: wrap; gap: 4px; margin-top: 4px; }
+  .table tfoot tr.ex-total2 { display: none; }   /* both totals are in the one card */
+}
 </style>

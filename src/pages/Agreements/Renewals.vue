@@ -3,7 +3,7 @@
     <div class="loading-bar" v-show="loading"></div>
     <div class="page-head">
       <div>
-        <h1>Agreement renewals</h1>
+        <h1>Renewals</h1>
         <div class="sub">Every agreement with an end date. Reminders go out {{ REMIND_DAYS.slice(0, -1).join(', ') }} days before it ends and on the day.</div>
       </div>
       <div class="head-tools">
@@ -49,8 +49,8 @@
           <label class="rn-mine"><input type="checkbox" v-model="onlyMine"> Only mine</label>
         </div>
 
-        <div class="table-wrap">
-          <table class="table hover-rows rn-table">
+        <div class="table-wrap rn-wrap">
+          <table class="table hover-rows rn-table cards-tablet">
             <colgroup>
               <col><col class="c-unit"><col class="c-ends"><col class="c-status"><col class="c-ic"><col class="c-acts">
             </colgroup>
@@ -250,12 +250,13 @@ async function renew(r) {
 .rn-mine input { width: 16px; height: 16px; margin: 0; accent-color: var(--accent); }
 
 /* Table: fixed columns so every row lines up, two-line cells for name / date / status */
-.rn-table { table-layout: fixed; min-width: 1080px; }
-.rn-table col.c-unit { width: 110px; }
-.rn-table col.c-ends { width: 140px; }
-.rn-table col.c-status { width: 150px; }
-.rn-table col.c-ic { width: 270px; }
-.rn-table col.c-acts { width: 320px; }
+.rn-wrap { position: relative; }   /* keeps the hidden "Actions" label inside the box, so the page can't scroll sideways */
+.rn-table { table-layout: fixed; min-width: 840px; }   /* 3 Dec 2026: was 1080, so Renew was cut off below 1440 */
+.rn-table col.c-unit { width: 90px; }
+.rn-table col.c-ends { width: 128px; }
+.rn-table col.c-status { width: 112px; }
+.rn-table col.c-ic { width: 150px; }
+.rn-table col.c-acts { width: 230px; }
 .rn-table td { vertical-align: middle; padding-top: 14px; padding-bottom: 14px; }
 .rn-name { display: block; font-weight: 600; color: var(--text); line-height: 1.35; white-space: normal; overflow-wrap: anywhere; }   /* long names go on to the next line */
 .rn-name:hover { color: var(--accent); }
@@ -275,15 +276,14 @@ async function renew(r) {
 
 /* Actions: one line, right aligned */
 .rn-acts-h { text-align: right; }
-.rn-acts { display: flex; gap: 6px; justify-content: flex-end; flex-wrap: nowrap; }
+.rn-acts { display: flex; gap: 6px; justify-content: flex-end; flex-wrap: wrap; }
 .rn-note { margin-top: 12px; }
 
 @media (max-width: 900px) { .kpis { grid-template-columns: repeat(2, minmax(0, 1fr)); } }
+@media (max-width: 1024px) { .rn-table { min-width: 0; table-layout: auto; } }   /* cards (cards-tablet) */
 @media (max-width: 600px) {
   .rn-search, .rn-form { flex: 1 1 100%; max-width: none; }
   .rn-unit-filter { flex: 1 1 auto; }
-  .rn-table { min-width: 0; table-layout: auto; }
-  .rn-acts { flex-wrap: wrap; }
   .rn-ic :deep(.pp) { justify-content: flex-end; }
 }
 .kpi .value.zero { color: var(--muted); opacity: .6; }

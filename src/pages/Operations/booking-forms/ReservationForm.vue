@@ -128,8 +128,9 @@
           </div>
           <div class="grid-fields">
             <!-- 20 Nov 2026 (Khairul): reverted; every type of rent (Yearly too) uses check-in and check-out dates again -->
-            <FormField id="bIn" label="Check-in" req type="date" v-model="bk.arrival" />
-            <FormField id="bOut" label="Check-out" req type="date" v-model="bk.departure" />
+            <!-- 4 Dec 2026 (Khairul): the calendars shade the nights already booked on the chosen unit(s); they can still be picked -->
+            <BookedDateField id="bIn" label="Check-in" req v-model="bk.arrival" :booked="bookedRanges" :loading="bookedLoading" :has-unit="!!bookedKeys.length" />
+            <BookedDateField id="bOut" label="Check-out" req v-model="bk.departure" :booked="bookedRanges" :loading="bookedLoading" :has-unit="!!bookedKeys.length" :near="bk.arrival" />
           </div>
           <p class="help" v-if="hasStay">{{ nights === 0 ? 'Same-day check-out (0 nights) · Daily Lease' : `${nights} night${nights === 1 ? '' : 's'} · ${leaseLabel(nights)} (${leaseHint(nights)})` }}</p>
           <!-- 25 Nov 2026 (Khairul): a stay ending one night past a whole month or year (15 Dec - 15 Jan, a 31-day month): that night
@@ -260,10 +261,19 @@
         <div v-show="cur === 'payment'">
           <h3>Payment</h3>
           <p class="help" v-if="unpaid" style="margin:0 0 10px">Rental status is Unpaid, so payment details are optional. If you type an amount, add the mode, purpose and receipt too.</p>
+          <!-- 4 Dec 2026 (Khairul): several units: pay the full total in one payment (split over the units, one payment in Offline
+               Payments) or a separate payment per unit (each its own payment in Offline Payments) -->
+          <label class="xu-same" v-if="multi" style="margin:0 0 12px">
+            <span class="tgl"><input type="checkbox" role="switch" :checked="payAllOn" @change="bk.payAll = $event.target.checked; if (bk.payTotal === undefined) bk.payTotal = ''" aria-label="Pay the full total in one payment"><span class="tgl-track"></span></span>
+            <span><b>Pay the full total in one payment</b><small>{{ payAllOn ? `One amount for all ${allUnits.length} units, split by each unit's total and saved as one payment. Switch off to pay each unit separately.` : 'A separate payment for each unit, each its own payment in Offline Payments.' }}</small></span>
+          </label>
           <div class="grid-fields">
-            <FormField id="bAmt" :label="multi ? `Amount paid for ${unitLabel(bk)} (RM)` : longTerm ? 'Amount paid (RM)' : 'Amount (RM)'" :req="!longTerm && !unpaid" type="number" min="0" step="0.01" placeholder="0.00" v-model="bk.amount" />
+            <template v-if="payAllOn">
+              <FormField id="bAmt" :label="`Total amount paid for all ${allUnits.length} units (RM)`" :req="!longTerm && !unpaid" type="number" min="0" step="0.01" placeholder="0.00" v-model="bk.payTotal" />
+            </template>
+            <FormField v-else id="bAmt" :label="multi ? `Amount paid for ${unitLabel(bk)} (RM)` : longTerm ? 'Amount paid (RM)' : 'Amount (RM)'" :req="!longTerm && !unpaid" type="number" min="0" step="0.01" placeholder="0.00" v-model="bk.amount" />
             <!-- 25 Nov 2026: several units = an amount for each unit (each unit's booking gets its own payment, same receipt) -->
-            <template v-if="multi">
+            <template v-if="multi && !payAllOn">
               <FormField v-for="(x, xi) in bk.extraUnits" :key="'a' + x.key" :id="'bAmt_' + (xi + 1)" :label="`Amount paid for ${unitLabel(x)} (RM)`" :req="!longTerm && !unpaid" type="number" min="0" step="0.01" placeholder="0.00" v-model="x.amount" />
             </template>
             <div class="field"><label :class="{ req: anyPaid }" for="bMode">Mode of payment</label>
@@ -272,7 +282,8 @@
             <FormField id="bRef" label="Reference numbers" v-model="bk.paymentRef" placeholder="e.g. bank transfer ref or receipt no." />
             <FormField id="bEzee" label="eZee reservation no." v-model="bk.ezeeNo" placeholder="Add once it is keyed into eZee" />
           </div>
-          <p class="help" v-if="multi" style="margin:8px 0 0">{{ `Total paid for all units: ${rm(paidTotal)}. Mode, date, reference, purpose and receipt are shared; each unit's booking gets its own payment line.` }}</p>
+          <p class="help" v-if="multi && payAllOn" style="margin:8px 0 0">{{ `Split: ${allUnits.map(u => `${unitLabel(u)} ${rm(+u.amount || 0)}`).join(', ')}. Mode, date, reference, purpose and receipt are shared; each unit's booking gets its share, shown as one payment in Offline Payments.` }}</p>
+          <p class="help" v-else-if="multi" style="margin:8px 0 0">{{ `Total paid for all units: ${rm(paidTotal)}. Mode, date, reference, purpose and receipt are shared; each unit gets its own payment in Offline Payments.` }}</p>
           <div class="field" style="margin-top:12px"><label :class="{ req: (!longTerm && !unpaid) || anyPaid }" for="bNote">Purpose</label>
             <textarea class="input" id="bNote" style="height:90px" v-model="bk.note" placeholder="e.g. Rental, security deposit. Long notes are fine, e.g. Deposit = RM2000, Rental = RM2200, Total = RM4200; (-) Payroll = RM3050; Balance = RM950"></textarea></div>
           <div class="field" id="bReceipt" tabindex="-1" style="margin-top:12px"><label :class="{ req: anyPaid && !isOta }">{{ isOta ? 'Receipt (optional for OTA: the booking site holds the payment record)' : 'Receipt' }}</label>
@@ -394,6 +405,7 @@ import { loadAgents } from '@/pages/Marketing/agents.js';
 import { lineRef, newLine, loadHistory, writeChange } from '@/lib/agent-commission.js';
 import { listStaff } from '@/lib/agreements/data.js';
 import MonthPicker from '@/components/MonthPicker.vue';
+import BookedDateField from '@/components/BookedDateField.vue';
 // 20 Nov 2026 (Khairul): the Sales person list. Base setting = Operations only (['operations']); opened to all staff for now (null)
 const SALES_ROLES = null;
 
@@ -429,6 +441,8 @@ const firstMonthFees = d => {
 // 25 Nov 2026 (Khairul): several units on one booking form. Unit 1 is the form itself (bk); units 2+ are bk.extraUnits, each with
 // its own property, unit, rent, deposit, fees, amount paid and passcodes (same names as on bk). Each unit is saved as its own
 // offline booking (own BK id and booking no.), all with the same groupId (the first booking's id) and groupSize.
+// 4 Dec 2026: n months as 'YYYY-MM', starting `start` months from this month (start -1 = last month)
+const monthsAhead = (start, n) => Array.from({ length: n }, (_, i) => { const d = new Date(); d.setDate(1); d.setMonth(d.getMonth() + start + i); return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}`; });
 const MAX_UNITS = Infinity;   // 25 Nov 2026 (Khairul): no limit on units in one booking
 const newExtra = propertyId => ({ key: `u${Date.now()}${Math.random().toString(36).slice(2, 6)}`, propertyId: propertyId || '', unitId: '',
   rental: '', monthlyRent: '', securityDeposit: '', ...Object.fromEntries(FEES.map(f => [f.key, ''])), othersNote: '', customFees: {},
@@ -457,7 +471,7 @@ const STEP_OF = [[/tenant|phone|email|IC or passport|gender/i, 'tenant'], [/type
   [/amount paid|mode of payment|purpose|receipt/, 'payment'], [/passcode/, 'handover']];
 
 export default {
-  components: { PropertyPicker, OptionPicker, DriveFiles, FormField, StepStrip, FormSaved, InvoiceDialog, MonthPicker },
+  components: { PropertyPicker, OptionPicker, DriveFiles, FormField, StepStrip, FormSaved, InvoiceDialog, MonthPicker, BookedDateField },
   // resumeId (16 Nov 2026): an Awaiting payment booking (offlineBookings status 'pending') opened to finish it
   // prefill (24 Nov 2026): a row from Bulk Upload > New bookings (eZee), opened in this form so it is saved like any booking
   // made in the PMS: { ezeeNo, name, propertyId, unitId, arrival, departure, source, total, note }. The form starts filled in
@@ -473,15 +487,33 @@ export default {
     // saved as Checked by them (when they hold Offline Payments Edit), so the booking shows Paid at once instead of waiting.
     payChecked: { type: Boolean, default: false } },
   emits: ['dirty', 'saved', 'close', 'staged', 'done'],
+  // 4 Dec 2026: tab draft (lib/drafts.js). What's typed, and the step, come back after a reload or an update of the PMS.
+  // Only New booking (with or without an inquiry), not Finish booking or Bulk Upload eZee rows. Separate from Save draft
+  // (kept on the account); a restored form hides the "You have a draft saved" bar, since it is newer.
+  draft: {
+    name() { return 'new-booking' + (this.leadId ? ':' + this.leadId : ''); },
+    label: 'New booking',
+    when() { return !this.prefill && !this.stageOnly && !this.autoSave && !this.resumeId && this.dirty; },
+    ready() { return this.ready && !this.loading; },
+    sending() { return this.saving || this.busy || this.draftBusy; },
+    save() { return { bk: JSON.stringify({ ...this.bk, existing: undefined }), step: this.step }; },
+    restore(d) {
+      let saved; try { saved = JSON.parse(d.bk || '{}'); } catch { return; }
+      this.draftMsg = '';
+      this.openSaved(saved, d.step, true);
+    },
+    discard() { this.step = 0; this.startBooking(); }
+  },
   data() {
     return {
       GENDERS, RENTAL_STATUSES, RENT_TYPES, YEARS, PAY_MODES, FEES, MAX_UNITS,
-      unitLists: {}, extraAuto: {}, clashes: {}, clashTimer: null, savedGroup: [], invIdx: 0, invoiceId: '',   // 25 Nov 2026: several units (unit lists by extra unit key)
+      unitLists: {}, extraAuto: {}, clashes: {}, clashTimer: null, bookedMap: {},   // bookedMap: 4 Dec 2026, booked stays by 'propertyId|unitId'
+       savedGroup: [], invIdx: 0, invoiceId: '',   // 25 Nov 2026: several units (unit lists by extra unit key)
       sources: normSources(null), feeSet: normFees(null), autoFees: {},   // 23 Nov 2026: Booking settings (read once per visit)
       lead: null, tenant: null, bk: {}, properties: [], units: [], start: '', nameHits: [], nameTimer: null,
       fillOf: null,   // 24 Nov 2026: the booking being filled in (prefill.fillId)
       draft: null, draftBusy: false, draftMsg: '', resume: null, resumeFees: '', agents: null, agentsMsg: '', staff: [], pendingSaved: false, invoice: null, invoiceNo: '',
-      step: 0, ready: false, saved: false, savedLink: null, canBookings: can(useSession(), 'bookings.view'), blocked: '', okMsg: '', formError: '', loading: true, busy: false
+      step: 0, saving: false, ready: false, saved: false, savedLink: null, canBookings: can(useSession(), 'bookings.view'), blocked: '', okMsg: '', formError: '', loading: true, busy: false
     };
   },
   async mounted() {
@@ -521,6 +553,10 @@ export default {
     allUnits() { return [this.bk, ...(this.canMulti && Array.isArray(this.bk.extraUnits) ? this.bk.extraUnits : [])]; },
     multi() { return this.allUnits.length > 1; },
     // 25 Nov 2026 (Khairul): several units with the same rent, deposit and fees (unit 1's boxes copied to the others)
+    // 4 Dec 2026 (Khairul): several units paid as one total (on by default); off = a separate payment per unit
+    payAllOn() { return this.multi && this.bk.payAll !== false && this.bk.payTotal !== undefined; },   // older drafts: per unit
+    // What the total is split by: each unit's total (rental, deposit & fees); equal shares if any unit has no total yet
+    paySplitSnap() { return this.payAllOn ? JSON.stringify([this.bk.payTotal, this.allUnits.map(u => this.unitTotal(u))]) : ''; },
     sameOn() { return this.multi && this.bk.sameAmounts !== false; },
     sameSnap() {
       if (!this.sameOn) return '';
@@ -531,6 +567,17 @@ export default {
     clashKeys() {
       if (this.resume || !this.hasStay) return [];
       return this.allUnits.filter(u => u.unitId).map(u => `${u.propertyId}|${u.unitId}|${this.bk.arrival}|${this.bk.departure}`);
+    },
+    // 4 Dec 2026 (Khairul): the booked stays shaded on the Check-in and Check-out calendars, for every chosen unit
+    bookedKeys() { return [...new Set(this.allUnits.filter(u => u.unitId && u.propertyId).map(u => `${u.propertyId}|${u.unitId}`))]; },
+    bookedLoading() { return this.bookedKeys.some(k => this.bookedMap[k] === undefined); },
+    bookedRanges() {
+      const own = String(this.bk.ezeeNo || '').trim(), self = [this.fillOf?.id, this.resume?.id].filter(Boolean);
+      return this.bookedKeys.flatMap(k => {
+        const unitId = k.split('|')[1], u = this.allUnits.find(x => x.unitId === unitId), code = (u && this.unitsOf(u).find(x => x.id === unitId)?.unitCode) || unitId;
+        return (this.bookedMap[k] || []).filter(x => !self.includes(x.id) && !(own && x.ezeeNo === own))
+          .map(x => ({ from: x.from, to: x.to, label: `${code} ${x.no} (${this.full(x.from)} to ${this.full(x.to)})` }));
+      });
     },
     clashMsgs() { return this.allUnits.filter(u => u.unitId && this.clashOf(u.unitId)).map(u => this.clashText(u.unitId)); },
     allTotal() { return Math.round(this.allUnits.reduce((t, u) => t + this.unitTotal(u), 0) * 1000) / 1000; },
@@ -621,7 +668,8 @@ export default {
           ...(this.longTerm ? [{ label: this.multi ? 'Unit 1 monthly rent' : 'Monthly rent', filled: +b.monthlyRent > 0 }, ...xs.map((x, i) => ({ label: `${un(i)} monthly rent`, filled: +x.monthlyRent > 0 }))] : [])] },
         { key: 'invoice', label: 'Invoice', required: [] },
         { key: 'payment', label: 'Payment', notNeeded: this.unpaid && !paid, required: [
-          ...(!this.longTerm && !this.unpaid ? [{ label: this.multi ? 'Unit 1 amount paid' : 'Amount paid', filled: +b.amount > 0 }, ...xs.map((x, i) => ({ label: `${un(i)} amount paid`, filled: +x.amount > 0 }))] : []),
+          ...(!this.longTerm && !this.unpaid && this.payAllOn ? [{ label: 'Total amount paid', filled: +b.payTotal > 0 }] : []),
+          ...(!this.longTerm && !this.unpaid && !this.payAllOn ? [{ label: this.multi ? 'Unit 1 amount paid' : 'Amount paid', filled: +b.amount > 0 }, ...xs.map((x, i) => ({ label: `${un(i)} amount paid`, filled: +x.amount > 0 }))] : []),
           ...(paid ? [{ label: 'Mode of payment', filled: filled(b.payMode) }, { label: 'Purpose', filled: filled(b.note) }, ...(this.isOta ? [] : [{ label: 'Receipt', filled: filled(b.docsLink) }])] : [])] },
         { key: 'handover', label: 'Handover', required: [
           ...(filled(b.mainPasscode) ? [{ label: 'Main door passcode expiry', filled: filled(b.currentExpiry) }] : []),
@@ -677,6 +725,8 @@ export default {
       const b = this.bk;
       (b.extraUnits || []).forEach(x => { RENT_VALS.forEach(k => { if (x[k] !== b[k]) x[k] = b[k]; }); x.customFees = { ...(b.customFees || {}) }; });
     },
+    paySplitSnap(v) { if (v) this.splitTotal(); },
+    bookedKeys: { handler() { this.loadBooked(); }, immediate: true },
     clashKeys: { handler() { clearTimeout(this.clashTimer); this.clashTimer = setTimeout(() => this.checkClashes(), 250); }, deep: true },
     // 20 Nov 2026 (Khairul): Type of rent fills itself from the stay dates (under 30 nights Short term, 30 to 364 Mid term,
     // 365+ Long term) and follows them when the dates change; it can still be picked by hand afterwards.
@@ -731,6 +781,37 @@ export default {
     clashText(unitId) {
       const c = this.clashOf(unitId), u = this.allUnits.find(x => x.unitId === unitId);
       return c ? `${(u && this.unitsOf(u).find(x => x.id === unitId)?.unitCode) || 'This unit'} is already booked ${this.full(c.arrival)} to ${this.full(c.departure)} (${c.no}).` : '';
+    },
+    // 4 Dec 2026 (Khairul): the total typed is shared over the units in cents; the last unit takes what rounding leaves
+    splitTotal() {
+      if (this.bk.payTotal === undefined) return;   // a draft saved before the switch: its per-unit amounts stay as typed
+      const list = this.allUnits, raw = String(this.bk.payTotal ?? '').trim(), cents = Math.round(toCents(raw) * 100);
+      if (!raw || !(cents > 0)) { list.forEach(u => { u.amount = ''; }); return; }
+      const w = list.map(u => this.unitTotal(u)), sum = w.reduce((t, x) => t + x, 0), even = w.some(x => !(x > 0));
+      let left = cents;
+      list.forEach((u, i) => {
+        const c = i === list.length - 1 ? left : Math.round(cents * (even ? 1 / list.length : w[i] / sum));
+        left -= c; u.amount = (c / 100).toFixed(2);
+      });
+    },
+    // 4 Dec 2026 (Khairul): a unit's booked stays from last month on: offline bookings, eZee bookings (departing in the next
+    // 29 months) and confirmed owner bookings. Each unit is read once per visit; a read that fails just shows nothing.
+    async loadBooked() {
+      for (const k of this.bookedKeys) {
+        if (k in this.bookedMap) continue;
+        this.bookedMap = { ...this.bookedMap, [k]: undefined };
+        const [propertyId, unitId] = k.split('|'), list = [], from = monthsAhead(-1, 1)[0] + '-01';
+        const keep = (x, id, no, ezeeNo = '') => { if (x.status !== 'cancelled' && !x.removedByHand && !x.supersededBy && x.arrival && (x.departure || x.arrival) >= from) list.push({ id, no, ezeeNo, from: x.arrival, to: x.departure || x.arrival }); };
+        await Promise.all([
+          getDocs(query(collection(db, 'offlineBookings'), where('propertyId', '==', propertyId), where('unitId', '==', unitId)))
+            .then(s => s.docs.forEach(d => keep(d.data(), d.id, d.data().bookingNo || d.id))).catch(e => console.warn('Booked dates (offline):', e.code || e.message)),
+          getDocs(query(collection(db, 'bookings'), where('propertyId', '==', propertyId), where('unitId', '==', unitId), where('departureMonth', 'in', monthsAhead(-1, 30))))
+            .then(s => s.docs.forEach(d => keep(d.data(), d.id, d.data().reservationNo || d.id, d.data().reservationNo || ''))).catch(e => console.warn('Booked dates (eZee):', e.code || e.message)),
+          getDocs(query(collection(db, 'ownerBookingRequests'), where('unitId', '==', unitId), where('status', '==', 'confirmed')))
+            .then(s => s.docs.forEach(d => keep({ ...d.data(), status: '' }, d.id, 'Owner booking'))).catch(() => { /* no access to owner bookings */ })
+        ]);
+        this.bookedMap = { ...this.bookedMap, [k]: list };
+      }
     },
     // Only units / dates not checked yet are read, so ticking one more unit checks that one unit
     async checkClashes() {
@@ -839,7 +920,7 @@ export default {
         if (this.longTerm && !(+x.monthlyRent > 0)) return `Add the monthly rent for ${n}.`;
         if (this.feeSet.some(f => +this.feeVal(f, x) < 0) || +x.securityDeposit < 0) return "The deposit and fees can't be below 0.";
         if (pending) continue;
-        if (!this.longTerm && !this.unpaid && !(+x.amount > 0)) return `Add the amount paid for ${n}.`;
+        if (!this.longTerm && !this.unpaid && !(+x.amount > 0)) return this.payAllOn ? (+this.bk.payTotal > 0 ? `The total gives ${n} nothing. Switch off "Pay the full total in one payment" and type each unit's amount.` : 'Add the total amount paid.') : `Add the amount paid for ${n}.`;
         if (x.mainPasscode.trim() && !x.currentExpiry) return `Add the expiry date of the main door passcode for ${n}.`;
         if (x.nextPasscode.trim() && !x.nextExpiry) return `Add the expiry date of the next door passcode for ${n}.`;
       }
@@ -912,7 +993,7 @@ export default {
         rentType: '', years: '1', bookingSource: '', agentId: '', salesPersonUid: me.user?.uid || '',   // 16 Nov 2026: starts empty (placeholder)
         rentalStatus: '', mainPasscode: '', currentExpiry: '', nextPasscode: '', nextExpiry: '', rental: '', securityDeposit: '', utilityDeposit: '', internetFee: '', carparkFee: '', cleaningFee: '', taFee: '', taStampFee: '', gatewayFee: '', cardFee: '', othersFee: '', othersNote: '', customFees: {},
         payMode: '', payDate: today(), payId: doc(collection(db, 'offlinePayments')).id, docsLink: '',
-        propertyId: '', unitId: '', arrival: '', departure: '', amount: '', monthlyRent: '', paymentRef: '', ezeeNo: '', note: '', extraUnits: [], propRows: [], sameAmounts: true, extraNight: false };
+        propertyId: '', unitId: '', arrival: '', departure: '', amount: '', monthlyRent: '', paymentRef: '', ezeeNo: '', note: '', extraUnits: [], propRows: [], sameAmounts: true, payAll: true, payTotal: '', extraNight: false };
       this.units = []; this.formError = ''; this.autoFees = {}; this.unitLists = {}; this.extraAuto = {}; this.savedGroup = []; this.invIdx = 0; this.invoiceId = '';
       await this.refill();
       try { this.properties = await loadProperties(); } catch { this.properties = []; this.formError = 'Could not load the property list. Check your connection and reload.'; }
@@ -1117,6 +1198,12 @@ export default {
       const d = this.draft;
       let saved;
       try { saved = JSON.parse(d.bk || '{}'); } catch { this.formError = 'This draft could not be read. Discard it and start again.'; return; }
+      await this.openSaved(saved, d.step);
+      this.draftMsg = 'Draft opened. Save draft again to keep new changes.';
+    },
+    // Puts a saved form back (Continue draft, or a tab draft after a reload). keepDirty: the form still counts as
+    // not saved, so leaving warns and a later reload keeps it again (lib/drafts.js, 4 Dec 2026)
+    async openSaved(saved, step, keepDirty = false) {
       this.busy = true;
       Object.assign(this.bk, saved, { existing: null, matchUsed: false });
       if (!Array.isArray(this.bk.coTenants)) this.bk.coTenants = [];
@@ -1126,10 +1213,9 @@ export default {
       await this.loadExtraLists();   // 25 Nov 2026: units 2+ of the draft
       await this.refill().catch(() => {});
       if (saved.matchUsed && this.bk.existing) this.bk.matchUsed = true;
-      this.step = Math.min(Math.max(0, +d.step || 0), Math.max(0, this.steps.length - 1));
-      this.start = typed(this.bk);
+      this.step = Math.min(Math.max(0, +step || 0), Math.max(0, this.steps.length - 1));
+      if (!keepDirty) this.start = typed(this.bk);
       this.draft = null; this.busy = false;
-      this.draftMsg = 'Draft opened. Save draft again to keep new changes.';
     },
     async discardDraft() {
       if (!(await askConfirm({ title: 'Discard draft?', message: 'The saved draft will be deleted.', confirmText: 'Discard', danger: true }))) return;
@@ -1285,7 +1371,14 @@ export default {
       return null;
     },
     // pending (16 Nov 2026): Save as awaiting payment - only Tenant, Stay and Rent & deposit are checked; no payment is saved
+    // 4 Dec 2026 (Khairul): one save at a time. Save stayed clickable while the clash check ran, so a second click started a
+    // second save; both took the same booking no. and the second was refused ("Missing or insufficient permissions").
     async saveBooking(pending = false) {
+      if (this.saving) return;
+      this.saving = true; this.busy = true;
+      try { await this.saveBookingNow(pending); } finally { this.saving = false; this.busy = false; }
+    },
+    async saveBookingNow(pending = false) {
       pending = pending === true || this.unpaidNew;   // 16 Nov 2026: Unpaid = Awaiting payment
       const b = this.bk, ld = this.lead;
       const base = !b.name.trim() ? 'Add the tenant\'s name.'
@@ -1302,7 +1395,7 @@ export default {
         : this.nights < 0 ? "Check-out can't be before check-in."
         : this.longTerm && !(+b.monthlyRent > 0) ? 'Add the monthly rent.'
         : this.feeSet.some(f => +this.feeVal(f) < 0) || +b.securityDeposit < 0 ? "The deposit and fees can't be below 0." : '';
-      const err = base || this.extrasError(pending || !!this.fillOf) || (pending || this.fillOf ? this.coError() : !this.longTerm && !this.unpaid && !(+b.amount > 0) ? (this.multi ? 'Add the amount paid for unit 1.' : 'Add the amount paid.')
+      const err = base || this.extrasError(pending || !!this.fillOf) || (pending || this.fillOf ? this.coError() : !this.longTerm && !this.unpaid && !(+b.amount > 0) ? (this.payAllOn ? 'Add the total amount paid.' : this.multi ? 'Add the amount paid for unit 1.' : 'Add the amount paid.')
         : this.anyPaid && !b.payMode ? 'Choose the mode of payment.'
         : this.anyPaid && !b.note.trim() ? 'Add the purpose of the payment.'
         : this.anyPaid && !b.docsLink && !this.isOta ? 'Upload at least one receipt for the payment.'
@@ -1477,7 +1570,10 @@ export default {
               tx.set(bRef, bData);
               if (comm) tx.set(lineRef(bookingId), newLine(me, { ...bData, id: bookingId }, comm.agent, comm.history));   // 24 Nov 2026: the agent's commission line
               tx.set(doc(bRef, 'private', 'main'), this.passcodes(u));
-              if (!pending && +u.amount > 0) tx.set(doc(db, 'offlinePayments', u.payId), { ...this.payRecord(prop, unitCode, bookingId, bookingNo, u), ...tag });
+              // 4 Dec 2026 (Khairul): several units paid as one total = ONE payment in Offline Payments. Each unit's booking still gets its own line
+              // (its Paid amount reads it), joined by groupPayId = unit 1's payId (the receipt's folder), like the Group booking tab.
+              if (!pending && +u.amount > 0) tx.set(doc(db, 'offlinePayments', u.payId), { ...this.payRecord(prop, unitCode, bookingId, bookingNo, u), ...tag,
+                ...(multi && this.payAllOn ? { groupId: groupId || bookingId, groupPayId: b.payId } : {}) });   // separate payments: no group fields
               audit(tx, me, { action: 'offlineBooking.create', entity: `offlineBookings/${bookingId}`, propertyId: u.propertyId,
                 changes: [{ field: 'tenantId', old: null, new: tenantId }, { field: 'unitId', old: null, new: u.unitId }, ...(pending ? [{ field: 'status', old: null, new: 'pending' }] : []),
                   ...(multi ? [{ field: 'groupId', old: null, new: groupId || bookingId }] : [])] });

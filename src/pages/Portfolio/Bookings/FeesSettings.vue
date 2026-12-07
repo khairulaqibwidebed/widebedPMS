@@ -15,7 +15,7 @@
     <section class="card fs-card" v-if="!loading">
       <!-- 23 Nov 2026 (Khairul): one tab per type of rent (underline tabs like Staff accounts); no sideways scroll.
            Name, Charged and Deposit are shared by all three; Default amount and On the invoice are for the open tab only. -->
-      <div class="fs-tabs" role="tablist" aria-label="Type of rent">
+      <div class="tabs fs-tabs" role="tablist" aria-label="Type of rent">
         <button v-for="c in RENT_COLS" :key="c.key" type="button" role="tab" :class="{ on: rentTab === c.key }" :aria-selected="String(rentTab === c.key)" @click="rentTab = c.key">{{ c.term }}</button>
       </div>
       <p class="help fs-tabnote">Name, Charged and Deposit are the same for every type of rent. Default amount and On the invoice are for {{ RENT_COLS.find(c => c.key === rentTab).term }} only.</p>
@@ -35,7 +35,7 @@
             <small class="help" v-else>{{ usedText(f) }}</small>
             <small class="bad-text" v-if="problemOf(f)">{{ problemOf(f) }}</small>
           </div>
-          <div class="mini-seg" role="group" :aria-label="`${f.label} charged`">
+          <div class="seg slide inline mini-seg" role="group" :aria-label="`${f.label} charged`">
             <button type="button" :class="{ on: f.kind === 'oneOff' }" :aria-pressed="String(f.kind === 'oneOff')" @click="f.kind = 'oneOff'">One-off</button>
             <button type="button" :class="{ on: f.kind === 'monthly' }" :aria-pressed="String(f.kind === 'monthly')" @click="f.kind = 'monthly'">Monthly</button>
           </div>
@@ -192,10 +192,7 @@ export default {
 .is-foot { display: flex; justify-content: space-between; align-items: center; gap: 12px; flex-wrap: wrap; margin-top: 14px; }
 .is-foot p { margin: 0; }
 .is-head .help { max-width: 760px; }
-.fs-tabs { display: flex; gap: 4px; border-bottom: 1px solid var(--border); margin: -4px 0 10px; }
-.fs-tabs button { border: 0; background: none; padding: 10px 16px; font: inherit; font-size: 15px; font-weight: 500; color: var(--text-2); border-bottom: 2px solid transparent; margin-bottom: -1px; cursor: pointer; }
-.fs-tabs button.on { color: var(--accent); border-bottom-color: var(--accent); font-weight: 600; }
-.fs-tabs button:not(.on):hover { color: var(--text); }
+.fs-tabs { margin: -4px 0 10px; }   /* 3 Dec 2026: the shared tabs (app.css .tabs), a little tighter inside the card */
 .fs-tabnote { margin: 0 0 8px; }
 .fs-list { display: grid; container-type: inline-size; }   /* rows follow the list's own width, not the window's (24 Nov 2026) */
 .fs-row { display: grid; grid-template-columns: auto minmax(160px, 1fr) auto 64px 120px 170px 64px; gap: 14px; align-items: start; padding: 12px 4px; border-bottom: 1px solid var(--line); border-top: 2px solid transparent; }
@@ -224,10 +221,8 @@ export default {
 .fs-name { min-width: 0; }
 .fs-name input { width: 100%; }
 .fs-name small { display: block; margin-top: 4px; }
-.mini-seg { display: inline-grid; grid-auto-flow: column; background: var(--chip); border-radius: 8px; padding: 3px; }
-.mini-seg button { border: 0; background: none; height: 30px; padding: 0 10px; border-radius: 6px; font-size: 12.5px; font-weight: 500; color: var(--text-2); white-space: nowrap; }
-.mini-seg button.on { background: var(--accent); color: #fff; font-weight: 600; }
-.mini-seg button:not(.on):hover { color: var(--accent); }
+/* One-off | Monthly: the shared red sliding toggle (.seg.slide.inline in app.css, 4 Dec 2026) */
+.mini-seg button { padding: 0 10px; }
 .fs-c { text-align: center; }
 .fs-tick { width: 18px; height: 18px; margin-top: 8px; accent-color: var(--accent); }
 .fs-def { min-width: 150px; }

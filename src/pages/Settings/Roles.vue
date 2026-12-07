@@ -17,13 +17,19 @@
         <colgroup><col class="c-role"><col class="c-desc"><col class="c-people"><col class="c-pages"><col class="c-status"><col class="c-acts"></colgroup>
         <thead><tr><th>Role</th><th>Description</th><th>People</th><th>Pages ticked</th><th>Status</th><th></th></tr></thead>
         <tbody>
-          <tr v-for="r in rows" :key="r.id">
+          <tr v-for="r in rows" :key="r.id" class="m-row">
             <td><span class="role-cell"><span class="dot" :style="{ background: colourOf(r) }"></span><span class="role-name"><button class="name-btn" @click="openEdit(r)" :disabled="r.locked">{{ r.name }}</button><span class="tag" v-if="r.builtin">Built-in</span></span></span></td>
             <td>{{ r.description || '-' }}</td>
             <td>{{ people[r.id] || 0 }}</td>
             <td>{{ r.id === 'director' ? 'All' : r.id === 'branchDirector' ? 'All (own branches)' : permCount(r) + (r.isAi ? ' (view only)' : '') }}</td>
             <td><span class="pill" :class="r.active ? 'green' : 'grey'">{{ r.active ? 'Active' : 'Turned off' }}</span></td>
             <td class="row-acts"><template v-if="!r.locked"><button class="act-pill" @click="openEdit(r)">Edit</button> <button class="act-pill" :class="{ danger: canDelete(r) || r.active }" :disabled="r.builtin" :title="r.builtin ? 'Built-in roles cannot be removed or turned off' : canDelete(r) ? 'Nothing uses this role, so it can be deleted' : whyKept(r) || (r.active ? 'Turn this role off' : 'Turn this role back on')" @click="rowAction(r)">{{ rowLabel(r) }}</button></template><span class="muted" v-else>-</span></td>
+            <td class="ct-m"><div class="mc-body" :role="r.locked ? null : 'button'" :tabindex="r.locked ? -1 : 0" @click="r.locked || openEdit(r)" @keydown.enter.prevent="r.locked || openEdit(r)">
+              <div class="mc-top"><span class="mc-title"><span class="dot m-dot" :style="{ background: colourOf(r) }"></span>{{ r.name }}<span class="tag" v-if="r.builtin">Built-in</span></span><span class="mc-tags"><span class="pill" :class="r.active ? 'green' : 'grey'">{{ r.active ? 'Active' : 'Turned off' }}</span></span></div>
+              <div class="mc-sub" v-if="r.description">{{ r.description }}</div>
+              <div class="mc-sub">{{ `${people[r.id] || 0} ${(people[r.id] || 0) === 1 ? 'person' : 'people'} · pages ticked: ${r.id === 'director' ? 'All' : r.id === 'branchDirector' ? 'All (own branches)' : permCount(r) + (r.isAi ? ' (view only)' : '')}` }}</div>
+              <button type="button" class="act-pill m-role-act" v-if="!r.locked && !r.builtin" :class="{ danger: canDelete(r) || r.active }" @click.stop="rowAction(r)">{{ rowLabel(r) }}</button>
+            </div></td>
           </tr>
         </tbody>
       </table>
@@ -97,7 +103,7 @@
                     <template v-for="grp in (panel.isAi ? aiGroups : pageGroups)" :key="grp.name">
                       <tr class="perm-grp"><td colspan="2">{{ grp.name }}<small v-if="groupNote(grp.name)">{{ groupNote(grp.name) }}</small></td></tr>
                       <tr v-for="row in grp.pages" :key="row.id" :class="{ on: rowLevel(panel.perms, row) !== 'none' }">
-                        <td :class="{ 'sub-row': row.sub }">{{ row.label }}</td>
+                        <td :class="{ 'sub-row': row.sub }">{{ row.label }}<small class="row-help" v-if="row.help">{{ row.help }}</small></td>
                         <td><select class="lvl-select" :value="rowLevel(panel.perms, row)" :aria-label="`${row.label} access`" @change="panel.perms = setRowLevel(panel.perms, row, $event.target.value)">
                           <option v-for="lv in levelsOf(row)" :key="lv" :value="lv">{{ levelLabel(row, lv) }}</option>
                         </select></td>
@@ -152,6 +158,20 @@ function groupRows(rows) {
 }
 
 export default {
+  // 4 Dec 2026 (lib/drafts.js): the open role comes back with what was changed
+  draft: {
+    name: 'roles', label: 'the role',
+    when() { return this.panelOpen; },
+    save() { const p = this.panel; return { isNew: p.isNew, id: p.id, f: { name: p.name, description: p.description, color: p.color, perms: p.perms, active: p.active, reason: p.reason, tab: p.tab } }; },
+    ready() { return !this.loading; },
+    sending() { return !!this.panel.busy; },
+    stamp(d) { const x = d || this.panel; const r = !x.isNew && this.rows.find(y => y.id === x.id); return x.isNew ? '' : r ? JSON.stringify([r.name, r.description, r.color, r.perms, r.active]) : '-'; },
+    restore(d) {
+      if (d.isNew) this.openNew(); else { const r = this.rows.find(y => y.id === d.id); if (!r) return; this.openEdit(r); }
+      if (this.panelOpen) Object.assign(this.panel, d.f);
+    },
+    discard() { this.panelOpen = false; }
+  },
   data() { return { ORIGINAL, COLOURS, GROUP_NOTES, LEVEL_LABEL, BUILTIN_TAG, DEFAULT_LABEL, loading: true, error: '', okMsg: '', rolesDocs: {}, people: {}, accounts: {}, ticketUse: {}, panel: {}, panelOpen: false }; },
   computed: {
     rows() {
@@ -322,5 +342,7 @@ export default {
 .act-pill:disabled { opacity: .4; cursor: not-allowed; background: none; border-color: var(--border); color: var(--muted); }
 .row-acts { white-space: nowrap; }
 .sub-row { padding-left: 34px !important; color: var(--text-2); }
+.perm-table .row-help { display: block; font-size: 12px; font-weight: 400; color: var(--muted); margin-top: 2px; line-height: 1.35; }   /* 3 Dec 2026: one line per row */
 .sub-arrow { color: var(--muted); margin-right: 8px; }
+@media (max-width: 600px) { .m-dot { display: inline-block; margin-right: 6px; } .m-role-act { justify-self: start; margin-top: 4px; } .mc-title .tag { margin-left: 6px; } }
 </style>

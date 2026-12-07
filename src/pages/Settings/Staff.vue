@@ -4,7 +4,7 @@
 
     <div class="page-head">
       <div>
-        <h1>Staff accounts</h1>
+        <h1>Staff Accounts</h1>
         <div class="sub">Director and HR. Invite staff, set their role and which pages they can view or edit, and turn accounts off when someone leaves.</div>
       </div>
       <button class="btn info-btn" type="button" @click="rolesOpen = true" aria-label="What each role can do" title="What each role can do">
@@ -49,7 +49,7 @@
         <thead><tr><th>Name</th><th>Email</th><th>Role</th><th>Properties</th><th>Last sign-in</th><th>Active</th><th>Joined</th><th></th></tr></thead>
         <tbody>
           <template v-for="row in pageRows" :key="row.id">
-            <tr>
+            <tr class="m-row">
               <td><button class="name-btn" @click="openEdit(row)">{{ row.displayName || '(no name)' }}</button><span class="you" v-show="row.id === myUid">You</span></td>
               <td><template v-if="usernameOf(row.email)">{{ usernameOf(row.email) }} <span class="tag hk-tag" title="Username: signs in with this username" aria-label="Username">U</span></template><template v-else>{{ row.email }}</template></td>
               <td>
@@ -67,6 +67,14 @@
                   <button class="act-pill" @click="openEdit(row)">Change access</button>
                 </template>
               </td>
+              <!-- 3 Dec 2026 (Khairul): phone card; tap it as you would tap the name -->
+              <td class="ct-m"><div class="mc-body" role="button" tabindex="0" @click="openEdit(row)" @keydown.enter.prevent="openEdit(row)">
+                <div class="mc-top"><span class="mc-title">{{ row.displayName || '(no name)' }}<span class="you" v-if="row.id === myUid">You</span></span><span class="mc-tags"><span class="pill" :class="row.active === false ? 'grey' : 'green'">{{ row.active === false ? 'Inactive' : 'Active' }}</span></span></div>
+                <div class="mc-sub">{{ roleText(row) }}<span class="tag custom-tag" v-if="isCustom(row)">CA</span></div>
+                <div class="mc-sub">{{ usernameOf(row.email) ? `${usernameOf(row.email)} (username)` : row.email }}</div>
+                <div class="mc-sub" :class="{ 'mc-warn': needsState(row) }">{{ propertiesText(row) }}</div>
+                <div class="mc-sub">{{ `Last sign-in ${row.lastLoginAt ? when(row.lastLoginAt) : 'never'}${row.createdAt ? ' · joined ' + joined(row.createdAt) : ''}` }}</div>
+              </div></td>
             </tr>
           </template>
           <SkeletonRows v-if="loading && !shown().length" table :cols="8" />
@@ -88,7 +96,7 @@
           <p class="help" style="margin:0 0 12px">Who was invited, who changed role or page access and who was turned off or back on, newest first.</p>
           <div class="notice error" v-show="logsError">{{ logsError }}</div>
           <div class="empty loading-line" v-show="logsLoading">Loading…</div>
-          <Paged :items="changes" :size="10" v-slot="{ pageRows }">
+          <Paged :items="changes" :size="10" keep-page v-slot="{ pageRows }">
             <div class="changes logs-list">
               <template v-for="c in pageRows" :key="c.id"><div>{{ c.text }}</div></template>
             </div>
@@ -97,6 +105,7 @@
         </div>
         <div class="drawer-foot">
           <RouterLink class="btn" to="/Settings/audit-log" style="margin-right:auto">Full audit log</RouterLink>
+          <button class="btn" v-if="logsMore" @click="loadChanges(true)" :disabled="logsLoading">Load older</button>
           <button class="btn" @click="loadChanges()" :disabled="logsLoading">Refresh</button>
           <button class="btn btn-primary" @click="logsOpen = false">Close</button>
         </div>
@@ -150,8 +159,7 @@
             <!-- 17 Nov 2026: one Add staff popup. Email = invite by email; Username = a housekeeper's username and password. -->
             <div class="field" v-if="panel.mode === 'add'">
               <label>Signs in with</label>
-              <div class="signin-seg" :class="{ hk: panel.kind === 'hk' }" role="radiogroup" aria-label="Signs in with">
-                <span class="signin-thumb" aria-hidden="true"></span>
+              <div class="seg slide signin-seg" role="radiogroup" aria-label="Signs in with">
                 <button type="button" role="radio" :aria-checked="String(panel.kind === 'staff')" :class="{ on: panel.kind === 'staff' }" @click="setKind('staff')">Work email</button>
                 <button type="button" role="radio" :aria-checked="String(panel.kind === 'hk')" :class="{ on: panel.kind === 'hk' }" @click="setKind('hk')">Username (Housekeeping)</button>
               </div>
@@ -244,7 +252,7 @@
                     <template v-for="grp in pageGroups" :key="grp.name">
                       <tr class="perm-grp"><td colspan="2">{{ grp.name }}<small v-if="GROUP_NOTES[grp.name]">{{ GROUP_NOTES[grp.name] }}</small></td></tr>
                       <tr v-for="row in grp.pages" :key="row.id" :class="{ on: rowLevel(panel.perms, row) !== 'none' }">
-                        <td :class="{ 'sub-row': row.sub }">{{ row.label }}<small class="custom-mark" v-if="rowLevel(panel.perms, row) !== rowLevel(rolePerms, row)">{{ ` · changed (role: ${levelLabel(row, rowLevel(rolePerms, row))})` }}</small></td>
+                        <td :class="{ 'sub-row': row.sub }">{{ row.label }}<small class="custom-mark" v-if="rowLevel(panel.perms, row) !== rowLevel(rolePerms, row)">{{ ` · changed (role: ${levelLabel(row, rowLevel(rolePerms, row))})` }}</small><small class="row-help" v-if="row.help">{{ row.help }}</small></td>
                         <td>
                           <select class="lvl-select" :value="rowLevel(panel.perms, row)" :disabled="cantEdit" :aria-label="`${row.label} access`" @change="panel.perms = setRowLevel(panel.perms, row, $event.target.value)">
                             <option v-for="lv in levelsOf(row)" :key="lv" :value="lv">{{ levelLabel(row, lv) }}</option>
@@ -277,7 +285,8 @@
 import { notifyUser } from '@/services/notificationService.js';
 import { initializeApp, deleteApp } from 'firebase/app';
 import { getAuth, createUserWithEmailAndPassword, updateProfile, signOut, sendPasswordResetEmail } from 'firebase/auth';
-import { collection, doc, getDocs, serverTimestamp, writeBatch, query, where, limit, deleteField } from 'firebase/firestore';
+import { markRaw } from 'vue';
+import { collection, doc, getDocs, serverTimestamp, writeBatch, query, where, orderBy, startAfter, limit, deleteField } from 'firebase/firestore';
 import { friendlyError } from '@/lib/finance-data.js';
 import { auth, db, ROLE_LABEL, ALLOWED_ROLES, BUILTIN_ROLES, CUSTOM_ROLES } from '@/lib/firebase.js';
 import { firebaseConfig } from '@/firebase-config.js';
@@ -341,12 +350,42 @@ function audit(batch, action, uid, changes, reason) {
 
 export default {
   components: { OptionPicker, StaffPropertiesField },
+  // 4 Dec 2026 (lib/drafts.js): the Add / Edit account panel comes back with what was changed, plus the filters.
+  // Passwords are never kept.
+  draft: {
+    name: 'staff-accounts', label: 'the staff account',
+    save() {
+      const p = this.panelOpen ? this.panel : null;
+      let panel = null;
+      if (p) { const { password, newPassword, showPw, original, busy, error, ...rest } = p; panel = rest; }
+      const view = { filter: this.filter, roleFilter: this.roleFilter, search: this.search };
+      return panel || view.search || view.roleFilter || view.filter !== 'active' ? { view, panel } : null;
+    },
+    ready() { return !this.loading; },
+    sending() { return !!this.panel.busy; },
+    quiet(d) { return !d.panel; },
+    stamp(d) {
+      const p = d ? d.panel : this.panelOpen ? this.panel : null;
+      if (!p || p.mode !== 'edit') return '';
+      const u = this.users.find(x => x.id === p.id);
+      return u ? JSON.stringify([u.displayName, u.role, u.perms, u.properties, u.branches, u.active]) : '-';
+    },
+    restore(d) {
+      Object.assign(this, d.view);
+      const p = d.panel;
+      if (!p) return;
+      if (p.mode === 'edit') { const u = this.users.find(x => x.id === p.id); if (!u) return; this.openEdit(u); }
+      else this.openAdd(p.kind);
+      Object.assign(this.panel, p);
+    },
+    discard() { this.panelOpen = false; }
+  },
   data() {
     return {
       usernameOf, ROLE_LABEL, CUSTOM_ROLES, GROUP_NOTES, LEVEL_LABEL, AI_ROLE, when, STATES, statesText, noStateOnly: false, allProperties: [],
       myUid: me.user.uid,
       users: [], branches: [], loading: true, error: '', okMsg: '',
-      filter: 'active', roleFilter: '', search: '', changes: [], logsOpen: false, rolesOpen: false, logsLoading: false, logsError: '',
+      filter: 'active', roleFilter: '', search: '', changes: [], logsOpen: false, rolesOpen: false, logsLoading: false, logsError: '', logsMore: false, logsLast: null,
       filters: [{ key: 'active', label: 'Active' }, { key: 'off', label: 'Inactive' }],
       panel: {}, panelOpen: false
     };
@@ -451,12 +490,24 @@ export default {
 
     openLogs() { this.logsOpen = true; this.loadChanges(); },
     // Staff account entries only, read when the Logs panel is opened (not on every visit to this page).
-    async loadChanges() {
+    // 3 Dec 2026: the newest 100 first, then "Load older". Before, it asked for any 100, so recent changes could be missing.
+    async loadChanges(older = false) {
       this.logsLoading = true; this.logsError = '';
       try {
-        const snap = await getDocs(query(collection(db, 'auditLog'), where('action', 'in', ['staff.create', 'staff.update']), limit(100)));
+        const col = collection(db, 'auditLog'), staffOnly = where('action', 'in', ['staff.create', 'staff.update']);
+        let docs, more = false;
+        try {
+          docs = (await getDocs(query(col, staffOnly, orderBy('at', 'desc'), ...(older && this.logsLast ? [startAfter(this.logsLast)] : []), limit(100)))).docs;
+          more = docs.length === 100;
+          if (docs.length) this.logsLast = markRaw(docs[docs.length - 1]);
+        } catch (e) {
+          // Until the (action, at) index is published: read every staff change and sort here, so the newest are never missed
+          if (e.code !== 'failed-precondition') throw e;
+          console.warn('auditLog index (action, at) is missing; reading every staff change instead.');
+          docs = (await getDocs(query(col, staffOnly))).docs; older = false;
+        }
         const nameOf = id => { const u = this.users.find(x => x.id === id); return u ? (u.displayName || u.email) : 'a removed account'; };
-        this.changes = snap.docs.map(d => ({ id: d.id, ...d.data() })).filter(a => (a.entity || '').startsWith('users/'))
+        const rows = docs.map(d => ({ id: d.id, ...d.data() })).filter(a => (a.entity || '').startsWith('users/'))
           .sort((a, b) => (b.at?.toMillis?.() || 0) - (a.at?.toMillis?.() || 0)).map(a => {
           const who = nameOf(a.entity.slice(6)), at = a.at ? this.joined(a.at) : '';
           let what;
@@ -475,7 +526,9 @@ export default {
           }
           return { id: a.id, text: `${at} · ${what}${a.reason && a.action !== 'staff.create' ? ` · reason: "${a.reason}"` : ''}` };
         });
-      } catch (e) { console.warn('audit read', e); this.changes = []; this.logsError = friendlyError(e, 'load the logs'); }
+        this.changes = older ? [...this.changes, ...rows] : rows;
+        this.logsMore = more;
+      } catch (e) { console.warn('audit read', e); this.changes = []; this.logsMore = false; this.logsError = friendlyError(e, 'load the logs'); }
       this.logsLoading = false;
     },
     roleColour(r) { return { director: 'red', branchDirector: 'red', finance: 'blue', it: 'grey', operations: 'amber', hr: 'green', procurement: 'grey', marketing: 'amber', housekeeping: 'blue' }[r] || 'grey'; },
@@ -649,16 +702,9 @@ export default {
 </script>
 
 <style scoped>
-    /* Signs in with: the white pill slides under the choice picked (as the old login tabs did) */
-    .signin-seg { position: relative; display: grid; grid-template-columns: 1fr 1fr; padding: 4px; border-radius: 10px; background: var(--chip); border: 1px solid var(--border); }
-    /* The picked side in the theme colour, so the choice stands out */
-    .signin-thumb { position: absolute; top: 4px; bottom: 4px; left: 4px; width: calc(50% - 4px); border-radius: 7px; background: var(--accent);
-      box-shadow: 0 1px 3px rgba(0, 0, 0, .15); transition: transform .3s cubic-bezier(.4, 0, .2, 1); }
-    .signin-seg.hk .signin-thumb { transform: translateX(100%); }
-    .signin-seg button { position: relative; z-index: 1; height: 34px; border: 0; border-radius: 7px; background: none; font: inherit; font-size: 14px;
-      font-weight: 600; color: var(--muted); cursor: pointer; transition: color .25s ease; }
-    .signin-seg button.on { color: #fff; }
-    @media (prefers-reduced-motion: reduce) { .signin-thumb, .signin-seg button { transition: none; } }
+    /* Signs in with: the shared red sliding toggle (.seg.slide in app.css, 4 Dec 2026), picked side in the theme colour */
+    .signin-seg { margin: 0; }
+    .signin-seg button { height: 34px; font-size: 14px; }
     .pw-row { display: flex; gap: 8px; align-items: center; }
     .pw-row .input { flex: 1; min-width: 0; }
     .hk-tag { font-size: 11px; margin-left: 4px; }
@@ -779,5 +825,6 @@ export default {
 .fit-picker :deep(.op-btn) { overflow: hidden; min-width: 0; }
 .fit-picker :deep(.op-val) { display: block; max-width: 100%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .sub-row { padding-left: 34px !important; color: var(--text-2); }
+.perm-table .row-help { display: block; font-size: 12px; font-weight: 400; color: var(--muted); margin-top: 2px; line-height: 1.35; }   /* 3 Dec 2026: one line per row */
 .sub-arrow { color: var(--muted); margin-right: 8px; }
 </style>

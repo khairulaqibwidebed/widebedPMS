@@ -76,14 +76,18 @@
           <thead v-else><tr><th>Property</th><th class="num">Units</th><th title="Today, from eZee and offline bookings (same as each property's Units tab)">Rent status summary</th><th>{{ `${monthOnly(asOf)} statements` }}</th><th>Status</th><th>Needs attention</th><th></th></tr></thead>
           <tbody>
             <template v-for="p in pageRows" :key="p.id">
-              <tr class="clickable" @click="openPropertyPage(p.id)" v-if="acc.viewOnly">
+              <tr class="clickable m-row" @click="openPropertyPage(p.id)" v-if="acc.viewOnly">
                 <td class="strong"><span class="dl-dot" :class="driveStatus[p.id]" v-if="driveStatus[p.id]" :title="dotTitle(p)"></span>{{ p.name }}</td>
                 <td>{{ p.code || '—' }}</td>
                 <td class="num">{{ unitsOf(p.id).length }}</td>
                 <td>{{ [p.info?.city, stateOf(p)].filter(Boolean).join(' · ') || '—' }}</td>
                 <td class="chev-col"><ViewChevron :label="`Open ${p.name}`" @click.stop="openPropertyPage(p.id)" /></td>
+                <td class="ct-m"><div class="mc"><div class="mc-body">
+                  <div class="mc-title"><span class="dl-dot" :class="driveStatus[p.id]" v-if="driveStatus[p.id]"></span>{{ p.name }}</div>
+                  <div class="mc-sub">{{ [p.code, `${unitsOf(p.id).length} ${unitsOf(p.id).length === 1 ? 'unit' : 'units'}`, p.info?.city, stateOf(p)].filter(Boolean).join(' · ') }}</div>
+                </div><ViewChevron :label="`Open ${p.name}`" @click.stop="openPropertyPage(p.id)" /></div></td>
               </tr>
-              <tr class="clickable" @click="openPropertyPage(p.id)" v-else>
+              <tr class="clickable m-row" @click="openPropertyPage(p.id)" v-else>
                 <td class="strong"><span class="dl-dot" :class="driveStatus[p.id]" v-if="driveStatus[p.id]" :title="dotTitle(p)"></span>{{ p.name }}<div class="p-state" :class="{ none: !stateOf(p) }">{{ stateOf(p) || 'No state' }}</div></td>
                 <td class="num">{{ unitsOf(p.id).length }}</td>
                 <td class="rs-cell">
@@ -99,6 +103,16 @@
                 <td><span class="pill" :class="isDone(p.id) ? 'green' : 'grey'">{{ isDone(p.id) ? 'Completed' : 'Draft' }}</span></td>
                 <td :class="attentionText(p.id) === '—' ? 'muted' : 'att'">{{ attentionText(p.id) }}</td>
                 <td class="chev-col"><ViewChevron :label="`Open ${p.name}`" @click.stop="openPropertyPage(p.id)" /></td>
+                <td class="ct-m"><div class="mc"><div class="mc-body">
+                  <div class="mc-top"><span class="mc-title"><span class="dl-dot" :class="driveStatus[p.id]" v-if="driveStatus[p.id]"></span>{{ p.name }}</span><span class="mc-tags"><span class="pill" :class="isDone(p.id) ? 'green' : 'grey'">{{ isDone(p.id) ? 'Completed' : 'Draft' }}</span></span></div>
+                  <div class="mc-sub">{{ `${stateOf(p) || 'No state'} · ${unitsOf(p.id).length} ${unitsOf(p.id).length === 1 ? 'unit' : 'units'}` }}</div>
+                  <template v-if="unitsOf(p.id).length && rent[p.id]">
+                    <div class="mc-sub">{{ `${rentCount(p.id).tenanted} tenanted · ${rentCount(p.id).vacant} vacant` }}</div>
+                    <div class="rs-bar"><span :style="{ width: `${100 * rentCount(p.id).tenanted / unitsOf(p.id).length}%` }"></span></div>
+                  </template>
+                  <div class="mc-sub">{{ `${monthOnly(asOf)} statements: ${!unitsOf(p.id).length ? 'not started' : `${isDone(p.id) ? unitsOf(p.id).length : (monthDocs[p.id]?.completedUnits || 0)} of ${unitsOf(p.id).length} completed`}` }}</div>
+                  <div class="mc-warn" v-if="attentionText(p.id) !== '—'">{{ attentionText(p.id) }}</div>
+                </div><ViewChevron :label="`Open ${p.name}`" @click.stop="openPropertyPage(p.id)" /></div></td>
               </tr>
             </template>
             <SkeletonRows v-if="loading && !shownProperties.length" table :cols="acc.viewOnly ? 5 : 7" />
@@ -194,6 +208,19 @@ export default {
   popups: true,   // 16 Nov 2026: shown inside PropertiesRoute, so it opts in to the corner popups (lib/page-popups.js)
   mixins: [liveMixin],
   components: { MonthPicker, RefreshButton, PropertyDrawer, StampStates },
+  // 4 Dec 2026 (lib/drafts.js): after a reload or update the Add property drawer opens again (it puts back its own
+  // typing) and the search, "needs attention" and active / switched-off view come back.
+  draft: {
+    name: 'properties-page', quiet: true,
+    when() { return !!(this.adding || this.propSearch || this.propAttn || this.view !== 'active'); },
+    save() { return { adding: this.adding ? { prefill: this.adding.prefill || null } : null, q: this.propSearch, attn: this.propAttn, view: this.view }; },
+    ready() { return !this.loading; },
+    restore(d) {
+      this.propSearch = d.q || ''; this.propAttn = !!d.attn;
+      if (d.view === 'off' && this.switchedOff.length) this.view = 'off';
+      if (d.adding) this.adding = { prefill: d.adding.prefill };
+    }
+  },
   data() {
     return {
       acc: portfolioAccess(me.role, me),
@@ -401,7 +428,7 @@ export default {
 .prop-table { table-layout: fixed; width: 100%; min-width: 900px; }
 .prop-table td { overflow-wrap: anywhere; }
 .rs-cell { min-width: 0; }
-.rs-text { white-space: nowrap; }
+.rs-text { overflow-wrap: anywhere; }   /* 3 Dec 2026: wraps when the column is narrow */
 .rs-bar { height: 4px; border-radius: 999px; background: var(--chip); margin-top: 4px; overflow: hidden; max-width: 140px; }
 .rs-bar span { display: block; height: 100%; background: var(--green, #2e9e5b); }
 .no-state-note { display: flex; gap: 12px; align-items: center; justify-content: space-between; flex-wrap: wrap; }

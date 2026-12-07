@@ -1,7 +1,7 @@
 <template>
   <main class="content soft-page">
     <div class="page-head">
-      <div><h1>My claims</h1><div class="sub">Claim back money you spent for the company, or ask HR for part of your salary early (Salary advance tab).</div></div>
+      <div><h1>My Claims</h1><div class="sub">Claim back money you spent for the company, or ask HR for part of your salary early (Salary advance tab).</div></div>
     </div>
 
     <div class="tabs" v-if="!intern">
@@ -55,7 +55,7 @@
         <div class="field"><label for="cWhy" class="req">Description</label>
           <textarea class="input" id="cWhy" rows="3" maxlength="1000" v-model="f.description" placeholder="e.g. Grab to Cyberjaya for the Villa X handover"></textarea></div>
         <div class="field"><label class="req">Receipt(s)</label>
-          <DriveFiles kind="claims" :record-id="newId" :label="f.type ? TYPES[f.type] : 'Claim'" :list-on-load="false" @folder="l => f.receiptsLink = l" /></div>
+          <DriveFiles kind="claims" :record-id="newId" :label="f.type ? TYPES[f.type] : 'Claim'" :list-on-load="restored" @folder="l => f.receiptsLink = l" /></div>
         <div class="notice error" v-show="err">{{ err }}</div>
         <div class="modal-foot">
           <button class="btn" type="button" @click="closeNew()">Cancel</button>
@@ -106,7 +106,14 @@ const blank = () => ({ type: '', amount: '', date: '', description: '', receipts
 export default {
   components: { DriveFiles, SalaryAdvance },
   mixins: [liveMixin],
-  data() { return { intern: !!me.intern, tab: !me.intern && this.$route.query.tab === 'advances' ? 'advances' : 'claims', TYPES, STEP, PAY_METHODS, list: [], loading: true, loadErr: '', okMsg: '', newOpen: false, newId: '', f: blank(), err: '', busy: false, sel: null, actErr: '' }; },
+  // 4 Dec 2026: the New claim popup comes back after a reload or update (lib/drafts.js). Receipts already uploaded stay in
+  // the claim's Drive folder (same newId), so the box lists them again (restored).
+  draft: { name: 'my-claim', label: 'New claim', keys: ['newOpen', 'newId', 'f', 'restored'],
+    when() { return this.newOpen && !!(this.f.type || this.f.amount || this.f.date || this.f.description); },
+    save() { return { newOpen: true, newId: this.newId, f: this.f, restored: true }; },
+    ready() { return !this.loading; }, sending() { return this.busy; } },
+  data() { return { intern: !!me.intern, tab: !me.intern && this.$route.query.tab === 'advances' ? 'advances' : 'claims', TYPES, STEP, PAY_METHODS, list: [], loading: true, loadErr: '', okMsg: '', newOpen: false, newId: '', f: blank(), err: '', busy: false, sel: null, actErr: '', restored: false }; },
+  watch: { '$route.query.tab'(t) { if (this.$route.path === '/Claims') this.tab = !this.intern && t === 'advances' ? 'advances' : 'claims'; } },
   mounted() {
     this.liveUse('mine', watchMyClaims(me.user.uid, rows => {
       this.list = rows; this.loading = false;
@@ -121,7 +128,7 @@ export default {
     go(t) { this.tab = t; this.$router.replace({ query: t === 'advances' ? { tab: t } : {} }); },
     st(c) { return STATUS[c.status] || STATUS.submitted; },
     when(t) { return t?.toDate ? t.toDate().toLocaleDateString('en-GB', { day: 'numeric', month: 'short', year: 'numeric' }) : 'Just now'; },
-    openNew() { this.f = blank(); this.err = ''; this.okMsg = ''; this.newId = newClaimId(); this.newOpen = true; },
+    openNew() { this.f = blank(); this.err = ''; this.okMsg = ''; this.newId = newClaimId(); this.restored = false; this.newOpen = true; },
     closeNew() { if (this.busy) return; this.newOpen = false; },
     async send() {
       this.err = ''; this.busy = true;

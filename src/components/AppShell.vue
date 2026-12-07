@@ -93,13 +93,16 @@
         <div class="upd-box">
           <span class="upd-ico" aria-hidden="true"><svg viewBox="0 0 24 24" width="28" height="28" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M21 12a9 9 0 1 1-3-6.7L21 8"/><path d="M21 3v5h-5"/></svg></span>
           <h2 id="updTitle">A new version of the PMS is ready</h2>
-          <p id="updText">Reload to keep working. Anything you haven't saved on this page will be lost, so copy it first if you need to.</p>
-          <button type="button" class="btn btn-primary upd-btn" :disabled="reloadingApp" @click="reloadingApp = true; applyUpdate()" ref="updBtn">{{ reloadingApp ? 'Reloading…' : 'Reload now' }}</button>
+          <!-- 4 Dec 2026: forms with drafts (lib/drafts.js) come back after the reload; when the person returns after a
+               minute away it updates by itself (lib/pwa.js) -->
+          <p id="updText" v-if="pwa.updating">Updating. What you were typing will come back.</p>
+          <p id="updText" v-else>Reload to keep working. You come back to this page, and forms that keep drafts come back as you left them. Passwords and files you picked but haven't uploaded are not kept.</p>
+          <button type="button" class="btn btn-primary upd-btn" :disabled="reloadingApp || pwa.updating" @click="reloadingApp = true; applyUpdate()" ref="updBtn">{{ reloadingApp || pwa.updating ? 'Reloading…' : 'Reload now' }}</button>
         </div>
       </div>
       <!-- 2 Dec 2026: a page whose route has meta.viewKey stays mounted while only its tab / query changes (it follows $route itself);
            every other page is rebuilt on each address change as before -->
-      <RouterView :key="$route.meta.viewKey || $route.fullPath" />
+      <RouterView :key="pageKey($route)" />
     </div>
     <!-- Phone tab bar (24 Nov 2026): the pages everyone uses most, one thumb away. Every role has Dashboard, Issues and
          Notifications. Shown on phones only (app.css hides it while a pop-up, side panel or full-screen form is open, or
@@ -147,6 +150,7 @@ import { whatsNew, checkWhatsNew } from '../lib/whats-new.js';
 // import { triggerPushNotification } from '../lib/push.js';
 import NotificationBell from '@/components/NotificationBell.vue'
 import { pwa, applyUpdate } from '../lib/pwa.js';
+import { restoreScroll } from '../lib/drafts.js';
 
 
 // Whether the whole sidebar is collapsed to an icon rail, remembered in this browser.
@@ -196,6 +200,7 @@ export default {
   },
   mounted() {
     checkWhatsNew();
+    this.$router.isReady().then(restoreScroll);   // after a reload or update, back to where the page was scrolled (lib/drafts.js)
     refreshPush(this.me.role);   // keeps this device's push token fresh, if push is on (lib/push.js)
     this.onKey = e => { if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 'k') { e.preventDefault(); this.paletteOpen = true; } };
     document.addEventListener('keydown', this.onKey);
@@ -218,6 +223,13 @@ export default {
     this.mq.removeEventListener('change', this.onMq);
   },
   methods: {
+    // Which page instance the address belongs to. keepTabs: only ?tab= changing keeps the page (and its data) as it is;
+    // any other change in the address still opens it afresh (3 Dec 2026)
+    pageKey(r) {
+      if (r.meta.viewKey) return r.meta.viewKey;
+      if (!r.meta.keepTabs) return r.fullPath;
+      return r.path + JSON.stringify(Object.entries(r.query).filter(([k]) => k !== 'tab').sort());
+    },
     applyUpdate,
     // This device stops getting the person's pushes, then sign out
     async signOutHere() { await forgetDevice(); await logOut(); },
@@ -254,7 +266,7 @@ export default {
 /* Main content area sits next to the sidebar and scrolls independently */
 .main {flex: 1;display: flex;flex-direction: column;min-width: 0; /* Prevents flex children from pushing wider than screen */height: 100vh;height: 100dvh;overflow-y: auto;}
 /* Fixed/sticky topbar height */
-.topbar {height: var(--topbar-h);flex-shrink: 0;display: flex;align-items: center;padding: 0 20px;background: #fff;border-bottom: 1px solid rgba(128, 128, 128, 0.2);position: sticky;top: 0;z-index: 10;}
+.topbar {height: var(--topbar-h);flex-shrink: 0;display: flex;align-items: center;padding: 0 20px;background: var(--surface);border-bottom: 1px solid rgba(128, 128, 128, 0.2);position: sticky;top: 0;z-index: 10;}
 /* Global content container for all views */
 /* Fills the space beside the sidebar (open or collapsed) and stays centred; only very wide screens hit the cap.
    Side padding grows with the screen so big monitors don't look cramped at the edges. */
@@ -330,7 +342,7 @@ main.content {flex: 1;width: 100%;max-width: none;margin: 0;padding: clamp(20px,
 
 /* Neo's Notification: */
 .bell-btn {position: relative;}
-.notification-dot {position: absolute;top: 8px;right: 8px;width: 8px;height: 8px;background-color: #e53935;border-radius: 50%;border: 2px solid #fff;}
+.notification-dot {position: absolute;top: 8px;right: 8px;width: 8px;height: 8px;background-color: #e53935;border-radius: 50%;border: 2px solid var(--surface);}
 
 /* Drawer (half screen, tablet, phone): dvh so the pinned button is not hidden under the browser's address bar; keep clear of the home bar. */
 @media (max-width: 1024px) {

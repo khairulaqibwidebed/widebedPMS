@@ -45,6 +45,29 @@
         </div>
       </div>
     </section>
+    <!-- 4 Dec 2026: the building's photo. Owners see it on My units and on each unit's page in the owner portal
+         (properties/{id}.photoFileId, a Drive file in Widebed PMS Files / Property Photos). Same people as Edit property. -->
+    <section class="card">
+      <div class="card-head"><h2>Building photo</h2></div>
+      <div class="bp">
+        <div class="bp-frame">
+          <img v-if="photoUrl" :src="photoUrl" :alt="`Photo of ${property.name}`">
+          <span v-else class="bp-empty">{{ photoMsg }}</span>
+          <div class="bp-progress" v-if="photoPct !== null" :style="{ width: Math.round(photoPct * 100) + '%' }"></div>
+        </div>
+        <div class="bp-side">
+          <p class="help">Owners see this photo on My units and on each unit's page in the owner portal. Use a clear photo of the building from outside, taken in daylight. It is made smaller before it is uploaded.</p>
+          <div class="uf-row" v-if="!acc.viewOnly">
+            <label class="btn btn-primary bp-pick" :class="{ off: photoBusy }">
+              {{ photoBusy ? (photoPct !== null ? `Uploading ${Math.round(photoPct * 100)}%` : 'Working…') : property.photoFileId ? 'Replace photo' : 'Upload photo' }}
+              <input type="file" accept="image/*" hidden :disabled="photoBusy" @change="pickPhoto">
+            </label>
+            <button type="button" class="btn" v-if="property.photoFileId" @click="removePhoto()" :disabled="photoBusy">Remove photo</button>
+          </div>
+          <div class="notice error" v-if="photoErr">{{ photoErr }}</div>
+        </div>
+      </div>
+    </section>
   </div>
 </template>
 
@@ -52,7 +75,11 @@
 // A property's Overview tab: summary cards (each opens the Units tab with a filter) and the property's details.
 import { amt } from '@/lib/format.js';
 import { mixText, typeText, monthOnly, isFixedTerms } from '@/lib/portfolio-data.js';
-import { propertyFolder, folderIdOf, checkFolder } from '@/lib/drive.js';
+import { propertyFolder, folderIdOf, checkFolder, uploadFile, fileBlob, removeFile } from '@/lib/drive.js';
+import { setPropertyPhoto, forgetProperties } from '@/lib/portfolio-data.js';
+import { shrinkImage } from '@/lib/image-shrink.js';
+import { askConfirm } from '@/lib/confirm.js';
+import { friendlyError } from '@/lib/finance-data.js';
 import { loadDriveUnits, saveDriveUnits, canSetUpStates } from '@/lib/drive-states.js';
 import { useSession } from '@/stores/session.js';
 
@@ -64,9 +91,16 @@ export default {
     done: { type: Boolean, default: false },   // the month's statements are completed
     acc: { type: Object, required: true }
   },
-  emits: ['units', 'tab', 'edit'],
-  data() { return { driveLink: '', driveMsg: 'Checking…', own: null, unitsEdit: false, unitsPaste: '', unitsBusy: false, unitsErr: '' }; },
-  watch: { 'property.id': { immediate: true, handler() { this.findDrive(); } } },
+  emits: ['units', 'tab', 'edit', 'saved'],
+  data() {
+    return { driveLink: '', driveMsg: 'Checking…', own: null, unitsEdit: false, unitsPaste: '', unitsBusy: false, unitsErr: '',
+      photoUrl: '', photoMsg: '', photoBusy: false, photoPct: null, photoErr: '' };
+  },
+  watch: {
+    'property.id': { immediate: true, handler() { this.findDrive(); } },
+    'property.photoFileId': { immediate: true, handler() { this.showPhoto(); } }
+  },
+  beforeUnmount() { if (this.photoUrl) URL.revokeObjectURL(this.photoUrl); },
   computed: {
     info() { return this.property.info || {}; },
     canSetUnits() { return canSetUpStates(useSession()); },
@@ -82,6 +116,51 @@ export default {
         this.driveLink = f.link || '';
         this.driveMsg = f.link ? '' : f.why === 'state' ? `${this.info.state || 'Its state'} has no Drive folder yet (Settings > States)` : 'Not found in Drive';
       } catch (e) { this.driveMsg = 'Could not check'; }
+    },
+    // ---- Building photo (4 Dec 2026) ----
+    async showPhoto() {
+      if (this.photoUrl) URL.revokeObjectURL(this.photoUrl);
+      this.photoUrl = ''; this.photoErr = '';
+      const id = this.property.photoFileId;
+      if (!id) { this.photoMsg = 'No photo yet. Owners see "Photo coming soon".'; return; }
+      this.photoMsg = 'Loading photo…';
+      try { const url = await fileBlob('property-photos', id); if (this.property.photoFileId === id) this.photoUrl = url; else URL.revokeObjectURL(url); }
+      catch (e) { this.photoMsg = `A photo is set, but it can't be shown here (${e.message}).`; }
+    },
+    async pickPhoto(e) {
+      const file = e.target.files?.[0]; e.target.value = '';
+      if (!file || this.photoBusy) return;
+      this.photoErr = ''; this.photoBusy = true;
+      const old = this.property.photoFileId || '';
+      try {
+        // Longest side 1280 px, JPEG under 300 KB (lib/image-shrink.js), so it opens quickly on owners' phones
+        const small = await shrinkImage(file);
+        const blob = await (await fetch(small.data)).blob();
+        const name = `${this.property.name || this.property.id} building.jpg`.replace(/[\\/]/g, ' ');
+        this.photoPct = 0;
+        const up = await uploadFile('property-photos', this.property.id, new File([blob], name, { type: 'image/jpeg' }), p => (this.photoPct = p), this.property.name);
+        const fileId = up.file?.id;
+        if (!fileId) throw new Error('Drive did not return the photo. Please try again.');
+        this.photoPct = null;
+        await setPropertyPhoto(useSession(), this.property.id, fileId, old);
+        if (old) removeFile('property-photos', old).catch(() => {});   // the old one goes to the Drive trash (restorable there)
+        await forgetProperties();
+        this.$emit('saved', `Building photo ${old ? 'replaced' : 'added'}. Owners see it in the owner portal.`);
+      } catch (err) { this.photoErr = friendlyError(err, 'save the photo'); }
+      this.photoBusy = false; this.photoPct = null;
+    },
+    async removePhoto() {
+      const old = this.property.photoFileId;
+      if (!old || this.photoBusy) return;
+      if (!await askConfirm({ title: 'Remove the building photo?', message: 'Owners will see "Photo coming soon" instead. The photo goes to the Google Drive trash, where it can be restored.', confirmText: 'Remove photo', danger: true })) return;
+      this.photoErr = ''; this.photoBusy = true;
+      try {
+        await setPropertyPhoto(useSession(), this.property.id, '', old);
+        removeFile('property-photos', old).catch(() => {});
+        await forgetProperties();
+        this.$emit('saved', 'Building photo removed.');
+      } catch (err) { this.photoErr = friendlyError(err, 'remove the photo'); }
+      this.photoBusy = false;
     },
     openUnits() { this.unitsEdit = true; this.unitsPaste = this.own?.link || ''; this.unitsErr = ''; },
     // Save a pasted folder link (checked first: the PMS's Drive account must be able to add to it), or go back to Owner
@@ -114,4 +193,14 @@ export default {
 .ext-link:hover { text-decoration: underline; }
 .uf-edit { display: grid; gap: 8px; margin: 4px 0 12px; }
 .uf-row { display: flex; gap: 8px; flex-wrap: wrap; }
+/* Building photo (4 Dec 2026) */
+.bp { display: grid; grid-template-columns: minmax(0, 360px) minmax(0, 1fr); gap: 18px; align-items: start; }
+@media (max-width: 720px) { .bp { grid-template-columns: 1fr; } }
+.bp-frame { position: relative; aspect-ratio: 16 / 10; border-radius: 12px; overflow: hidden; background: var(--surface-2, #f3f4f6); display: grid; place-items: center; }
+.bp-frame img { width: 100%; height: 100%; object-fit: cover; display: block; }
+.bp-empty { padding: 16px; text-align: center; font-size: 13px; color: var(--muted, #6b7280); }
+.bp-progress { position: absolute; left: 0; bottom: 0; height: 4px; background: var(--accent); transition: width .2s; }
+.bp-side { display: grid; gap: 10px; align-content: start; }
+.bp-pick { cursor: pointer; }
+.bp-pick.off { opacity: .6; pointer-events: none; }
 </style>

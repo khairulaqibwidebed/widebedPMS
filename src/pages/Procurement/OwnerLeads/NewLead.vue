@@ -55,6 +55,8 @@ export default {
   components: { FormField, OptionPicker, PropertyField },
   props: { properties: { type: Array, default: () => [] } },
   emits: ['cancel', 'saved', 'dirty'],
+  // 4 Dec 2026 (lib/drafts.js): what was typed comes back after a reload or update (the address keeps the popup open)
+  draft: { name: 'new-listing', label: 'the new listing', form: 'form', sending() { return this.busy; } },
   data() { return { UNIT_TYPES, SOURCES, canSeeContact: CONTACT_READERS.includes(useSession().role), form: empty(), busy: false, formError: '' }; },
   computed: { stateOptions() { return [{ value: '', label: 'Choose the state' }, ...stateChoices(useSession()).map(s => ({ value: s, label: s }))]; } },
   watch: {

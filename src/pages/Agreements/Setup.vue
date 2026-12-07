@@ -162,7 +162,7 @@
     <ConfirmDialog v-if="ask && ask.kind === 'confirm'" :title="ask.title" :text="ask.text" :confirm="ask.confirm" danger @close="ask = null" @ok="ask.run(); ask = null" />
 
     <!-- Upload a template -->
-    <div class="modal-back" v-if="upload" @click.self="!busy && (upload = null)">
+    <div class="modal-back" v-if="upload" @click.self="!busy && (upload = null)" v-esc="() => { !busy && (upload = null) }">
       <form class="modal" role="dialog" aria-label="Upload template" @submit.prevent="doUpload">
         <h2>New agreement template</h2>
         <div class="notice error" v-if="upload.error">{{ upload.error }}</div>
@@ -199,7 +199,7 @@
     </div>
 
     <!-- Add a master file -->
-    <div class="modal-back" v-if="addMaster" @click.self="!busy && (addMaster = null)">
+    <div class="modal-back" v-if="addMaster" @click.self="!busy && (addMaster = null)" v-esc="() => { !busy && (addMaster = null) }">
       <form class="modal" role="dialog" aria-label="Add master file" @submit.prevent="doAddMaster">
         <h2>Add a master file</h2>
         <div class="notice error" v-if="addMaster.error">{{ addMaster.error }}</div>
@@ -385,9 +385,9 @@ async function doUpload() {
 /* 25 Nov 2026 (Khairul): row actions on one line */
 .setup-acts-td { width: 1%; }
 .setup-acts { display: flex; align-items: center; justify-content: flex-end; gap: 8px; white-space: nowrap; }
-.st-btn { display: inline-flex; align-items: center; gap: 6px; height: 30px; padding: 0 12px; border-radius: 8px; background: #fff; border: 1px solid var(--border);
+.st-btn { display: inline-flex; align-items: center; gap: 6px; height: 30px; padding: 0 12px; border-radius: 8px; background: var(--surface); border: 1px solid var(--border);
   color: var(--text); font-size: 13px; font-weight: 600; text-decoration: none; white-space: nowrap; transition: background .15s, border-color .15s, color .15s; }
-.st-btn:hover { background: color-mix(in srgb, var(--accent) 6%, #fff); border-color: color-mix(in srgb, var(--accent) 45%, var(--border)); color: var(--accent); }
+.st-btn:hover { background: color-mix(in srgb, var(--accent) 6%, var(--surface)); border-color: color-mix(in srgb, var(--accent) 45%, var(--border)); color: var(--accent); }
 .st-btn svg, .st-icon svg, .st-more svg, .st-menu svg { width: 14px; height: 14px; flex: none; fill: none; stroke: currentColor; stroke-width: 2; stroke-linecap: round; stroke-linejoin: round; }
 .st-btn svg { color: var(--muted); }
 .st-btn:hover svg { color: inherit; }

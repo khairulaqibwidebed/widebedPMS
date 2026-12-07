@@ -31,20 +31,32 @@
     <template v-if="tab === 'records'">
       <!-- Filters: one row, label above each, all the same height -->
       <div class="card at-filters">
-        <div class="at-f">
+        <!-- 3 Dec 2026 (Khairul): order Name, Department, Status, Period. The Name box searches name or position
+             (the old multi-pick Name list is gone). Period: one button; its panel has quick picks and a custom range. -->
+        <label class="at-f at-f-search"><span class="at-lbl">Name</span>
+          <input class="input" type="search" v-model.trim="search" placeholder="Search name or position" aria-label="Search by name or position"></label>
+        <div class="at-f at-f-dept"><span class="at-lbl">Department</span><OptionPicker v-model="deptFilter" :options="deptOptions" label="Department" /></div>
+        <div class="at-f at-f-status"><span class="at-lbl">Status</span><OptionPicker v-model="statusFilter" :options="STATUS_FILTERS" label="Status" /></div>
+        <div class="at-f at-f-period" ref="period">
           <span class="at-lbl">Period</span>
-          <div class="seg slide inline at-seg" role="group" aria-label="Period">
-            <button type="button" :class="{ on: quick === 'today' }" :aria-pressed="String(quick === 'today')" @click="setQuick('today')">Today</button>
-            <button type="button" :class="{ on: quick === 'month' }" :aria-pressed="String(quick === 'month')" @click="setQuick('month')">This month</button>
-            <button type="button" :class="{ on: quick === 'last' }" :aria-pressed="String(quick === 'last')" @click="setQuick('last')">Last month</button>
+          <button type="button" class="select op-btn at-per-btn" aria-haspopup="dialog" :aria-expanded="String(perOpen)" @click="togglePeriod">
+            <b>{{ quickLabel }}</b><span class="at-per-range">{{ rangeShort }}</span>
+          </button>
+          <div class="at-per-pop" :class="{ left: perLeft }" v-if="perOpen" role="menu" aria-label="Choose period">
+            <button type="button" role="menuitemradio" class="at-per-item" v-for="q in QUICKS" :key="q.value" :class="{ on: quick === q.value }" :aria-checked="String(quick === q.value)" @click="setQuick(q.value)">
+              <span>{{ q.label }}</span><small>{{ quickHint(q.value) }}</small>
+            </button>
+            <div class="at-per-sep"></div>
+            <button type="button" role="menuitemradio" class="at-per-item" :class="{ on: !quick || custom }" :aria-checked="String(!quick)" :aria-expanded="String(custom)" @click="custom = !custom">
+              <span>Custom range…</span>
+            </button>
+            <div class="at-per-custom" v-if="custom">
+              <label><span class="at-lbl">From</span><input class="input" type="date" v-model="dFrom" :max="dTo"></label>
+              <label><span class="at-lbl">To</span><input class="input" type="date" v-model="dTo" :min="dFrom"></label>
+              <button type="button" class="btn btn-sm btn-primary" :disabled="!draftDays" @click="applyRange">Apply</button>
+            </div>
           </div>
         </div>
-        <label class="at-f"><span class="at-lbl">From</span><input class="input" type="date" v-model="from" :max="to" @change="quick = ''; load()"></label>
-        <label class="at-f"><span class="at-lbl">To</span><input class="input" type="date" v-model="to" :min="from" @change="quick = ''; load()"></label>
-        <div class="at-f at-f-dept"><span class="at-lbl">Department</span><OptionPicker v-model="deptFilter" :options="deptOptions" label="Department" /></div>
-        <div class="at-f at-f-name"><span class="at-lbl">Name</span>
-          <OptionPicker multiple searchable :model-value="nameFilter" :options="nameOptions" label="Filter by name"
-            placeholder="All names" @update:model-value="v => (nameFilter = v)" /></div>
       </div>
 
       <div class="kpis">
@@ -64,7 +76,7 @@
           </div>
           <div class="at-card-tools">
             <label class="check at-inline"><input type="checkbox" v-model="hideRest"><span>Hide rest days and holidays</span></label>
-            <button type="button" class="btn btn-sm" v-if="nameFilter.length" @click="nameFilter = []">Clear name filter</button>
+            <button type="button" class="btn btn-sm" v-if="search || statusFilter || deptFilter" @click="search = ''; statusFilter = ''; deptFilter = ''">Clear filters</button>
             <button type="button" class="btn btn-sm" @click="openAll">Open all</button>
             <button type="button" class="btn btn-sm" @click="opened = []">Close all</button>
             <button type="button" class="btn btn-sm at-ico" @click="full = !full" :aria-pressed="String(full)" :aria-label="full ? 'Exit full screen' : 'Full screen'" :title="full ? 'Exit full screen (Esc)' : 'Full screen'">
@@ -73,46 +85,64 @@
         </div>
         <div class="table-wrap at-wrap">
           <table class="table hover-rows at-table">
-            <!-- Fixed column widths, so opening a person's days doesn't make the columns jump (12 Nov 2026) -->
+            <!-- Fixed column widths, so opening a person's days doesn't make the columns jump (12 Nov 2026).
+                 3 Dec 2026 (Khairul): no sideways scroll. Position and days worked sit under the name, each day's date sits in the
+                 Name column, Absent and Leave share one column; Clock in -> out takes the rest. -->
             <colgroup>
-              <col class="c-name"><col class="c-pos"><col class="c-date"><col><col class="c-num"><col class="c-num"><col class="c-abs"><col class="c-abs">
+              <col class="c-name"><col><col class="c-work"><col class="c-late"><col class="c-abs">
               <col class="c-status"><col class="c-act">
             </colgroup>
             <thead>
               <tr>
                 <th>Name</th>
-                <th>Position</th><th>Date</th><th>Clock in → out</th>
-                <th class="num">Work (min)</th><th class="num">Late (min)</th><th class="num">Absent</th><th class="num">Leave</th><th>Status</th><th></th>
+                <th>Clock in → out</th>
+                <th class="num">Work (min)</th><th class="num">Late (min)</th><th class="num" title="Absent days / leave days">Absent / leave</th><th>Status</th><th></th>
               </tr>
             </thead>
             <tbody v-for="g in report.groups" :key="g.title">
-              <tr class="at-group"><td :colspan="10"><span class="at-group-name">{{ g.title }}</span></td></tr>
+              <tr class="at-group"><td :colspan="7"><span class="at-group-name">{{ g.title }}</span></td></tr>
               <template v-for="p in g.people" :key="p.uid">
                 <!-- person summary -->
-                <tr class="at-person" @click="toggle(p.uid)">
+                <tr class="at-person m-row" :class="{ 'at-open': isOpen(p.uid) }" @click="toggle(p.uid)">
                   <td class="at-who"><button type="button" class="at-caret" :class="{ open: isOpen(p.uid) }" :aria-expanded="String(isOpen(p.uid))" :aria-label="`Show days for ${p.name}`"
-                    @click.stop="toggle(p.uid)"><svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" aria-hidden="true"><path d="M9 6l6 6-6 6"/></svg></button><b>{{ p.name }}</b></td>
-                  <td class="muted">{{ p.position }}</td>
-                  <td class="nowrap muted">{{ `${sumOf(p).worked} day${sumOf(p).worked === 1 ? '' : 's'} worked` }}</td>
+                    @click.stop="toggle(p.uid)"><svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" aria-hidden="true"><path d="M9 6l6 6-6 6"/></svg></button><b>{{ p.name }}</b>
+                    <span class="at-who-sub">{{ `${p.position ? p.position + ' · ' : ''}${sumOf(p).worked} day${sumOf(p).worked === 1 ? '' : 's'} worked` }}</span></td>
                   <td><div class="at-pills">
                     <span class="pill amber" v-if="sumOf(p).late">{{ `${sumOf(p).late} late` }}</span>
                     <span class="pill blue" v-if="sumOf(p).offsite">{{ `${sumOf(p).offsite} off-site` }}</span>
                     <span class="pill red" v-if="sumOf(p).missing">{{ `${sumOf(p).missing} missing clock-out` }}</span>
                   </div></td>
-                  <td class="num"><b>{{ p.totals.work }}</b></td><td class="num"><b>{{ p.totals.late }}</b></td><td class="num"><b>{{ p.totals.absent }}</b></td><td class="num"><b>{{ fmtDays(p.totals.leave, true) }}</b></td>
+                  <td class="num"><b>{{ p.totals.work }}</b></td><td class="num"><b>{{ p.totals.late }}</b></td><td class="num"><b>{{ `${p.totals.absent} / ${fmtDays(p.totals.leave, true)}` }}</b></td>
                   <td><div class="at-pills">
                     <span class="pill green" v-if="sumOf(p).normal">{{ `${sumOf(p).normal} normal` }}</span>
                     <span class="pill amber" v-if="sumOf(p).short">{{ `${sumOf(p).short} short` }}</span>
                     <span class="pill blue" v-if="p.totals.leave">{{ `${fmtDays(p.totals.leave)} leave` }}</span>
                   </div></td>
                   <td></td>
+                  <!-- 3 Dec 2026 (Khairul): phone card; late, absent and the rest show only when there is something to flag -->
+                  <td class="ct-m"><div class="mc-body">
+                    <div class="mc-top"><span class="mc-title">{{ p.name }}</span><span class="mc-tags"><span class="pill green" v-if="sumOf(p).normal">{{ `${sumOf(p).normal} normal` }}</span><span class="pill amber" v-if="sumOf(p).short">{{ `${sumOf(p).short} short` }}</span></span></div>
+                    <div class="mc-sub">{{ `${p.position ? p.position + ' · ' : ''}${sumOf(p).worked} day${sumOf(p).worked === 1 ? '' : 's'} worked` }}</div>
+                    <template v-if="from === to">
+                      <template v-for="row in daysOf(p)" :key="'m' + row.key">
+                        <div class="mc-sub" v-for="(x, k) in (row.pairs || [])" :key="k">{{ `${x.inTime || '—'} to ${x.outTime || '—'}` }}</div>
+                      </template>
+                    </template>
+                    <div class="mc-sub">{{ `Work ${p.totals.work || 0} min` }}</div>
+                    <div class="at-m-flags" v-if="p.totals.late || p.totals.absent || p.totals.leave || sumOf(p).offsite || sumOf(p).missing">
+                      <span class="pill amber" v-if="p.totals.late">{{ `Late ${p.totals.late} min` }}</span>
+                      <span class="pill red" v-if="p.totals.absent">{{ `${p.totals.absent} absent` }}</span>
+                      <span class="pill red" v-if="sumOf(p).missing">{{ `${sumOf(p).missing} missing clock-out` }}</span>
+                      <span class="pill blue" v-if="sumOf(p).offsite">{{ `${sumOf(p).offsite} off-site` }}</span>
+                      <span class="pill blue" v-if="p.totals.leave">{{ `${fmtDays(p.totals.leave)} leave` }}</span>
+                    </div>
+                  </div></td>
                 </tr>
                 <!-- that person's days -->
                 <template v-if="isOpen(p.uid)">
-                  <tr v-for="row in daysOf(p)" :key="p.uid + row.key" class="at-day" :class="{ 'at-today': row.key === today }">
-                    <td></td><td></td>
-                    <td class="nowrap" :class="{ 'at-red-text': row.type === 'span' }">{{ row.date }}</td>
-                    <td v-if="row.type === 'span'" colspan="6"><span class="pill grey">{{ row.text }}</span></td>
+                  <tr v-for="row in daysOf(p)" :key="p.uid + row.key" class="at-day m-row" :class="{ 'at-today': row.key === today }">
+                    <td class="nowrap at-day-date" :class="{ 'at-red-text': row.type === 'span' }">{{ row.date }}</td>
+                    <td v-if="row.type === 'span'" colspan="5"><span class="pill grey">{{ row.text }}</span></td>
                     <template v-else>
                       <td>
                         <!-- flex goes on this div, not the <td>: a flex <td> stops being a table cell (short cell, white gap below) -->
@@ -134,8 +164,7 @@
                       </td>
                       <td class="num">{{ row.type === 'work' && row.workMin != null ? row.workMin : '' }}</td>
                       <td class="num">{{ row.lateMin != null ? row.lateMin : '' }}</td>
-                      <td class="num">{{ row.absent || '' }}</td>
-                      <td class="num">{{ row.leave || '' }}</td>
+                      <td class="num">{{ row.absent || row.leave ? `${row.absent || 0} / ${row.leave || 0}` : '' }}</td>
                       <td><span v-if="row.status" :class="statusPill(row.statusKind)">{{ row.status }}</span>
                         <span v-if="row.leaveText" class="pill blue at-leave-pill">{{ row.leaveText }}</span></td>
                     </template>
@@ -143,11 +172,24 @@
                       <button type="button" class="btn btn-sm" v-if="canFix(row)" @click="openFix(fixRow(row))"
                         :title="row.att && row.att.sessions[0].lateReason ? `Late reason: ${row.att.sessions[0].lateReason}` : ''">{{ row.att ? 'Fix' : 'Add' }}</button>
                     </td>
+                    <!-- 3 Dec 2026: phone card for one day -->
+                    <td class="ct-m"><div class="mc-body">
+                      <div class="mc-top"><span class="mc-title" :class="{ 'at-red-text': row.type === 'span' }">{{ row.date }}</span><span class="mc-tags"><span v-if="row.type === 'span'" class="pill grey">{{ row.text }}</span><template v-else><span v-if="row.type === 'absent'" class="pill red">Absent</span><span v-else-if="row.status" :class="statusPill(row.statusKind)">{{ row.status }}</span><span v-if="row.leaveText" class="pill blue">{{ row.leaveText }}</span></template></span></div>
+                      <template v-if="row.type !== 'span'">
+                        <div class="mc-sub" v-for="(x, k) in (row.pairs || [])" :key="k">
+                          {{ `${x.inTime || '—'} to ${x.outTime || '—'}` }}<small class="at-fixed" v-if="x.edited"> fixed</small>
+                          <div v-if="x.inPlace || x.outPlace"><a v-if="x.inOff && x.inMap" class="link" :href="x.inMap" target="_blank" rel="noopener" @click.stop>{{ x.inPlace }}</a><template v-else>{{ x.inPlace || '—' }}</template><template v-if="x.outTime && x.outPlace !== x.inPlace"> to <a v-if="x.outOff && x.outMap" class="link" :href="x.outMap" target="_blank" rel="noopener" @click.stop>{{ x.outPlace }}</a><template v-else>{{ x.outPlace || '—' }}</template></template></div>
+                          <div class="at-m-flags" v-if="(x.inKind && x.inKind !== 'normal') || (x.outKind && x.outKind !== 'normal')"><span v-if="x.inKind && x.inKind !== 'normal'" :class="resultPill(x.inKind)">{{ x.inResult }}</span><span v-if="x.outKind && x.outKind !== 'normal'" :class="resultPill(x.outKind)">{{ x.outResult }}</span></div>
+                        </div>
+                        <div class="mc-sub">{{ [row.type === 'work' && row.workMin != null ? `Work ${row.workMin} min` : '', row.lateMin ? `Late ${row.lateMin} min` : ''].filter(Boolean).join(' · ') }}</div>
+                      </template>
+                      <button type="button" class="btn btn-sm at-m-fix" v-if="canFix(row)" @click.stop="openFix(fixRow(row))">{{ row.att ? 'Fix' : 'Add' }}</button>
+                    </div></td>
                   </tr>
                 </template>
               </template>
             </tbody>
-            <tbody v-if="!loading && !report.groups.length"><tr><td colspan="10" class="muted">No staff match these filters.</td></tr></tbody>
+            <tbody v-if="!loading && !report.groups.length"><tr><td colspan="7" class="muted">No staff match these filters.</td></tr></tbody>
           </table>
         </div>
         <!-- A short colour key; the full rules fold open underneath -->
@@ -372,7 +414,7 @@ import OptionPicker from '@/components/OptionPicker.vue';
 import Paged from '@/components/Paged.vue';
 import {
   DEFAULT_CFG, MAIN_PLACE, MAX_PLACES, parseLatLng, DAY_NAMES, KIND, loadConfig, saveConfig, loadRecords, loadFirstDay, loadStaff, loadHolidays,
-  minutesOf, clock, hhmm, hm, duration, dayKey, monthRange, weekday, saveCorrection, addHoliday, addHolidays, removeHoliday,
+  minutesOf, clock, hhmm, hm, duration, dayKey, daysBetween, weekday, saveCorrection, addHoliday, addHolidays, removeHoliday,
   parseHolidayLines, pad, sessionTimes, dailyReport, reportTotals, reportSheet, generatedStamp, requiredMinutes
 } from './attendance.js';
 import { loadHRDetails, loadFirstClockIns } from './attendance.js';
@@ -386,32 +428,97 @@ const formOf = c => ({ officeName: c.officeName, address: c.address || '', lat: 
   start: toTime(c.workStartMin), late: toTime(c.lateAfterMin), end: toTime(c.workEndMin), workDays: [...(c.workDays || [])], allowOffsite: c.allowOffsite !== false,
   leaveEnabled: c.leaveEnabled !== false,
   places: (c.places || []).map(p => ({ name: p.name, address: p.address || '', lat: p.lat, lng: p.lng, radiusM: p.radiusM, paste: '', pasteOk: true })) });
+const AT_TABS = ['records', 'workdays', 'holidays', 'settings'];   // ?tab= in the address (3 Dec 2026)
+// Status filter (3 Dec 2026): a person shows when any day in the range matches; opened, they show only those days
+const QUICKS = [{ value: 'today', label: 'Today' }, { value: 'week', label: 'This week' }, { value: 'month', label: 'This month' }];
+// Date keys only (YYYY-MM-DD, worked in UTC so no time-zone shift); weeks run Monday to Sunday
+const addDays = (k, n) => new Date(Date.parse(k + 'T00:00:00Z') + n * 86400000).toISOString().slice(0, 10);
+function quickRange(q, today) {
+  if (q === 'yesterday') { const y = addDays(today, -1); return { from: y, to: y }; }
+  if (q === 'week' || q === 'lastweek') {
+    const mon = addDays(today, -((new Date(today + 'T00:00:00Z').getUTCDay() + 6) % 7) - (q === 'lastweek' ? 7 : 0));
+    return { from: mon, to: addDays(mon, 6) };
+  }
+  if (q === 'month' || q === 'last') {
+    const [y, m] = today.split('-').map(Number), off = q === 'last' ? -1 : 0;
+    return { from: new Date(Date.UTC(y, m - 1 + off, 1)).toISOString().slice(0, 10), to: new Date(Date.UTC(y, m + off, 0)).toISOString().slice(0, 10) };
+  }
+  return { from: today, to: today };
+}
+const STATUS_FILTERS = [{ value: '', label: 'All statuses' }, { value: 'late', label: 'Late' }, { value: 'absent', label: 'Absent' },
+  { value: 'missing', label: 'Missing clock-out' }, { value: 'short', label: 'Short day' }, { value: 'offsite', label: 'Off-site' }, { value: 'leave', label: 'On leave' }];
+const rowHas = (r, st) => st === 'late' ? r.type === 'work' && r.lateMin > 0
+  : st === 'absent' ? r.type === 'absent'
+  : st === 'missing' ? r.statusKind === 'missing'
+  : st === 'short' ? r.statusKind === 'short'
+  : st === 'offsite' ? !!r.offsite
+  : st === 'leave' ? r.type === 'leave' || r.leave > 0 : true;
 const MON = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
 
 export default {
   components: { OptionPicker, Paged, AttendanceWorkDays },
+  // 4 Dec 2026 (lib/drafts.js): after a reload or update the Fix / Add popup comes back with its times and note, and so do
+  // the holiday form, the period and the filters. The tab is in the address. Work days keep their own draft.
+  draft: {
+    name: 'attendance', label: 'attendance',
+    save() {
+      const f = this.fix, hol = this.hDate || this.hName.trim() || this.hBulk.trim() || this.hEditing;
+      return { from: this.from, to: this.to, quick: this.quick, search: this.search, deptFilter: this.deptFilter, statusFilter: this.statusFilter, nameFilter: this.nameFilter,
+        fix: f ? { uid: f.row.uid, date: f.row.date, session: f.session, inTime: f.inTime, outTime: f.outTime, note: f.note } : null,
+        hol: hol ? { hDate: this.hDate, hName: this.hName, hBulk: this.hBulk, hEditing: this.hEditing, hExcept: this.hExcept } : null,
+        typed: !!(f || hol) };
+    },
+    when() { const d = this.$options.draft.save.call(this); return d.typed || d.quick !== 'today' || d.search || d.deptFilter || d.statusFilter || d.nameFilter.length ? d : null; },
+    ready() { return !this.loading && this.staff.length > 0; },
+    sending() { return this.busy || this.exporting; },
+    quiet(d) { return !d.typed; },
+    async restore(d) {
+      Object.assign(this, { search: d.search || '', deptFilter: d.deptFilter || '', statusFilter: d.statusFilter || '', nameFilter: d.nameFilter || [] });
+      if (d.from && (d.from !== this.from || d.to !== this.to)) { this.from = d.from; this.to = d.to; this.quick = d.quick || ''; await this.load(); }
+      if (d.hol) Object.assign(this, d.hol);
+      if (d.fix) {
+        const row = this.fullReport.groups.flatMap(g => g.people).flatMap(p => p.rows).find(r => r.uid === d.fix.uid && r.key === d.fix.date);
+        if (row && this.canFix(row)) { this.openFix(this.fixRow(row)); Object.assign(this.fix, { session: d.fix.session, inTime: d.fix.inTime, outTime: d.fix.outTime, note: d.fix.note }); }
+      }
+    },
+    discard() { this.fix = null; this.cancelEdit(); this.hBulk = ''; }
+  },
   data() {
-    const m = monthRange(0);
+    const t = dayKey();
     return {
-      KIND, DAY_NAMES, MAIN_PLACE, MAX_PLACES, tab: 'records', loading: true, busy: false, exporting: false, error: '', okMsg: '',
+      KIND, DAY_NAMES, MAIN_PLACE, MAX_PLACES, tab: AT_TABS.includes(this.$route.query.tab) ? this.$route.query.tab : 'records', loading: true, busy: false, exporting: false, error: '', okMsg: '',
       // scheds: working days per department / person (2 Dec 2026)
       cfg: { ...DEFAULT_CFG }, scheds: {}, staff: [], records: [], holidays: {}, allHolidays: {}, firstDay: null,
       leaveList: [], starts: {},   // approved leave touching the dates shown; each person's own start (26 Nov 2026)
-      from: m.from, to: m.to, quick: 'month', nameFilter: [], deptFilter: '', full: false, opened: [], hideRest: true,
+      from: t, to: t, quick: 'today', dFrom: t, dTo: t, nameFilter: [], deptFilter: '', search: '', statusFilter: '', STATUS_FILTERS, QUICKS, perOpen: false, perLeft: false, custom: false, full: false, opened: [], hideRest: true,
       fix: null, hDate: '', hName: '', hBulk: '', hYear: new Date().getFullYear(), removing: '',
       hExcept: [], hEditing: '', hSearch: '',   // holiday form: uids left out, the date being edited, name search
       placeOpen: -1, placeRemoving: -1,   // Locations card: the one being edited (-1 = none), the one asked to remove
       form: formOf(DEFAULT_CFG)
     };
   },
+  // 3 Dec 2026: the open tab is in the address (?tab=workdays|holidays|settings), so a refresh keeps it
+  watch: {
+    tab(t) { if ((this.$route.query.tab || 'records') !== t) { const q = { ...this.$route.query }; if (t === 'records') delete q.tab; else q.tab = t; this.$router.replace({ query: q }); } },
+    '$route.query.tab'(t) { const v = AT_TABS.includes(t) ? t : 'records'; if (v !== this.tab) this.tab = v; }
+  },
   computed: {
     myUid() { return useSession().user?.uid; },
     today() { return dayKey(); },
     // The Daily Report (payroll layout): every person, every day of the range. Table and Excel both use it.
-    report() {
+    fullReport() {
       return dailyReport({ records: this.records, staff: this.staff, holidays: this.holidays, cfg: this.cfg, from: this.from, to: this.to,
         today: this.today, firstDay: this.firstDay, deptLabel: r => ROLE_LABEL[r] || r || '', staffFilter: this.nameFilter, deptFilter: this.deptFilter,
         leave: this.leaveMap, starts: this.starts, scheds: this.scheds });
+    },
+    // 3 Dec 2026: the report after Search and Status. Table, KPIs and the Excel file all use this one.
+    report() {
+      const full = this.fullReport, q = this.search.toLowerCase(), st = this.statusFilter;
+      if (!q && !st) return full;
+      const groups = full.groups.map(g => ({ ...g, people: g.people.filter(p =>
+        (!q || `${p.name || ''} ${p.position || ''}`.toLowerCase().includes(q)) && (!st || p.rows.some(r => rowHas(r, st)))) }))
+        .filter(g => g.people.length);
+      return { ...full, groups };
     },
     leaveMap() { return leaveByDay(this.leaveList); },
     totals() { return reportTotals(this.report); },
@@ -425,6 +532,14 @@ export default {
     deptOptions() {
       const roles = new Set([...this.staff.map(s => s.role), ...this.records.map(r => r.role)].filter(Boolean));
       return [{ value: '', label: 'All departments' }, ...[...roles].map(r => ({ value: r, label: ROLE_LABEL[r] || r })).sort((a, b) => a.label.localeCompare(b.label))];
+    },
+    draftDays() { return this.dFrom && this.dTo && this.dFrom <= this.dTo ? daysBetween(this.dFrom, this.dTo).length : 0; },
+    quickLabel() { return (QUICKS.find(q => q.value === this.quick) || { label: 'Custom' }).label; },
+    rangeShort() {
+      const [a, b] = [this.from, this.to]; if (!a || !b || a === b) return this.dateText(a);
+      const [ay, am, ad] = a.split('-'), [by, bm, bd] = b.split('-');
+      if (ay !== by) return `${this.dateText(a)} – ${this.dateText(b)}`;
+      return am === bm ? `${+ad} – ${+bd} ${MON[+bm - 1]} ${by}` : `${+ad} ${MON[+am - 1]} – ${+bd} ${MON[+bm - 1]} ${by}`;
     },
     rangeText() { return this.from === this.to ? this.dateText(this.from) : `${this.dateText(this.from)} – ${this.dateText(this.to)}`; },
     fixSessions() {
@@ -460,6 +575,7 @@ export default {
   },
   async mounted() {
     window.addEventListener('keydown', this.onKey);
+    document.addEventListener('pointerdown', this.onDocDown);
     this.loading = true;
     try {
       // loadLeaveTypes: HR's own leave type names for "Leave (…)" (26 Nov 2026)
@@ -472,9 +588,10 @@ export default {
     } catch (e) { this.error = friendlyError(e, 'load attendance settings and staff'); }
     await this.load();
   },
-  beforeUnmount() { window.removeEventListener('keydown', this.onKey); },
+  beforeUnmount() { window.removeEventListener('keydown', this.onKey); document.removeEventListener('pointerdown', this.onDocDown); },
   methods: {
-    onKey(e) { if (e.key !== 'Escape') return; if (this.fix) this.closeFix(); else if (this.full) this.full = false; },
+    onDocDown(e) { if (this.perOpen && this.$refs.period && !this.$refs.period.contains(e.target)) this.perOpen = false; },
+    onKey(e) { if (e.key !== 'Escape') return; if (this.perOpen) this.perOpen = false; else if (this.fix) this.closeFix(); else if (this.full) this.full = false; },
     clock, duration, minutesOf, hm, weekday, sessionTimes,
     deptName(r) { return ROLE_LABEL[r] || r || ''; },
     // Working days tab saved a change: read them again (the report and Fix use them at once).
@@ -489,7 +606,10 @@ export default {
     isOpen(uid) { return this.peopleCount === 1 || this.opened.includes(uid); },   // one person shown: always open
     toggle(uid) { this.opened = this.opened.includes(uid) ? this.opened.filter(u => u !== uid) : [...this.opened, uid]; },
     openAll() { this.opened = this.report.groups.flatMap(g => g.people.map(p => p.uid)); },
-    daysOf(p) { return this.hideRest ? p.rows.filter(r => r.type !== 'span' && r.type !== 'blank') : p.rows; },
+    daysOf(p) {
+      if (this.statusFilter) return p.rows.filter(r => rowHas(r, this.statusFilter));   // a status picked: only the days that match
+      return this.hideRest ? p.rows.filter(r => r.type !== 'span' && r.type !== 'blank') : p.rows;
+    },
     sumOf(p) {
       const n = k => p.rows.filter(r => r.statusKind === k).length;
       return {
@@ -506,9 +626,17 @@ export default {
     dateText(k) { if (!k) return ''; const [y, m, d] = k.split('-'); return `${+d} ${MON[+m - 1]} ${y}`; },
     deptOf(r) { const s = this.staff.find(x => x.uid === r.uid); return r.rec?.department || ROLE_LABEL[r.role || s?.role] || r.role || ''; },
     setQuick(q) {
-      this.quick = q;
-      if (q === 'today') { this.from = this.to = this.today; }
-      else { const m = monthRange(q === 'last' ? -1 : 0); this.from = m.from; this.to = m.to; }
+      const r = quickRange(q, this.today);
+      this.quick = q; this.from = r.from; this.to = r.to; this.perOpen = false;
+      this.load();
+    },
+    quickHint(q) { const r = quickRange(q, this.today); return r.from === r.to ? this.dateText(r.from).replace(/ \d{4}$/, '') : `${+r.from.slice(8)} ${MON[+r.from.slice(5, 7) - 1]} – ${+r.to.slice(8)} ${MON[+r.to.slice(5, 7) - 1]}`; },
+    togglePeriod() { if (!this.perOpen) { this.dFrom = this.from; this.dTo = this.to; const r = this.$refs.period.getBoundingClientRect(); this.perLeft = r.left + 272 <= window.innerWidth; this.custom = !this.quick; } this.perOpen = !this.perOpen; },
+    applyRange() {
+      if (!this.draftDays) return;
+      this.from = this.dFrom; this.to = this.dTo; this.perOpen = false;
+      const hit = QUICKS.find(x => { const r = quickRange(x.value, this.today); return r.from === this.from && r.to === this.to; });
+      this.quick = hit ? hit.value : '';
       this.load();
     },
     async load() {
@@ -658,16 +786,30 @@ export default {
 /* ---- 2 Dec 2026 redesign: same heights, same gaps, buttons lined up on the right of each card head ---- */
 .at-head { align-items: flex-end; gap: 16px; flex-wrap: wrap; }
 .at-head .btn svg { margin-right: 4px; vertical-align: -3px; }
-.at-tabs { flex-wrap: wrap; }
 .at-tab-link { display: inline-flex; align-items: center; gap: 4px; align-self: center; font-size: 13px; color: var(--accent); text-decoration: none; padding: 0 8px; }
 .at-lbl { display: block; font-size: 11px; font-weight: 600; letter-spacing: .04em; text-transform: uppercase; color: var(--muted); }
-.at-filters { display: flex; flex-wrap: wrap; align-items: flex-end; gap: 14px 16px; padding: 14px 16px; margin-bottom: 16px; }
+.at-filters { display: flex; flex-wrap: wrap; align-items: flex-end; gap: 12px; padding: 14px 16px; margin-bottom: 16px; }
 .at-f { display: flex; flex-direction: column; gap: 6px; margin: 0; }
 .at-f .input { height: 38px; width: 160px; }
-.at-f-dept { min-width: 180px; }
-.at-f-name { flex: 1 1 220px; min-width: 200px; }
+.at-f-dept { min-width: 0; }
+.at-f-status { min-width: 0; }
+.at-f-search { flex: 0 1 260px; min-width: 200px; }
+.at-f-search .input { width: 100%; }
 .at-f :deep(.op-btn) { height: 38px; }
-.at-seg { height: 38px; }
+.at-f-period { position: relative; }
+.at-per-btn { height: 38px; min-width: 210px; padding-right: 32px; display: flex; align-items: center; gap: 8px; }
+.at-per-range { color: var(--muted); font-weight: 400; overflow: hidden; text-overflow: ellipsis; }
+.at-per-pop { position: absolute; top: calc(100% + 6px); right: 0; z-index: 40; width: 260px; padding: 6px; background: var(--surface); border: 1px solid var(--border); border-radius: 12px; box-shadow: 0 10px 30px rgba(0,0,0,.12); }
+.at-per-pop.left { right: auto; left: 0; }
+.at-per-item { display: flex; align-items: center; justify-content: space-between; gap: 12px; width: 100%; padding: 9px 12px; border: 0; border-radius: 8px; background: transparent; font: inherit; font-size: 13px; font-weight: 500; color: var(--text); text-align: left; cursor: pointer; }
+.at-per-item small { font-size: 12px; color: var(--muted); font-weight: 400; }
+.at-per-item:hover { background: var(--accent-soft); }
+.at-per-item.on { background: var(--accent-soft); color: var(--accent); font-weight: 600; }
+.at-per-sep { height: 1px; margin: 4px 6px; background: var(--line); }
+.at-per-custom { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; padding: 6px 6px 4px; }
+.at-per-custom label { display: flex; flex-direction: column; gap: 4px; margin: 0; min-width: 0; }
+.at-per-custom .input { height: 36px; width: 100%; min-width: 0; padding: 0 6px; font-size: 13px; }
+.at-per-custom .btn { grid-column: 1 / -1; }
 .at-card-head { display: flex; flex-wrap: wrap; justify-content: space-between; align-items: center; gap: 10px 16px; padding: 14px 16px; border-bottom: 1px solid var(--border); }
 .at-card-head h2 { margin: 0; font-size: 15px; }
 .at-card-head .muted { font-size: 13px; }
@@ -687,10 +829,12 @@ export default {
 .at-hol-list { flex: 3 1 520px; }
 .at-hol-form { flex: 2 1 360px; max-width: 460px; }
 .at-year { display: inline-flex; align-items: center; gap: 8px; margin: 0; }
-.at-hol-row { display: grid; grid-template-columns: 120px minmax(0, 1fr) 170px 150px; gap: 12px; align-items: center; padding: 10px 16px; border-bottom: 1px solid var(--border); }
-.at-hol-date { display: flex; flex-direction: column; }
-.at-hol-acts { display: flex; gap: 8px; justify-content: flex-end; }
-@media (max-width: 700px) { .at-hol-row { grid-template-columns: 1fr auto; } .at-hol-name { grid-column: 1 / -1; order: 3; } }
+/* 3 Dec 2026: was fixed columns that squeezed the name to nothing in a narrow card; now the buttons drop to a second line */
+.at-hol-row { display: flex; flex-wrap: wrap; gap: 8px 12px; align-items: center; padding: 10px 16px; border-bottom: 1px solid var(--border); }
+.at-hol-date { display: flex; flex-direction: column; flex: 0 0 7.5rem; }
+.at-hol-name { flex: 1 1 10rem; min-width: 0; overflow-wrap: anywhere; }
+.at-hol-acts { display: flex; gap: 8px; justify-content: flex-end; margin-left: auto; }
+@media (max-width: 700px) { .at-hol-date { flex: 1 1 auto; } .at-hol-name { flex-basis: 100%; order: 3; } .at-hol-acts { order: 4; } }
 .at-pad { padding: 16px; }
 .at-paste { border-top: 1px solid var(--border); padding: 14px 16px; }
 .at-paste summary { cursor: pointer; font-weight: 500; margin-bottom: 4px; }
@@ -710,14 +854,19 @@ export default {
 /* Fixed layout: columns keep their width whatever rows are open. Clock in → out takes the rest. */
 /* The fixed columns add up to 1000 px; Clock in → out gets the rest and never less than ~240 px (2 Dec 2026: at 1100 px it
    got 0 px and its pills broke into one letter per line). Narrower windows scroll sideways with the Name column pinned. */
-.at-table { table-layout: fixed; min-width: 1240px; width: 100%; }
-.at-table col.c-name { width: 200px; }
-.at-table col.c-pos { width: 130px; }
-.at-table col.c-date { width: 120px; }
-.at-table col.c-num { width: 88px; }
-.at-table col.c-abs { width: 72px; }
-.at-table col.c-status { width: 168px; }
-.at-table col.c-act { width: 64px; }
+/* 3 Dec 2026: fits a laptop with the sidebar open (no sideways scroll). Columns in % so Clock in -> out always keeps about a
+   third of the width. Below 640px of table (tablet portrait) it scrolls in its box; phones get cards. */
+.at-table { table-layout: fixed; min-width: 640px; width: 100%; }
+.at-table col.c-name { width: 23%; }
+.at-table col.c-work { width: 9%; }
+.at-table col.c-late { width: 8%; }
+.at-table col.c-abs { width: 9%; }
+.at-table col.c-status { width: 15%; }
+.at-who-sub { display: block; margin: 2px 0 0 28px; font-size: 12px; color: var(--muted); font-weight: 400; }
+.at-table .at-day .at-day-date { padding-left: 38px; }
+.at-table col.c-act { width: 68px; }
+.at-table .at-act { padding-left: 4px; padding-right: 10px; text-align: right; }   /* Add / Fix fits the column (3 Dec 2026) */
+.at-table thead th { white-space: normal; line-height: 1.25; vertical-align: bottom; }   /* "Absent / leave" may wrap on a laptop */
 .at-table td { overflow-wrap: break-word; }
 .at-table .pill { white-space: nowrap; }
 .at-pills { display: flex; flex-wrap: wrap; gap: 4px 6px; align-items: center; }
@@ -772,4 +921,24 @@ export default {
 .at-modal h2 { font-size: 17px; margin: 0 0 14px; }
 .at-acts { display: flex; justify-content: flex-end; gap: 8px; }
 @media (max-width: 900px) { .kpis { grid-template-columns: repeat(2, minmax(0,1fr)); } }
+/* 3 Dec 2026 (Khairul): phones: compact filters (two across) and short person / day cards */
+@media (max-width: 600px) {
+  .at-filters { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); gap: 10px; padding: 12px; }
+  .at-filters > .at-f-search, .at-filters > .at-f-period { grid-column: 1 / -1; }
+  .at-per-btn { width: 100%; min-width: 0; }
+  .at-per-pop { left: 0; right: 0; width: auto; }
+  .at-filters .at-f { min-width: 0; flex: none; }
+  .at-filters .at-f .input { width: 100%; min-width: 0; padding: 0 8px; }
+  .at-filters .at-f :deep(.op), .at-filters .at-f :deep(.op-btn) { width: 100%; min-width: 0; max-width: 100%; }
+  .at-table tr.at-person.at-open { border-color: var(--accent); }
+  .at-table tr.at-day { margin-left: 12px; }
+  .at-m-flags { display: flex; flex-wrap: wrap; gap: 4px; margin-top: 4px; }
+  .at-m-fix { justify-self: start; margin-top: 4px; min-width: 5rem; }
+  .at-filters .at-f :deep(.op-btn) { font-size: 14px; padding-left: 10px; padding-right: 28px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .at-table tr.m-row > td.ct-m { background: transparent !important; box-shadow: none !important; }
+  .at-table tr.at-today { background: var(--accent-soft); }
+  .at-table tr.at-group { border: 0; background: transparent; padding: 6px 2px 0; }
+  .at-table tr.at-group > td { background: transparent !important; box-shadow: none !important; padding: 0; position: static; }
+  .at-card:not(.at-full) .at-wrap { max-height: none; overflow: visible; }
+}
 </style>

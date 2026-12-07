@@ -212,6 +212,33 @@ const day = (d, year = true) => d.toLocaleDateString('en-GB', { day: 'numeric', 
 export default {
   mixins: [liveMixin],
   components: { FormField, OptionPicker, Avatar, FileViewer },
+  // 4 Dec 2026 (lib/drafts.js): after a reload or update a post being written or edited, a delete reason, the open
+  // announcement, search and filter come back. Files picked can't come back.
+  draft: {
+    name: 'announcements', label: 'the announcement',
+    save() {
+      const x = this.form, d = this.deleting;
+      const form = x ? { id: x.id, title: x.title, message: x.message, audience: x.audience, pinned: x.pinned, removed: x.removed } : null;
+      const del = d?.reason?.trim() ? d : null;
+      return form || del || this.openId || this.q || this.filter !== 'all' ? { q: this.q, filter: this.filter, openId: this.openId, form, del, typed: !!(form || del) } : null;
+    },
+    ready() { return !this.loading; },
+    sending() { return this.busy || !!this.form?.newFiles.length; },
+    quiet(d) { return !d.typed; },
+    stamp(d) { const id = d ? d.form?.id : this.form?.id; const a = id && this.items.find(x => x.id === id); return id ? (a ? JSON.stringify([a.title, a.message, a.audience, !!a.pinned]) : '-') : ''; },
+    async restore(d) {
+      this.q = d.q || ''; this.filter = d.filter || 'all';
+      const open = d.openId && this.items.find(x => x.id === d.openId);
+      if (open && this.openId !== d.openId) await this.openItem(open);
+      if (open && d.del) this.deleting = d.del;
+      if (!d.form) return;
+      const a = d.form.id && this.items.find(x => x.id === d.form.id);
+      if (a) this.openEdit(a); else if (!d.form.id) this.openNew(); else return;
+      Object.assign(this.form, d.form);
+      this.$nextTick(() => this.grow(this.$refs.anMsg));
+    },
+    discard() { this.form = null; this.deleting = null; }
+  },
   data: () => ({ items: [], reads: {}, loading: true, error: '', okMsg: '', q: '', filter: 'all', openId: null,
     views: [], staff: null, counts: {}, thumbs: {}, thumbErr: {}, viewsLoading: false, viewsErr: '', sideTab: 'not', form: null, busy: false, pct: 0, deleting: null, downloading: '',
     FILTERS, MAX_FILES, TITLE_MAX, MESSAGE_MAX }),

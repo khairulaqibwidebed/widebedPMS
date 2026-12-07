@@ -3,7 +3,7 @@
     <div class="loading-bar" v-show="loading"></div>
     <div class="page-head">
       <div>
-        <h1>Quarterly management</h1>
+        <h1>Quarters</h1>
         <div class="sub">Create and configure performance evaluation quarters. Each quarter goes Draft → Active → Finalized.</div>
       </div>
       <div class="head-tools">
@@ -44,7 +44,7 @@
     </div>
 
     <!-- Create / view / edit quarter -->
-    <div class="modal-back" v-if="form" @click.self="form = null">
+    <div class="modal-back" v-if="form" @click.self="form = null" v-esc="() => { form = null }">
       <div class="modal" style="max-width: 640px;">
         <div style="display:flex; justify-content:space-between; align-items:baseline;">
           <h2 style="margin:0;">{{ form.id ? (viewOnly ? 'Quarter details' : 'Edit quarter') : 'New quarter' }}</h2>
@@ -106,7 +106,7 @@
     </div>
 
     <!-- Confirm delete (in-page: the browser's own confirm() pop-up is blocked in this app) -->
-    <div class="modal-back" v-if="deleting" @click.self="deleting = null">
+    <div class="modal-back" v-if="deleting" @click.self="deleting = null" v-esc="() => { deleting = null }">
       <div class="modal" style="max-width: 460px;">
         <h2 style="margin-top:0;">Delete "{{ deleting.name }}"?</h2>
         <p class="muted" v-if="normalizeStatus(deleting.status) !== 'draft'">It's {{ statusLabel(deleting.status).toLowerCase() }} — its participants, evaluations and results stay in Firestore, but you won't be able to reach them from this page anymore.</p>
@@ -118,7 +118,7 @@
     </div>
 
     <!-- What does each status mean? -->
-    <div class="modal-back" v-if="showStatusHelp" @click.self="showStatusHelp = false">
+    <div class="modal-back" v-if="showStatusHelp" @click.self="showStatusHelp = false" v-esc="() => { showStatusHelp = false }">
       <!-- Same look as Staff accounts > What each role can do (6 Nov 2026): one bordered row per status -->
       <div class="modal" role="dialog" aria-label="Quarter statuses" style="max-width:720px;width:calc(100% - 32px)">
         <h2>Quarter statuses</h2>
@@ -134,6 +134,7 @@
 </template>
 
 <script setup>
+import { useDraft } from '@/lib/drafts.js';
 import { ref, reactive, computed, onMounted } from 'vue';
 import FormField from '@/components/FormField.vue';
 import { useSession } from '@/stores/session.js';
@@ -262,6 +263,29 @@ async function saveParticipants() {
     okMsg.value = 'Participants saved.'; partsFor.value = null; await load();
   } catch (e) { error.value = e.message; } finally { saving.value = false; }
 }
+
+// 4 Dec 2026 (lib/drafts.js): after a reload or update the open quarter form or participants list comes back
+const draftNow = () => {
+  const x = form.value, p = partsFor.value;
+  if (!x && !p) return null;
+  return { form: x, viewOnly: viewOnly.value, parts: p ? { id: p.id, uids: selectedUids.value, search: partsSearch.value } : null };
+};
+const quarterStamp = d => {
+  const x = d || draftNow(), id = x?.parts?.id || (!x?.viewOnly && x?.form?.id), q = id && quarters.value.find(y => y.id === id);
+  return id ? (q ? JSON.stringify([q.name, q.startDate, q.endDate, q.status, q.weights, q.minCohEvaluations]) : '-') : '';
+};
+useDraft({
+  name: 'quarters', label: 'the quarter',
+  save: draftNow, stamp: quarterStamp,
+  ready: () => !loading.value, sending: () => saving.value,
+  quiet: d => !!d.viewOnly && !d.parts,
+  async restore(d) {
+    if (d.form) { form.value = d.form; viewOnly.value = d.viewOnly; }
+    const q = d.parts && quarters.value.find(y => y.id === d.parts.id);
+    if (q) { await openParticipants(q); selectedUids.value = d.parts.uids; partsSearch.value = d.parts.search; }
+  },
+  discard() { form.value = null; partsFor.value = null; }
+});
 </script>
 
 <style scoped>
@@ -269,9 +293,9 @@ async function saveParticipants() {
 .nw { white-space: nowrap; }
 .q-acts-td { width: 1%; }
 .q-acts { display: flex; align-items: center; justify-content: flex-end; gap: 8px; white-space: nowrap; }
-.q-btn { display: inline-flex; align-items: center; height: 30px; padding: 0 12px; border-radius: 8px; background: #fff; border: 1px solid var(--border);
+.q-btn { display: inline-flex; align-items: center; height: 30px; padding: 0 12px; border-radius: 8px; background: var(--surface); border: 1px solid var(--border);
   color: var(--text); font: inherit; font-size: 13px; font-weight: 600; cursor: pointer; transition: background .15s, border-color .15s, color .15s; }
-.q-btn:hover { background: color-mix(in srgb, var(--accent) 6%, #fff); border-color: color-mix(in srgb, var(--accent) 45%, var(--border)); color: var(--accent); }
+.q-btn:hover { background: color-mix(in srgb, var(--accent) 6%, var(--surface)); border-color: color-mix(in srgb, var(--accent) 45%, var(--border)); color: var(--accent); }
 .q-acts-th { text-align: right; }
 /* 25 Nov 2026 (Khairul): trash as a line icon (the emoji came out white and vanished): grey at rest, red with a soft red tint on hover */
 .q-del { display: inline-grid; place-items: center; width: 30px; height: 30px; padding: 0; border: 0; border-radius: 8px; background: none; color: var(--muted); cursor: pointer; transition: background .15s, color .15s; }
@@ -305,7 +329,7 @@ async function saveParticipants() {
 .pt-row + .pt-row { border-top: 1px solid var(--chip); }
 .pt-row:hover { background: var(--head); }
 .pt-name { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.pt-dept { flex: none; padding: 2px 8px; border-radius: 999px; background: var(--chip); color: #64748b; font-size: 12px; font-weight: 500; }
+.pt-dept { flex: none; padding: 2px 8px; border-radius: 999px; background: var(--chip); color: var(--muted); font-size: 12px; font-weight: 500; }
 .pt-none { margin: 0; padding: 16px 14px; text-align: center; }
 .pt-box input[type="checkbox"] { width: 16px; height: 16px; margin: 0; flex: none; accent-color: var(--theme-color, var(--brand)); cursor: pointer; }
 .status-help-list { display: grid; gap: 8px; margin: 14px 0 6px; max-height: 60vh; overflow: auto; }

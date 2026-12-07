@@ -331,13 +331,43 @@ export default {
   },
   components: { InvoiceDialog, FileViewer, OptionPicker, DriveFiles, FormulaInfo, TenantPortalBox },
   emits: ['close', 'saved', 'deleted', 'patched'],
+  // 4 Dec 2026 (lib/drafts.js): after a reload or update the open tab and anything typed (details, reason, cancel, end of
+  // tenancy, refund) come back. Files picked for the end of tenancy are not kept. If the booking was saved by someone else
+  // since, the typed changes are dropped with a warning.
+  draft: {
+    name() { return 'booking:' + this.booking.id; },
+    label: 'this booking',
+    when() { return this.bk.loaded; },
+    save() {
+      const changed = this.edited();
+      return { tab: this.tab, changed, f: changed ? this.bk.f : null, reason: this.bk.reason, cancelling: this.cancelling, cancelReason: this.cancelReason,
+        terminating: this.terminating, term: { date: this.term.date, type: this.term.type, noticeDate: this.term.noticeDate, reason: this.term.reason }, refund: this.refund };
+    },
+    stamp(d) { if (!(d ? d.changed : this.edited())) return ''; const t = this.booking.updatedAt; return String(t?.toMillis?.() || t?.seconds || ''); },
+    quiet(d) { return !d.changed; },
+    ready() { return this.bk.loaded || !!this.bk.error; },
+    sending() { return this.bk.busy || this.billBusy || this.invBusy || this.term.upBusy; },
+    restore(d) {
+      if (!this.bk.loaded) return;
+      this.tab = d.tab || 'details';
+      if (d.f) Object.assign(this.bk.f, d.f);
+      this.bk.reason = d.reason || '';
+      this.cancelling = !!d.cancelling; this.cancelReason = d.cancelReason || '';
+      this.terminating = !!d.terminating; Object.assign(this.term, d.term || {});
+      Object.assign(this.refund, d.refund || {});
+    },
+    discard() {
+      if (this.startF) Object.assign(this.bk.f, JSON.parse(this.startF));
+      this.bk.reason = ''; this.cancelling = false; this.cancelReason = ''; this.terminating = false; this.refund.open = false;
+    }
+  },
   data() {
     const r = this.booking, rm = c => (c ? Number(c).toFixed(2) : '');
     const f = { name: '', phone: '', email: '', icPassport: '', mainDoorPasscode: '', currentExpiryDate: '', nextDoorPasscode: '', nextExpiryDate: '',
       arrival: r.arrival || '', departure: r.departure || '', rent: rm(r.longTerm ? r.monthlyRent : ''), extraNight: !!r.extraNight,
       bookingSource: r.bookingSource || '', rentalStatus: r.rentalStatus || '', ezeeReservationNo: r.ezeeReservationNo || '', remark: r.remark || '',
       monthCharges: cleanCharges(allMonthCharges(r)) };
-    return { comm: null, group: null, PILL, billOpen: '', billEd: null, billBusy: false, billErr: '', MONTH_PAY, FEE_LABELS, sources: normSources(null), feeSet: normFees(null), tab: 'details', chargesOpen: false, mpFilter: 'all', yearsShut: {}, add: { m: '', key: '', amount: '', note: '' }, canForms: can(me, 'bookingForms.view'), invoice: null, invBusy: false, cancelling: false, cancelReason: '',
+    return { startF: '', comm: null, group: null, PILL, billOpen: '', billEd: null, billBusy: false, billErr: '', MONTH_PAY, FEE_LABELS, sources: normSources(null), feeSet: normFees(null), tab: 'details', chargesOpen: false, mpFilter: 'all', yearsShut: {}, add: { m: '', key: '', amount: '', note: '' }, canForms: can(me, 'bookingForms.view'), invoice: null, invBusy: false, cancelling: false, cancelReason: '',
       terminating: false, term: { date: '', type: '', noticeDate: '', reason: '', files: [], upBusy: false, progress: 0 }, refund: { open: false, charges: '', note: '' }, bk: { ...r, f, hasPrivate: false, bills: null, reason: '', error: '', busy: false, loaded: false } };
   },
   computed: {
@@ -509,10 +539,16 @@ export default {
       this.bk.guestOk = d.guestOk;
       this.bk.orig = { ...this.bk.f };
       this.bk.bills = d.bills;
+      this.startF = JSON.stringify(this.bk.f);   // 4 Dec 2026: the form as loaded, to tell what was typed (drafts)
       this.bk.loaded = true;
     } catch (e) { this.bk.error = friendlyError(e, 'load the booking'); }
   },
   methods: {
+    // 4 Dec 2026: something typed in the drawer since it loaded (lib/drafts.js)
+    edited() {
+      return this.bk.loaded && (JSON.stringify(this.bk.f) !== this.startF || !!this.bk.reason.trim() || (this.cancelling && !!this.cancelReason.trim())
+        || (this.terminating && !!(this.term.date || this.term.type || this.term.reason)) || (this.refund.open && !!(this.refund.charges || this.refund.note)));
+    },
     // 24 Nov 2026: a lease month is "Month 1 · 30 Nov – 31 Dec 2026"; a short stay's row is its calendar month
     monthTag(c) { return c && c.from ? `${c.label} · ${leaseSpan(c)}` : shortName(c?.m || ''); },
     leaseSpan,
@@ -788,7 +824,7 @@ export default {
 .fld-pick { display: block; width: 100%; }
 .fld-pick :deep(.op-btn) { width: 100%; min-height: 2.5rem; }
 .foot-left { margin-right: auto; display: flex; gap: 0.5rem; flex-wrap: wrap; }
-.et-note { display: flex; align-items: flex-start; justify-content: space-between; gap: 0.625rem; flex-wrap: wrap; border-left: 3px solid #d08a00; }
+.et-note { display: flex; align-items: flex-start; justify-content: space-between; gap: 0.625rem; flex-wrap: wrap; border-left: 3px solid var(--amber); }
 .et-text { display: grid; gap: 0.125rem; flex: 1 1 320px; }
 .et-note .et-refund { flex-basis: 100%; }
 .et-pick { display: flex; align-items: center; gap: 0.5rem; flex-wrap: wrap; }
@@ -830,6 +866,7 @@ export default {
 @media (max-width: 640px) { .ub-line { grid-template-columns: 1fr 1fr; } }
 .bk-where { font-size: 0.875rem; font-weight: 400; margin: 0; }   /* 20 Nov 2026: property, unit and source beside the booking no. */
 .bk-tabs { margin: -0.375rem 0 1.125rem; overflow: visible; }   /* 20 Nov 2026 (Khairul): no sticking or scrolling; the tabs stay in place */
+@media (max-width: 600px) { .bk-tabs { overflow-x: auto; overflow-y: hidden; } }   /* 3 Dec 2026: on phones only the tab row swipes sideways, not the whole popup */
 .bk-grid { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); column-gap: 1rem; }
 .bk-grid > .form-sec, .bk-grid > .help, .bk-grid > .field:has(textarea) { grid-column: 1 / -1; }
 @media (max-width: 640px) { .bk-grid { grid-template-columns: 1fr; } }
@@ -873,6 +910,6 @@ export default {
 .mc-form select { width: auto; min-width: 12.5rem; }
 .mc-form .input { flex: 1 1 140px; }
 .mc-amt { max-width: 8.75rem; }
-.await-note { display: flex; align-items: center; justify-content: space-between; gap: 0.625rem; flex-wrap: wrap; border-left: 3px solid #d08a00; }
+.await-note { display: flex; align-items: center; justify-content: space-between; gap: 0.625rem; flex-wrap: wrap; border-left: 3px solid var(--amber); }
 .await-acts { display: flex; gap: 0.5rem; flex-wrap: wrap; }
 </style>

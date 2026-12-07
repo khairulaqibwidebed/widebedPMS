@@ -3,7 +3,7 @@
     <div class="loading-bar" v-show="loading"></div>
     <div class="page-head">
       <div>
-        <h1>Final performance approval</h1>
+        <h1>Final Approval</h1>
         <div class="sub">Review every component before locking the quarter. Finalizing is permanent — corrections after this are auditable revisions.</div>
       </div>
       <div class="head-tools">
@@ -74,7 +74,7 @@
     </div>
 
     <!-- Confirm finalize (in-page: the browser's own confirm() pop-up is blocked in this app) -->
-    <div class="modal-back" v-if="dialog === 'finalize'" @click.self="dialog = null">
+    <div class="modal-back" v-if="dialog === 'finalize'" @click.self="dialog = null" v-esc="() => { dialog = null }">
       <div class="modal" style="max-width: 460px;">
         <h2 style="margin-top:0;">Finalize {{ quarter?.name }}?</h2>
         <p class="muted">Results become read-only and are released to employees. Any change after this needs an authorized correction.</p>
@@ -86,7 +86,7 @@
     </div>
 
     <!-- Request correction: reason is required (in-page: prompt() is blocked in this app) -->
-    <div class="modal-back" v-if="dialog === 'correction'" @click.self="dialog = null">
+    <div class="modal-back" v-if="dialog === 'correction'" @click.self="dialog = null" v-esc="() => { dialog = null }">
       <div class="modal" style="max-width: 500px;">
         <h2 style="margin-top:0;">Reopen {{ quarter?.name }} for correction</h2>
         <p class="muted">Every current result is saved to its revision history first. The reason is recorded on each one.</p>
@@ -101,7 +101,7 @@
     </div>
 
     <!-- Revision history for one employee's result -->
-    <div class="modal-back" v-if="historyFor" @click.self="historyFor = null">
+    <div class="modal-back" v-if="historyFor" @click.self="historyFor = null" v-esc="() => { historyFor = null }">
       <div class="modal" style="max-width: 600px;">
         <h2>Revision history — {{ nameOf(historyFor.employeeId) }}</h2>
         <div class="table-wrap">
@@ -129,6 +129,8 @@
 </template>
 
 <script setup>
+import { useDraft, until } from '@/lib/drafts.js';
+import { nextTick } from 'vue';
 import { ref, computed, watch, onMounted } from 'vue';
 import { listStaff } from '@/lib/agreements/data.js';
 import OptionPicker from '@/components/OptionPicker.vue';
@@ -248,6 +250,23 @@ async function openHistory(r) {
   historyFor.value = r;
   revisions.value = await listRevisions(quarterId.value, r.employeeId);
 }
+
+// 4 Dec 2026 (lib/drafts.js): after a reload or update the quarter, search, group, sorting and a correction reason come back
+useDraft({
+  name: 'approval', label: 'the correction reason',
+  save: () => ({ quarterId: quarterId.value, search: search.value, group: group.value, sortDir: sortDir.value,
+    reason: dialog.value === 'correction' ? correctionReason.value : '' }),
+  ready: () => !loading.value, sending: () => busy.value,
+  quiet: d => !d.reason.trim(),
+  async restore(d) {
+    search.value = d.search; group.value = d.group; sortDir.value = d.sortDir;
+    if (d.quarterId && d.quarterId !== quarterId.value && quarters.value.some(q => q.id === d.quarterId)) {
+      quarterId.value = d.quarterId; await nextTick(); await until(() => !loading.value);
+    }
+    if (d.reason.trim() && quarterId.value === d.quarterId && isFinal.value) { correctionReason.value = d.reason; dialog.value = 'correction'; }
+  },
+  discard() { dialog.value = null; correctionReason.value = ''; }
+});
 </script>
 
 <style scoped>

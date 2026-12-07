@@ -186,7 +186,7 @@
     </section>
 
     <!-- Fix a booking row that has a problem -->
-    <div class="modal-back" v-if="fix" @click.self="fix = null">
+    <div class="modal-back" v-if="fix" @click.self="fix = null" v-esc="() => { fix = null }">
       <div class="modal" role="dialog" aria-label="Fix this row">
         <h2 style="margin:0 0 4px">{{ `Fix row ${fix.row.line}` }}</h2>
         <p class="help" style="margin:0 0 14px">{{ fix.row.note }}</p>
@@ -455,6 +455,13 @@ const COLS = {
 export default {
   popups: { ok: 'done' },   // 16 Nov 2026: its messages show as corner popups (lib/page-popups.js)
   components: { PropertyPicker, OptionPicker, BulkEzee },
+  // 4 Dec 2026 (lib/drafts.js): after a reload or update the upload type and property come back. A file read in can't
+  // come back (it must be dropped in again), so while one is on screen the app doesn't update by itself.
+  draft: {
+    name: 'bulk-upload', quiet: true, keys: ['kind', 'propertyId', 'newProp'],
+    when() { return this.kind !== 'owners' || !!this.propertyId || !!(this.newProp.name || this.newProp.code); },
+    sending() { return this.saving || this.loading || this.ezeeBusy || this.rows.length > 0; }
+  },
   data() {
     return { base: import.meta.env.BASE_URL, kind: 'owners', ezeeBusy: false, ezeeStage: 1, dragging: false, loading: false, saving: false, savedSoFar: 0, error: '', done: '', fileName: '', columns: [], rows: [], sheetsNote: '',
       properties: [], driveStates: {}, propertyId: '', newProp: { name: '', code: '', state: '' }, sheets: [], sheet: '', parsed: markRaw({}), propHints: {}, sheetMap: {}, fix: null, bkCtx: null, bankFixes: {}, bankDraft: {}, bankErr: {}, tenantsMade: 0, tenantsLinked: 0 };

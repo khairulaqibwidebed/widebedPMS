@@ -2,7 +2,7 @@
   <main class="content">
     <div class="page-head">
       <div>
-        <h1>Upload eZee report</h1>
+        <h1>eZee Upload</h1>
         <div class="sub">Bring in the month's bookings from eZee, or a past month's completed Accounting statement as reference</div>
       </div>
       <div class="head-tools">
@@ -46,7 +46,7 @@
         <div>
           <div class="notice" style="margin-top:0">{{ `This file has ${auto.groups.length} building${auto.groups.length === 1 ? '' : 's'}. Check where each one goes, then press Check.` }}</div>
           <div class="table-wrap" :style="checks.length ? null : { minHeight: Math.min(360, 150 + targetOptions(auto.groups[0]).length * 38) + 'px' }">
-            <table class="table">
+            <table class="table grp-table">
               <thead><tr><th>Building in the file</th><th class="num">Bookings</th><th class="num">Units</th><th>Goes to</th><th v-show="checks.length">Result</th></tr></thead>
               <tbody>
                 <template v-for="(g, gi) in auto.groups" :key="g.code">
@@ -79,10 +79,16 @@
                   <thead><tr><th>Property</th><th>Unit</th><th>Reservation</th><th>Source</th><th>Check-in</th><th>Check-out</th><th class="num">Nights</th><th class="num">Total (RM)</th><th>Result</th></tr></thead>
                   <tbody>
                     <template v-for="r in pageRows" :key="r.key">
-                      <tr>
+                      <tr class="m-row">
                         <td>{{ r.property }}</td><td>{{ r.unit || '—' }}</td><td>{{ r.reservationNo }}</td><td>{{ r.source }}</td>
                         <td>{{ dmy(r.arrival) }}</td><td>{{ dmy(r.departure) }}</td><td class="num">{{ r.nights }}</td><td class="num">{{ amt(r.total) }}</td>
                         <td><span class="pill" :class="r.cancelled ? 'grey' : (r.isNew ? 'green' : 'blue')">{{ r.cancelled ? 'Cancelled' : (r.isNew ? 'New' : 'Update') }}</span></td>
+                        <td class="ct-m"><div class="mc-body">
+                          <div class="mc-top"><span class="mc-title">{{ `${r.unit || '—'} · ${r.reservationNo}` }}</span><span class="mc-tags"><span class="pill" :class="r.cancelled ? 'grey' : (r.isNew ? 'green' : 'blue')">{{ r.cancelled ? 'Cancelled' : (r.isNew ? 'New' : 'Update') }}</span></span></div>
+                          <div class="mc-sub">{{ `${r.property} · ${r.source}` }}</div>
+                          <div class="mc-sub">{{ `${dmy(r.arrival)} to ${dmy(r.departure)} · ${r.nights} ${r.nights === 1 ? 'night' : 'nights'}` }}</div>
+                          <div class="mc-line"><span>Total</span><b>{{ `RM ${amt(r.total)}` }}</b></div>
+                        </div></td>
                       </tr>
                     </template>
                   </tbody>
@@ -112,7 +118,7 @@
           <div class="rows">
             <template v-if="check.property.isNew">
               <div class="row"><span>{{ `New property: rooms starting with ${check.property.code}` }}</span>
-                <span class="name-cell"><input class="input" style="height:34px;width:220px" v-model="check.property.name" placeholder="Property name, e.g. D'Majestic"><select class="input st-in" v-model="check.property.state" aria-label="State of the new property"><option value="">State</option><option v-for="s in myStateChoices" :key="s" :value="s">{{ s }}</option></select></span></div>
+                <span class="name-cell"><input class="input nm-in" v-model="check.property.name" placeholder="Property name, e.g. D'Majestic"><select class="input st-in" v-model="check.property.state" aria-label="State of the new property"><option value="">State</option><option v-for="s in myStateChoices" :key="s" :value="s">{{ s }}</option></select></span></div>
             </template>
             <div class="row" v-show="check.newUnits.length"><span>New units (added as "not set up")</span><span class="r wrap">{{ check.newUnits.join(', ') }}</span></div>
             <div class="row" v-show="check.lockedUnits.length"><span>Completed units (left out)</span><span class="r wrap">{{ check.lockedUnits.join(', ') }}</span></div>
@@ -128,10 +134,16 @@
                   <thead><tr><th>Property</th><th>Unit</th><th>Reservation</th><th>Source</th><th>Check-in</th><th>Check-out</th><th class="num">Nights</th><th class="num">Total (RM)</th><th>Result</th></tr></thead>
                   <tbody>
                     <template v-for="r in pageRows" :key="r.key">
-                      <tr>
+                      <tr class="m-row">
                         <td>{{ r.property }}</td><td>{{ r.unit || '—' }}</td><td>{{ r.reservationNo }}</td><td>{{ r.source }}</td>
                         <td>{{ dmy(r.arrival) }}</td><td>{{ dmy(r.departure) }}</td><td class="num">{{ r.nights }}</td><td class="num">{{ amt(r.total) }}</td>
                         <td><span class="pill" :class="r.cancelled ? 'grey' : (r.isNew ? 'green' : 'blue')">{{ r.cancelled ? 'Cancelled' : (r.isNew ? 'New' : 'Update') }}</span></td>
+                        <td class="ct-m"><div class="mc-body">
+                          <div class="mc-top"><span class="mc-title">{{ `${r.unit || '—'} · ${r.reservationNo}` }}</span><span class="mc-tags"><span class="pill" :class="r.cancelled ? 'grey' : (r.isNew ? 'green' : 'blue')">{{ r.cancelled ? 'Cancelled' : (r.isNew ? 'New' : 'Update') }}</span></span></div>
+                          <div class="mc-sub">{{ `${r.property} · ${r.source}` }}</div>
+                          <div class="mc-sub">{{ `${dmy(r.arrival)} to ${dmy(r.departure)} · ${r.nights} ${r.nights === 1 ? 'night' : 'nights'}` }}</div>
+                          <div class="mc-line"><span>Total</span><b>{{ `RM ${amt(r.total)}` }}</b></div>
+                        </div></td>
                       </tr>
                     </template>
                   </tbody>
@@ -161,7 +173,7 @@
           <div class="rows">
             <template v-if="check.property.isNew">
               <div class="row"><span>{{ `New property: units starting with ${check.property.code}` }}</span>
-                <span class="name-cell"><input class="input" style="height:34px;width:220px" v-model="check.property.name" placeholder="Property name, e.g. D'Majestic"><select class="input st-in" v-model="check.property.state" aria-label="State of the new property"><option value="">State</option><option v-for="s in myStateChoices" :key="s" :value="s">{{ s }}</option></select></span></div>
+                <span class="name-cell"><input class="input nm-in" v-model="check.property.name" placeholder="Property name, e.g. D'Majestic"><select class="input st-in" v-model="check.property.state" aria-label="State of the new property"><option value="">State</option><option v-for="s in myStateChoices" :key="s" :value="s">{{ s }}</option></select></span></div>
             </template>
             <div class="row" v-show="check.negatives.length"><span>Brought forward into <span>{{ shortName(check.next) }}</span></span>
               <span class="r wrap">{{ check.negatives.map(u => `${u.unitCode} RM ${amt(-u.payout)}`).join(', ') }}</span></div>
@@ -218,13 +230,20 @@
           <thead><tr><th>Uploaded</th><th>File</th><th>Month</th><th class="num">Bookings / units</th><th>By</th><th style="text-align:right">Result</th></tr></thead>
           <tbody>
             <template v-for="h in pageRows" :key="h.id">
-              <tr>
+              <tr class="m-row">
                 <td>{{ stamp(h.uploadedAt) }}</td>
                 <td><span>{{ h.fileName }}</span><div class="help">{{ h.kind === 'financeStatement' ? 'Accounting statement (reference)' : 'eZee report' }}</div></td>
                 <td>{{ (h.months || []).map(shortName).join(', ') }}</td>
                 <td class="num">{{ h.kind === 'financeStatement' ? `${h.counts?.bookings ?? 0} / ${h.counts?.units ?? ''} units` : (h.counts?.bookings ?? '') }}</td>
                 <td>{{ h.uploadedByName || '' }}</td>
                 <td style="text-align:right"><span class="pill" :class="h.result === 'ok' ? 'green' : 'red'">{{ h.result === 'ok' ? 'Completed' : 'Refused' }}</span></td>
+                <!-- 3 Dec 2026 (Khairul): phone card -->
+                <td class="ct-m"><div class="mc-body">
+                  <div class="mc-top"><span class="mc-title up-m-file">{{ h.fileName }}</span><span class="mc-tags"><span class="pill" :class="h.result === 'ok' ? 'green' : 'red'">{{ h.result === 'ok' ? 'Completed' : 'Refused' }}</span></span></div>
+                  <div class="mc-sub">{{ h.kind === 'financeStatement' ? 'Accounting statement (reference)' : 'eZee report' }}</div>
+                  <div class="mc-sub">{{ [(h.months || []).map(shortName).join(', '), h.kind === 'financeStatement' ? `${h.counts?.bookings ?? 0} bookings / ${h.counts?.units ?? ''} units` : (h.counts?.bookings != null ? `${h.counts.bookings} bookings` : '')].filter(Boolean).join(' · ') }}</div>
+                  <div class="mc-sub">{{ [stamp(h.uploadedAt), h.uploadedByName].filter(Boolean).join(' · ') }}</div>
+                </div></td>
               </tr>
             </template>
             <tr v-show="!history.length"><td colspan="6" class="muted">No uploads yet for this property.</td></tr>
@@ -835,10 +854,20 @@ export default {
 </script>
 
 <style scoped>
+.nm-in { height: 2.125rem; width: 13.75rem; max-width: 100%; }   /* new property name box (3 Dec 2026: was an inline 220px) */
 .st-in { height: 2.125rem; max-width: 13.75rem; margin: 0.375rem 0 0 0.375rem; }
 .help.ask { color: var(--danger, #c0392b); margin-top: 0.25rem; max-width: 20rem; }
     /* Property name box shrinks on a phone instead of pushing the page sideways */
     .prev-h { margin: 1.125rem 0 0.5rem; font-size: 0.9375rem; }
     .name-cell { min-width: 0; }
     .name-cell .input { max-width: 100%; }
+/* 3 Dec 2026: phones */
+@media (max-width: 600px) {
+  .up-m-file { font-size: 0.875rem; }
+  .grp-table.table tr > td:first-child { flex-direction: column; align-items: flex-start; gap: 0; text-align: left; font-size: 0.9375rem; }
+  .grp-table.table tr > td:first-child::before { content: none; }
+  .grp-table.table tr > td:nth-child(4) { flex-direction: column; align-items: stretch; gap: 4px; text-align: left; }
+  .grp-table.table tr > td:nth-child(4) :deep(.op), .grp-table.table tr > td:nth-child(4) :deep(.op-btn) { width: 100%; max-width: 100%; }
+  .grp-table.table tr > td:nth-child(4) .input { max-width: none !important; }
+}
 </style>

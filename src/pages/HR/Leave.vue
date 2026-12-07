@@ -213,6 +213,27 @@ const MANAGERS = ['hr', 'director', 'branchDirector'];   // the rules' hrOrDir()
 
 export default {
   components: { MyLeave },
+  // 4 Dec 2026 (lib/drafts.js): HR's typing comes back after a reload or update: Add leave, a decline / cancel reason,
+  // leave days being changed, leave types being edited, plus the filters and year. The tab is in the address.
+  // My leave keeps its own draft (MyLeave.vue).
+  draft: {
+    name: 'leave-hr', label: 'leave',
+    when() { return this.manager ? this.leaveDraft() : null; },
+    save() { return this.leaveDraft(); },
+    ready() { return !this.loading && this.staff.length > 0; },
+    sending() { return this.busy; },
+    quiet(d) { return !d.typed; },
+    async restore(d) {
+      if (d.year && d.year !== this.year) { this.year = d.year; await this.loadYear(); }
+      Object.assign(this, d.f, { dSearch: d.dSearch || '' });
+      if (d.fill) this.fill = d.fill;
+      if (d.add) this.add = { ...emptyAdd(), ...d.add };
+      if (d.answering && this.list.some(r => r.id === d.answering.id)) this.answering = d.answering;
+      if (d.days) for (const [uid, v] of Object.entries(d.days)) if (this.draft[uid]) this.draft[uid] = v;
+      if (d.types) { this.typeDraft = d.types.list; this.newType = d.types.newType; }
+    },
+    discard() { this.add = emptyAdd(); this.answering = null; this.resetDraft(); if (this.tab === 'types') this.openTypes(); }
+  },
   data() {
     const y = +dayKey().slice(0, 4);
     return {
@@ -271,7 +292,17 @@ export default {
   },
   watch: {
     // A notification clicked while already on this page (?tab=…) switches the tab
-    '$route.query.tab'(t) { if (this.manager && TABS.includes(t)) { if (t === 'types') this.openTypes(); else this.tab = t; } }
+    '$route.query.tab'(t) {
+      if (!this.manager || this.$route.path !== '/HR/leave') return;
+      const v = TABS.includes(t) ? t : 'requests';
+      if (v === this.tab) return;
+      if (v === 'types') this.openTypes(); else this.tab = v;
+    },
+    // The picked tab goes into the address, so refresh and Back keep it (3 Dec 2026)
+    tab(t) {
+      if (!this.manager || this.$route.path !== '/HR/leave') return;
+      if ((this.$route.query.tab || 'requests') !== t) this.$router.replace({ query: { ...this.$route.query, tab: t } });
+    }
   },
   async mounted() {
     const want = String(this.$route.query.tab || '');
@@ -296,6 +327,15 @@ export default {
         this.list = list; this.ents = ents; this.resetDraft();
       } catch (e) { this.error = friendlyError(e, 'load leave'); }
       this.loading = false;
+    },
+    // What a draft keeps (lib/drafts.js); typed = something worth a "Restored" note
+    leaveDraft() {
+      const add = JSON.stringify(this.add) !== JSON.stringify(emptyAdd()) ? this.add : null;
+      const answering = this.answering?.note.trim() ? this.answering : null;
+      const types = this.tab === 'types' && (this.typesDirty || this.newType.trim()) ? { list: this.typeDraft, newType: this.newType } : null;
+      const days = this.dirtyUids.length ? Object.fromEntries(this.dirtyUids.map(u => [u, this.draft[u]])) : null;
+      return { year: this.year, f: { fStatus: this.fStatus, fMonth: this.fMonth, fPerson: this.fPerson, fType: this.fType }, dSearch: this.dSearch,
+        fill: this.fill.value ? this.fill : null, add, answering, types, days, typed: !!(add || answering || types || days) };
     },
     resetDraft() { this.draft = Object.fromEntries(this.staff.map(s => [s.uid, daysInput(this.ents[s.uid]?.days)])); },
     balanceOf(uid) { return balanceFor(this.ents[uid], this.list, uid, this.year); },
@@ -413,7 +453,7 @@ export default {
 .lv-block { display: block; }
 .lv-table td { vertical-align: top; }
 .lv-note { max-width: 260px; overflow-wrap: anywhere; font-size: 13px; }
-.lv-wait td { background: #fffbf0; }
+.lv-wait td { background: var(--amber-soft); }
 .lv-acts { white-space: nowrap; text-align: right; }
 .lv-acts .btn + .btn { margin-left: 6px; }
 .lv-answer td { background: var(--accent-soft); }
@@ -430,7 +470,7 @@ export default {
 .lv-days td { vertical-align: top; }
 .lv-in { width: 100%; max-width: 120px; height: 38px; text-align: center; font-weight: 600; }
 .lv-used { display: block; font-size: 11px; color: var(--muted); margin-top: 4px; white-space: nowrap; }
-.lv-dirty td { background: #fffbf0; }
+.lv-dirty td { background: var(--amber-soft); }
 .lv-types { max-width: 760px; }
 .lv-type { display: flex; align-items: center; gap: 10px; padding: 8px 0; border-bottom: 1px solid var(--line, var(--border)); }
 .lv-type .input { flex: 1; height: 38px; }

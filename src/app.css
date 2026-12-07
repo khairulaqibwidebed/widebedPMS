@@ -42,8 +42,9 @@
   color: var(--text);
 }
 * { box-sizing: border-box; }
-/* 30 Nov 2026: sizes are in rem. The root size follows the screen (16px up to about 1400 wide, then growing to 18px on very wide screens) and respects the browser's own font setting. */
-html { font-size: clamp(1rem, 0.4vw + 0.656rem, 1.125rem); -webkit-text-size-adjust: 100%; text-size-adjust: 100%; scroll-behavior: smooth; }
+/* 30 Nov 2026: sizes are in rem and respect the browser's own font setting.
+   3 Dec 2026 (Khairul): pages felt zoomed in on wide screens, so the root no longer grows to 18px there; it stays 16px everywhere. */
+html { font-size: 1rem; -webkit-text-size-adjust: 100%; text-size-adjust: 100%; scroll-behavior: smooth; }
 body { margin: 0; background: var(--bg); font-size: 0.875rem; line-height: 1.45;
   -webkit-font-smoothing: antialiased; -moz-osx-font-smoothing: grayscale; }
 a { color: inherit; text-decoration: none; }
@@ -62,14 +63,20 @@ button { font: inherit; cursor: pointer; -webkit-tap-highlight-color: transparen
   height: 2.375rem; padding: 0 1rem; border-radius: 0.625rem; border: 1px solid var(--border);
   background: var(--surface); color: var(--text); font-weight: 600; white-space: nowrap;
   transition: background var(--fast), border-color var(--fast), color var(--fast), transform var(--fast); }
-.btn:active:not(:disabled) { transform: translateY(1px); }
+/* 4 Dec 2026: pressing a button pushes it in a little (1px down, 2% smaller) so every click visibly lands */
+.btn:active:not(:disabled) { transform: translateY(1px) scale(.98); }
 @media (hover: hover) { .btn:not(.btn-primary):not(.btn-danger):not(.btn-navy):hover:not(:disabled) { background: var(--accent-soft); border-color: var(--accent); color: var(--accent); } }
 .btn:not(.btn-primary):not(.btn-danger):not(.btn-navy):focus-visible:not(:disabled) { background: var(--accent-soft); border-color: var(--accent); color: var(--accent); }
 .btn-danger { background: var(--danger); border-color: var(--danger); color: #fff; }
-.btn-danger:hover { background: color-mix(in srgb, var(--danger) 86%, #000); border-color: color-mix(in srgb, var(--danger) 86%, #000); }
+/* 4 Dec 2026: hover colours only for a real mouse (hover: hover). On a phone the darker colour used to stay stuck after a tap. */
+@media (hover: hover) { .btn-danger:hover:not(:disabled) { background: color-mix(in srgb, var(--danger) 86%, #000); border-color: color-mix(in srgb, var(--danger) 86%, #000); } }
 .bell-btn { padding: 0; width: 2.5rem; height: 2.5rem; display: inline-flex; align-items: center; justify-content: center; }
 .btn-primary { background: var(--accent); border-color: var(--accent); color: #fff; }
-.btn-primary:hover { background: color-mix(in srgb, var(--accent) 86%, #000); border-color: color-mix(in srgb, var(--accent) 86%, #000); }
+@media (hover: hover) { .btn-primary:hover:not(:disabled) { background: color-mix(in srgb, var(--accent) 86%, #000); border-color: color-mix(in srgb, var(--accent) 86%, #000); } }
+/* Touch screens get the same darker colour while the finger is down, instead of hover */
+.btn-primary:active:not(:disabled) { background: color-mix(in srgb, var(--accent) 80%, #000); border-color: color-mix(in srgb, var(--accent) 80%, #000); }
+.btn-danger:active:not(:disabled) { background: color-mix(in srgb, var(--danger) 80%, #000); border-color: color-mix(in srgb, var(--danger) 80%, #000); }
+@media (prefers-reduced-motion: reduce) { .btn:active:not(:disabled) { transform: none; } }
 .btn:disabled { opacity: .55; cursor: not-allowed; }
 .link { color: var(--accent); font-size: 0.8125rem; font-weight: 500; }
 .link:hover { text-decoration: underline; }
@@ -384,6 +391,7 @@ textarea.input { height: 4.5rem; padding: 0.625rem 0.75rem; resize: vertical; }
 .stmt-lines .row { padding: 0.375rem 0; }
 .stmt-lines .row.total { font-weight: 700; border-top: 1px solid var(--border); padding-top: 0.625rem; }
 .stmt-lines .row.sub { color: var(--text-2); padding-left: 0.875rem; }
+.stmt-lines .stmt-label { display: flex; justify-content: space-between; align-items: baseline; gap: 0.75rem; flex-wrap: wrap; padding: 0.375rem 0; }   /* 3 Dec 2026: "View all" had no gap after the heading */
 .inline-input { width: 6.875rem; height: 2rem; padding: 0 0.5rem; text-align: right; }
 .confirm-box { border: 1px solid var(--amber); background: var(--amber-soft); border-radius: 0.625rem; padding: 0.875rem 1rem; margin-top: 0.75rem; animation: fade var(--med) var(--ease); }
 .grid-fields { display: grid; grid-template-columns: 1fr 1fr; gap: 0 0.875rem; }
@@ -472,6 +480,11 @@ body:has(.drawer) .modal-back { z-index: 52; }
 .seg.slide:not(:has(> button.on))::before { opacity: 0; }
 .seg.slide button, .seg.slide button.on { background: none; box-shadow: none; transition: color .2s; }
 .seg.slide button.on { color: #fff; }
+/* 4 Dec 2026: one weight for picked and not picked, so the toggle never changes width when you click it */
+.seg.slide button { font-weight: 600; }
+/* 4 Dec 2026: .seg.slide.light = a white button slides instead of the red one (view switches: Week/Month, Work/Rest) */
+.seg.slide.light::before { background: var(--surface); box-shadow: 0 1px 2px rgba(0,0,0,.1), 0 1px 6px rgba(0,0,0,.06); }
+.seg.slide.light button.on { color: var(--text); }
 @media (prefers-reduced-motion: reduce) { .seg.slide::before { transition: none; } }
 .side-grid { display: grid; grid-template-columns: minmax(0,1fr) 20rem; gap: 1.25rem; align-items: start; }
 .kv { display: flex; justify-content: space-between; gap: 0.75rem; padding: 0.4375rem 0; font-size: 0.8125rem; }
@@ -714,7 +727,17 @@ label.req::after { content: ' *'; color: #D93025; font-weight: 700; }
   .btn { min-height: 2.75rem; }
   .input:not(textarea), .select { min-height: 2.75rem; }
   .nav-item { height: 2.75rem; }
-  .icon-btn { width: 2.5rem; height: 2.5rem; }
+  .icon-btn { width: 2.75rem; height: 2.75rem; }
+  /* 4 Dec 2026: the rest of the shared buttons get finger-size too (44px; a toggle's options 40px inside its 4px frame) */
+  .seg button, .seg.inline button { min-height: 2.5rem; }
+  .pill-btn, .act-pill { min-height: 2.75rem; }
+  .pg { min-width: 2.75rem; min-height: 2.75rem; }
+  /* Tiny icon buttons keep their look; an invisible 44px area around them takes the tap */
+  .toast-x, .view-chev, .pw button { position: relative; }
+  .pw button { position: absolute; }
+  .toast-x::after, .view-chev::after, .pw button::after { content: ""; position: absolute; left: 50%; top: 50%; width: 2.75rem; height: 2.75rem; transform: translate(-50%, -50%); }
+  /* No 300ms wait or grey flash when a button is tapped */
+  .btn, .seg button, .icon-btn, .pill-btn, .act-pill, .pg, .toast-x, .view-chev { touch-action: manipulation; -webkit-tap-highlight-color: transparent; }
 }
 
 /* Shown only in phone cards (e.g. the unit next to the ticket number) */
@@ -846,9 +869,96 @@ td.chev-col { width: 1%; padding-left: 0; text-align: right; white-space: nowrap
 .seg.inline button { height: 30px; padding: 0 14px; white-space: nowrap; }
 .seg.inline.slide::before { top: 3px; bottom: 3px; left: 3px; width: calc((100% - 6px) / 2); }
 .seg.inline.slide:has(> button:nth-child(3))::before { width: calc((100% - 6px) / 3); }
+.seg.inline.slide:has(> button:nth-child(4))::before { width: calc((100% - 6px) / 4); }
+/* 4 Dec 2026: .seg.inline.sm = the small version for table rows (Keep / Cancel, Work / Rest) */
+.seg.inline.sm button { height: 26px; padding: 0 10px; font-size: 0.75rem; }
+/* .seg .danger = the picked option is a destructive one (Cancel a booking): the highlight turns danger red */
+.seg button.on.danger { background: var(--danger); color: #fff; }
+.seg.slide button.on.danger { background: none; }
+.seg.slide:has(> button.on.danger)::before { background: var(--danger); }
+/* .seg.fit = options keep their own width (long and short labels side by side); no slide with it */
+.seg.fit { grid-auto-columns: auto; }
 
 /* Cards and tables: rounder corners follow --radius; rows open and close smoothly */
 .table-wrap { border-radius: var(--radius); }
 .card > .table-wrap, .card .table-wrap { border-radius: 10px; }
 .modal, .drawer { border-radius: 16px; }
 .login-card .brand-name, .brand-name { font-family: var(--font-display); font-weight: 650; letter-spacing: -.01em; }
+
+/* ---------- Designed phone cards (3 Dec 2026) ----------
+   A row marked tr.m-row shows only its last cell, td.ct-m, on phones: a card laid out by hand (title, status top right,
+   a few lines, arrow on the right) instead of every column as a "label  value" line. Desktop and tablets never see it. */
+.table td.ct-m { display: none; }
+@media (max-width: 600px) {
+  table.table tr.m-row > td { display: none !important; }
+  table.table tr.m-row > td.ct-m { display: block !important; text-align: left; padding: 0; }
+  table.table tr.m-row > td.ct-m::before { content: none; }
+  .mc { display: grid; grid-template-columns: minmax(0, 1fr) auto; align-items: center; gap: 0.5rem; }
+  .mc-body { display: grid; grid-template-columns: minmax(0, 1fr); gap: 0.25rem; min-width: 0; }
+  .mc-top { display: flex; justify-content: space-between; align-items: flex-start; gap: 0.5rem; }
+  .mc-title { font-size: 0.9375rem; font-weight: 600; min-width: 0; overflow-wrap: anywhere; }
+  .mc-tags { display: flex; flex-wrap: wrap; justify-content: flex-end; gap: 0.25rem; flex: none; max-width: 55%; }
+  .mc-sub { font-size: 0.8125rem; font-weight: 400; color: var(--text-2); overflow-wrap: anywhere; }
+  .mc-line { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 0.25rem 0.5rem; font-size: 0.8125rem; margin-top: 0.125rem; }
+  .mc-line b { font-size: 0.875rem; }
+  .mc-warn { font-size: 0.8125rem; font-weight: 500; color: var(--amber); overflow-wrap: anywhere; }
+}
+
+/* 3 Dec 2026 (Khairul): no ">" arrows on phone cards; the whole card is tapped. Desktop and tablets keep them. */
+@media (max-width: 600px) {
+  .view-chev, table.table td.chev-col, table.table td.hk-chev-col, .hk-rc-go, .sl-go, .cd-go, .dq-go, .qa-go { display: none !important; }
+  .mc, .hk-rc > .hk-m { grid-template-columns: minmax(0, 1fr); }
+}
+
+/* 3 Dec 2026: phones: the page-access list (Roles, Staff accounts) reads as page name, its note, then Access. It was squeezed
+   into two narrow columns that broke words apart. */
+@media (max-width: 600px) {
+  table.perm-table tr td:first-child { flex-direction: column; align-items: flex-start !important; justify-content: flex-start !important; gap: 0.25rem; text-align: left !important; }
+  table.perm-table tr td:first-child::before { content: none !important; }
+  table.perm-table tr td:first-child * { text-align: left !important; max-width: 100% !important; }
+  table.perm-table tr:has(> td[colspan]) { border: 0; background: transparent; padding: 0.5rem 0 0; }
+}
+
+/* 3 Dec 2026 (Khairul): phone dashboards: the month on the left and the property on the right, on one line */
+@media (max-width: 600px) {
+  .dash-head .head-tools { align-items: stretch; }
+  .dash-head .head-row:has(> .mp) { flex-wrap: nowrap; justify-content: space-between; width: 100%; }
+  .dash-head .head-row > .mp { order: -1; flex: none; }
+  .dash-head .head-row:has(> .mp) > :not(.mp) { min-width: 0; flex: 0 1 auto; }
+  .dash-head .head-row:has(> .mp) > :not(.mp) .op, .dash-head .head-row:has(> .mp) > :not(.mp) .op-btn,
+  .dash-head .head-row:has(> .mp) > .op .op-btn { max-width: 100%; min-width: 0; }
+  .dash-head .head-row:has(> .mp) .op-btn .op-val { display: block; max-width: 100%; overflow: hidden; text-overflow: ellipsis; }
+}
+@media (max-width: 600px) {
+  /* the row may never grow past the screen: the property name is cut with "…" instead */
+  .dash-head .head-tools, .dash-head .head-row:has(> .mp) { min-width: 0; max-width: 100%; width: 100%; }
+  .dash-head .head-row > .mp .mp-btn { font-size: 14px; padding-left: 10px; }
+  .dash-head .head-row:has(> .mp) > :not(.mp) { flex: 1 1 0; display: flex; justify-content: flex-end; }
+  .dash-head .head-row:has(> .mp) > :not(.mp) .op-btn, .dash-head .head-row:has(> .mp) > .op .op-btn { font-size: 14px; width: auto; max-width: 100%; overflow: hidden; }
+  .dash-head .head-row:has(> .mp) > :not(.mp) .op { display: flex; justify-content: flex-end; max-width: 100%; }
+  .dash-head, .dash-head > * { min-width: 0; max-width: 100%; }
+}
+
+
+/* 3 Dec 2026: the neighbouring tab, seen beside the current one while swiping (lib/tab-swipe.js) */
+.swipe-peek { position: fixed; z-index: 4; overflow: hidden; background: var(--bg); pointer-events: none; contain: layout paint; }
+.swipe-peek.in-popup { background: var(--surface); z-index: 45; }
+.swipe-peek > :first-child { margin-top: 0; }
+.swipe-peek * { animation: none !important; transition: none !important; }   /* a copy must not fade in again */
+.swipe-peek.on-card > .swipe-new { padding: 0.875rem; }
+.swipe-new { display: grid; gap: 0.75rem; align-content: start; }
+.swipe-new b { font-size: 1rem; font-weight: 600; color: var(--text-2); }
+.swipe-new i { display: block; height: 4.75rem; border-radius: 0.75rem; background: var(--chip); opacity: .7; }
+
+/* 3 Dec 2026: phones: a long pop-up grows with its content and the whole thing scrolls. It was stretched to exactly one
+   screen, so the rest spilled out below the white box and Close sat on top of it (Staff Claims). */
+@media (max-width: 600px) {
+  .modal-back { align-items: flex-start; }
+  .modal-back > .modal { flex: 0 0 auto; }
+}
+
+/* 3 Dec 2026 (Khairul): on phone cards only the "Actions" button stands out, with a theme-colour border and text */
+@media (max-width: 600px) {
+  .mc-body .btn.btn-actions { border: 1.5px solid var(--accent); color: var(--accent); background: var(--surface); font-weight: 600; }
+  .mc-body .btn.btn-actions:active:not(:disabled) { background: var(--accent-soft); }
+}

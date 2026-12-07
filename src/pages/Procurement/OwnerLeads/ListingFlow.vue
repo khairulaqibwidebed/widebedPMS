@@ -16,7 +16,7 @@
     <NewLead v-if="newOpen" :properties="properties" @cancel="closeNew" @saved="onNewSaved" @dirty="v => newDirty = v" />
 
     <template v-if="mode === 'listing' && l && d">
-      <div class="ol-head">
+      <div class="page-head ol-head">
         <div class="ol-head-main">
           <router-link class="ol-back" to="/Procurement/listing-flow">
             <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M15 18l-6-6 6-6" /></svg>
@@ -124,8 +124,8 @@
     <div class="card ol-empty" v-else-if="mode === 'listing'"><SkeletonRows :rows="4" /></div>
     <!-- Nothing open: every owner lead, as a table or cards (13 Nov 2026: Owner Leads and Listing Flow are one page) -->
     <template v-else>
-      <div class="ol-home-head">
-        <div><h1>Owner Leads</h1><p class="muted">View all owner leads from New to Live. Open any lead to update its listing step by step.</p>
+      <div class="page-head ol-home-head">
+        <div><h1>Owner Leads</h1><p class="sub">View all owner leads from New to Live. Open any lead to update its listing step by step.</p>
           <div class="ov-live"><LiveStatus :status="liveStatus.list?.status" :last-updated="liveStatus.list?.lastUpdated" />
             <LiveStatus v-if="readsLeads" :status="liveStatus.leads?.status" :last-updated="liveStatus.leads?.lastUpdated" time /></div></div>
         <div class="head-tools">
@@ -316,6 +316,7 @@ import { loadBranches } from '@/lib/branches.js';
 import { leadsForMe } from '@/lib/owner-leads.js';
 import { liveMixin } from '@/lib/use-live.js';
 import { askConfirm } from '@/lib/confirm.js';
+import { isUpdating, peekDraft } from '@/lib/drafts.js';
 import { loadProperties } from '@/lib/finance-data.js';
 import { stateChoices, statesOf } from '@/lib/states.js';
 import { listTasksFor, ownerLeads } from '@/lib/tms.js';
@@ -354,6 +355,21 @@ const BASE = '/Procurement/listing-flow';
 export default {
   components: { FormField, OptionPicker, PropertyField, NewLead, StageAgreement, StageServices, StageRenovation, StageFurniture, StagePayment, StageSetup, StageMarketing, StageLive, LiveStatus, LeadsBoard },
   mixins: [liveMixin],
+  // 4 Dec 2026 (lib/drafts.js): unsaved changes to the open listing (every stage, the owner's contact for those who see
+  // it, and the new remark) come back after a reload or update. The listing and stage are in the address. Dropped with a
+  // warning if someone saved the listing in between. The New listing popup keeps its own draft (NewLead.vue).
+  draft: {
+    name() { return 'listing:' + (this.l?.id || String(this.$route.params.id || '')); }, label: 'the listing',
+    when() { return !!this.l && this.unsaved(); },
+    save() { return { d: this.d, c: this.canSeeContact ? this.c : null, remark: this.newRemark }; },
+    ready() { return !!this.d && !!this.l && (!this.canSeeContact || this.cIn); },
+    sending() { return this.busy; },
+    stamp() { return this.l?.updated || ''; },
+    restore(x) {
+      this.d = clone(x.d); if (x.c && this.canSeeContact) this.c = clone(x.c); this.newRemark = x.remark || '';
+    },
+    discard() { this.discard(); }
+  },
   data() {
     const me = useSession();
     return {
@@ -369,7 +385,7 @@ export default {
       listings: [], listLoading: true, properties: [], owners: [], migrateOpen: false,
       moreOpen: false,     // the header's ⋯ menu (Not proceeding, Reopen)
       tmsSending: false,   // a save or Send now is on its way to the task system (progress bar instead of "Not sent")
-      mode: '', l: null, saved: null, d: null, c: blankContact(), c0: blankContact(), tab: 'agreement', wantStage: '', notFound: false, remoteChanged: false, newDirty: false, newOpen: false, nlMenu: false, bdBranches: null,
+      mode: '', cIn: false, l: null, saved: null, d: null, c: blankContact(), c0: blankContact(), tab: 'agreement', wantStage: '', notFound: false, remoteChanged: false, newDirty: false, newOpen: false, nlMenu: false, bdBranches: null,
       linked: [], tasksLoading: false, tasksError: '', showDetails: false, histOpen: false,
       formError: '', okMsg: '', error: '', loading: false, busy: false, pdfBusy: false
     };
@@ -428,6 +444,7 @@ export default {
   },
   created() { this.applyRoute(this.$route); },
   async mounted() {
+    if (this.canEdit && peekDraft('new-listing')) this.$nextTick(() => { if (!this.l) this.openNewListing(); });   // typed before a reload: the popup opens again (NewLead.vue puts it back)
     loadProperties().then(list => { this.properties = list; }).catch(e => console.error('Could not load properties:', e));
     // Owners to pick on the Agreement stage (names from their private part)
     if (this.canAddPortfolio && this.canEdit) loadOwners(true, true).then(list => { this.owners = list; }).catch(e => console.warn('Could not load owners:', e.code || e.message));
@@ -476,7 +493,7 @@ export default {
     },
     askLeave() { return askConfirm({ title: 'Leave without saving?', message: 'Your unsaved changes to this listing will be lost.', confirmText: 'Leave', danger: true }); },
     // Closing or reloading the browser tab: the browser's own "Leave site?" warning
-    warn(e) { if (!this.unsaved()) return; e.preventDefault(); e.returnValue = ''; },
+    warn(e) { if (isUpdating() || !this.unsaved()) return; e.preventDefault(); e.returnValue = ''; },
 
     // ----- the address decides what is open -----
     applyRoute(route) {
@@ -498,13 +515,13 @@ export default {
     openStage(k) { if (this.l) this.$router.replace(`${listingLink(this.l.id)}/${k}`); },
     closeListing() {
       this.stopLive('one');
-      Object.assign(this, { l: null, saved: null, d: null, newRemark: '', c: blankContact(), c0: blankContact(), notFound: false, remoteChanged: false, linked: [], tasksError: '', formError: '', showDetails: false, histOpen: false });
+      Object.assign(this, { cIn: false, l: null, saved: null, d: null, newRemark: '', c: blankContact(), c0: blankContact(), notFound: false, remoteChanged: false, linked: [], tasksError: '', formError: '', showDetails: false, histOpen: false });
     },
     // One listing, live. The owner's contact (private part) is read once, for those who see it.
     openListing(id) {
       this.closeListing();
       this.mode = 'listing'; this.loading = true;
-      if (this.canSeeContact) loadContact(id).then(c => { if (this.l?.id === id || (!this.l && this.$route.params.id === id)) { this.c0 = c; this.c = clone(c); } });
+      if (this.canSeeContact) loadContact(id).then(c => { if (this.l?.id === id || (!this.l && this.$route.params.id === id)) { this.c0 = c; this.c = clone(c); this.cIn = true; } });
       this.live('one', doc(db, 'newOwnerListings', id), row => this.onRow(id, row),
         { onError: e => { this.loading = false; if (e.code === 'permission-denied') this.notFound = true; else this.error = e.friendly; } });
     },
@@ -905,8 +922,7 @@ export default {
 .ol-home-head > .head-tools { flex: none; margin-left: auto; }
 .ov-live { display: flex; gap: 0.875rem; margin-top: 0.25rem; }
 .page-note { color: var(--muted); font-size: 0.75rem; margin-top: 0.875rem; }
-.ol-home-head h1 { margin: 0; font-size: 1.5rem; }
-.ol-home-head p { margin: 0.25rem 0 0; font-size: 0.875rem; }
+.ol-home-head p { margin: 0.375rem 0 0; }
 
 .ol-empty p { margin: 0; color: var(--muted); }
 .tms-sending { display: grid; gap: 0.5rem; padding: 0.75rem 0.875rem; border: 1px solid var(--line); border-radius: 0.75rem; background: var(--surface); font-size: 0.8125rem; color: var(--text-2); }

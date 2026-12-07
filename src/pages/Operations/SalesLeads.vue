@@ -7,7 +7,7 @@
       <div>
         <div class="page-head">
           <div>
-            <h1>Tenant leads</h1>
+            <h1>Tenant Leads</h1>
             <div class="sub">{{ canAssign ? 'Log offline inquiries and assign each one to an Operations member to follow up.' : 'Log offline inquiries. A Director assigns each one to an Operations member to follow up.' }}</div>
           </div>
         </div>
@@ -27,7 +27,7 @@
               <tbody>
                 <template v-for="ld in pageRows" :key="ld.id">
                   <!-- 25 Nov 2026 (Khairul): the whole row opens the inquiry; chevron instead of View / Assign (assigning stays in the drop-down) -->
-                  <tr class="clickable" @click="go('lead', ld.id)">
+                  <tr class="clickable m-row" @click="go('lead', ld.id)">
                     <td>{{ ld.id }}</td>
                     <td>
                       <span v-if="canSeeContact(ld)">{{ ld.contactName || '—' }}</span>
@@ -49,6 +49,17 @@
                     <td><span class="pill lead-pill" :class="STATUS[ld.status][1]">{{ STATUS[ld.status][0] }}</span></td>
                     <td>{{ short(ld.updated) }}</td>
                     <td class="chev-col"><ViewChevron :label="`Open inquiry ${ld.id}`" @click.stop="go('lead', ld.id)" /></td>
+                    <!-- 3 Dec 2026 (Khairul): phone card (shared .mc styles in app.css) -->
+                    <td class="ct-m"><div class="mc"><div class="mc-body">
+                      <div class="mc-top"><span class="mc-title"><template v-if="canSeeContact(ld)">{{ ld.contactName || '—' }}</template><span class="masked" v-else>Hidden</span></span><span class="mc-tags"><span class="pill lead-pill" :class="STATUS[ld.status][1]">{{ STATUS[ld.status][0] }}</span></span></div>
+                      <div class="mc-sub">{{ [ld.id, ld.source, ld.tenantId].filter(Boolean).join(' · ') }}</div>
+                      <div class="mc-sub" v-if="ld.lookingFor">{{ ld.lookingFor }}</div>
+                      <select class="select m-assign" aria-label="Assign to" v-if="!ld.assignedTo && canAssign" @click.stop @change="assign(ld, $event.target.value)" :disabled="busy">
+                        <option value="">{{ staff.length ? 'Assign to…' : 'No Operations staff yet' }}</option>
+                        <option v-for="s in staff" :key="s.uid" :value="s.uid">{{ s.name }}</option>
+                      </select>
+                      <div class="mc-line"><b v-if="ld.assignedTo">{{ ld.assignedTo }}</b><span class="muted" v-else>{{ canAssign ? 'Not assigned' : 'Waiting for a Director' }}</span><span class="muted">{{ `Updated ${short(ld.updated)}` }}</span></div>
+                    </div><ViewChevron :label="`Open inquiry ${ld.id}`" @click.stop="go('lead', ld.id)" /></div></td>
                   </tr>
                 </template>
                 <SkeletonRows v-if="loading && !shown().length" table :cols="8" />
@@ -304,6 +315,31 @@ const piiChanges = fields => fields.map(f => ({ field: f, old: null, new: '(chan
 
 export default {
   components: { OptionPicker, PropertyPicker, FormField },
+  // 4 Dec 2026 (lib/drafts.js): after a reload or update the Log inquiry popup, the open inquiry's update, eZee number and
+  // contact edit come back, with the list filter and search. The open inquiry is in the address (?id=). An update to an
+  // inquiry someone changed in between is dropped with a warning.
+  draft: {
+    name: 'sales-leads', label: 'the inquiry',
+    when() { const d = this.salesDraft(); return d.typed || d.filter !== 'all' || !!d.search ? d : null; },
+    save() { return this.salesDraft(); },
+    ready() { return !this.loading; },
+    sending() { return this.busy; },
+    quiet(d) { return !d.typed; },
+    stamp(d) { const x = d || this.salesDraft(); return x.lead && this.lead?.id === x.lead ? this.lead.updated || '' : ''; },
+    async restore(d) {
+      this.filter = d.filter || 'all'; this.search = d.search || '';
+      if (d.form) { if (!this.newOpen) await this.openNew(); Object.assign(this.form, d.form); }
+      if (d.lead && this.lead?.id === d.lead) {
+        if (d.upd) this.upd = { ...this.upd, ...d.upd };
+        this.ezeeAdd = d.ezeeAdd || '';
+        if (d.edit) { this.startEdit(); Object.assign(this.edit, d.edit); }
+      }
+    },
+    discard() {
+      if (this.newOpen && this.newStart) this.form = JSON.parse(this.newStart);
+      if (this.lead) { this.discardUpdate(); this.ezeeAdd = ''; this.editing = false; }
+    }
+  },
   data() {
     return {
       nextOpen: false, histOpen: false, STATUS, FILTERS, SOURCES, PICKABLE,
@@ -343,6 +379,14 @@ export default {
   },
   methods: {
     depositOf, leaseLabel, bookingNights,
+    // What a draft keeps (lib/drafts.js): typed = something worth a "Restored" note
+    salesDraft() {
+      const form = this.newOpen && JSON.stringify(this.form) !== this.newStart ? this.form : null;
+      const onLead = this.view === 'lead' && !!this.lead;
+      const upd = onLead && this.updDirty ? this.upd : null, ezeeAdd = onLead ? this.ezeeAdd.trim() : '', edit = onLead && this.editing ? this.edit : null;
+      return { filter: this.filter, search: this.search, form, lead: onLead && (upd || ezeeAdd || edit) ? this.lead.id : '', upd, ezeeAdd, edit,
+        typed: !!(form || upd || ezeeAdd || edit) };
+    },
     discardUpdate() { const l = this.lead; this.upd = { assignedToUid: l.assignedToUid || '', status: l.status, note: '' }; this.formError = ''; },
     // Everyone who should hear about a new inquiry or a status change
     // (the roles must match NOTIFY_ROLES / the Firestore rules)
@@ -697,6 +741,7 @@ export default {
 .lead-search { flex: 1 1 320px; max-width: 460px; height: 40px; }
 /* 25 Nov 2026 (Khairul): status pills stay on one line, e.g. Interested (Pending payment) */
 .lead-pill { white-space: nowrap; }
+.m-assign { width: 100%; margin-top: 0.25rem; }
 /* Log inquiry popup (16 Nov 2026): sections split by a line instead of cards */
 .form-card.in-pop { gap: 0; background: none; }
 .form-card.in-pop > section { padding: 16px 0; border-top: 1px solid var(--border); }
@@ -743,5 +788,5 @@ export default {
     .head-tools { display: flex; gap: 10px; align-items: center; flex-wrap: wrap; }
     @media (max-width: 640px) { .status-opts { grid-template-columns: minmax(0,1fr); } }
     .upd-actions { display: flex; align-items: center; gap: 8px; justify-content: flex-start; }
-    .upd-actions .unsaved-note { font-size: 11px; color: #A9AFBA; font-weight: 400; }
+    .upd-actions .unsaved-note { font-size: 11px; color: var(--muted); font-weight: 400; }
 </style>

@@ -518,7 +518,7 @@ label.btn.disabled { opacity: .55; pointer-events: none; }
 .ds-box.img { display: grid; place-items: center; }
 .ds-box.img img { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: contain; }
 .ds-box.img .ds-text { font-size: 11px !important; color: var(--accent); white-space: nowrap; }
-.ds-text { display: block; }
+.ds-text { display: block; overflow: hidden; text-overflow: ellipsis; }
 .ds-handle { position: absolute; right: 0; bottom: 0; width: 10px; height: 10px; background: var(--accent); cursor: nwse-resize; opacity: 0; }
 .ds-box:hover .ds-handle, .ds-box.on .ds-handle { opacity: 1; }
 .ds-color { padding: 2px 4px; height: 40px; }

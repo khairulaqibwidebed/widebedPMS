@@ -299,6 +299,35 @@ export default {
   mixins: [liveMixin],
   components: { OptionPicker, Avatar, ImageDrop },
   props: { tab: { type: String, default: 'requests' } },
+  // 4 Dec 2026 (lib/drafts.js): after a reload or update the open request comes back with what was typed (note, approved
+  // amount and deduction text, reject reason, payment date and type), and so does the "Make a form" popup. Pictures picked
+  // (signed copy, payment slip) can't come back. Dropped with a warning if the request moved on in between.
+  draft: {
+    name: 'advances-hr', label: 'the salary advance',
+    when() { const d = this.advDraft(); return d.typed || d.selId || d.q || d.filter !== 'all' ? d : null; },
+    save() { return this.advDraft(); },
+    ready() { return !this.loading; },
+    sending() { return this.busy; },
+    quiet(d) { return !d.typed; },
+    stamp(d) { const x = d || this.advDraft(); const a = x.act && this.list.find(y => y.id === x.selId); return x.act ? (a ? a.status : '-') : ''; },
+    async restore(d) {
+      this.q = d.q || ''; this.filter = d.filter || 'all';
+      const a = d.selId && this.list.find(x => x.id === d.selId);
+      if (a) {
+        await this.open(a);
+        if (d.act) {
+          Object.assign(this, { noteText: d.act.noteText, apAmount: d.act.apAmount, apTold: d.act.apTold, rjReason: d.act.rjReason, rjOpen: d.act.rjOpen, paidDate: d.act.paidDate, payType: d.act.payType });
+          await this.$nextTick(); this.apNote = d.act.apNote;   // after the amount watcher
+        }
+      }
+      if (d.nf) {
+        await this.openNew();
+        Object.assign(this.nf, { uid: d.nf.uid, amount: d.nf.amount, reason: d.nf.reason, told: d.nf.told });
+        await this.$nextTick(); this.nf.desc = d.nf.desc;
+      }
+    },
+    discard() { if (this.sel) this.open(this.sel); if (this.nf.open) this.openNew(); }
+  },
   data() {
     return {
       STATUS, STEP, PAY_TYPES, SIGN_METHOD, myUid: me.user.uid, isHR: me.role === 'hr', isDirector: ['director', 'branchDirector'].includes(me.role),
@@ -372,6 +401,14 @@ export default {
     day(t) { return t?.toDate ? t.toDate().toLocaleDateString('en-GB', { day: 'numeric', month: 'short', year: 'numeric' }) : '—'; },
     stamp(t) { return t?.toDate ? t.toDate().toLocaleString('en-GB', { day: 'numeric', month: 'short', year: 'numeric', hour: '2-digit', minute: '2-digit' }) : 'Just now'; },
     // ---- New form ----
+    // What a draft keeps (lib/drafts.js); typed = something worth a "Restored" note
+    advDraft() {
+      const s = this.sel, nf = this.nf;
+      const act = s && (this.noteText.trim() || this.rjReason.trim() || this.payType || String(this.apAmount) !== String(s.approvedAmount ?? s.amount) || this.apTold)
+        ? { noteText: this.noteText, apAmount: this.apAmount, apNote: this.apNote, apTold: this.apTold, rjReason: this.rjReason, rjOpen: this.rjOpen, paidDate: this.paidDate, payType: this.payType } : null;
+      const nfd = nf.open && (nf.uid || String(nf.amount).trim() || nf.reason.trim()) ? { uid: nf.uid, amount: nf.amount, reason: nf.reason, desc: nf.desc, told: nf.told } : null;
+      return { q: this.q, filter: this.filter, selId: s?.id || '', act, nf: nfd, typed: !!(act || nfd) };
+    },
     async openNew() {
       Object.assign(this.nf, { open: true, uid: '', amount: '', reason: '', desc: deductStart(''), told: false, err: '' });
       if (!this.sigLoaded) this.loadSig();
@@ -599,6 +636,14 @@ export default {
 }
 @media (max-width: 560px) {
   .sa-steps small { display: none; }
+}
+/* 3 Dec 2026: on phones the name keeps the first line with the close button; History and the status drop to a second line */
+@media (max-width: 600px) {
+  .sa-head { flex-wrap: wrap; gap: 8px 12px; padding: 14px 16px 12px; }
+  .sa-title { flex: 1 1 calc(100% - 100px); }
+  .sa-title h2 { overflow-wrap: anywhere; }
+  .sa-head .cp-x { order: 1; }
+  .sa-head > .btn, .sa-head > .sa-pill { order: 2; }
 }
 .detail { white-space: pre-wrap; font-size: 13px; background: var(--hover); border: 1px solid var(--line); border-radius: 8px; padding: 12px; }
 .detail.reject { background: var(--red-soft); border-color: transparent; }

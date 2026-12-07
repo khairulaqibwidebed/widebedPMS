@@ -82,6 +82,8 @@ const emptyForm = () => ({ type: 'annual', from: '', to: '', halfDay: false, not
 
 export default {
   emits: ['changed'],
+  // 4 Dec 2026: the leave form comes back after a reload or update (lib/drafts.js)
+  draft: { name: 'my-leave', label: 'Leave request', keys: ['f'], when() { return !!(this.f.from || this.f.to || this.f.note); }, ready() { return !this.loading; }, sending() { return this.busy; } },
   data() {
     return {
       STATUS, types: [],

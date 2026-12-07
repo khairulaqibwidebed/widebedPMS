@@ -1,6 +1,6 @@
 <template>
   <main class="content soft-page">
-    <div class="page-head"><div><h1>{{ isHr ? 'Send a complaint to the Directors' : 'Director Complaints' }}</h1><div class="sub">{{ isHr ? 'Sent to all Directors' : 'Complaints sent to the Directors by HR' }}</div></div>
+    <div class="page-head"><div><h1>Director Complaints</h1><div class="sub">{{ isHr ? 'Send a complaint to the Directors. It goes to all of them.' : 'Complaints sent to the Directors by HR' }}</div></div>
       <button class="btn btn-primary" type="button" v-if="isHr" @click="showSent = true">{{ `Sent before${list.length ? ` (${list.length})` : ''}` }}</button></div>
     <div class="notice error" v-show="loadErr">{{ loadErr }}</div>
     <!-- HR: the form full width, like Raise a staff complaint; "Sent before" opens the list (4 Nov 2026) -->
@@ -29,8 +29,12 @@
           <table class="table">
             <thead><tr><th>Ref</th><th>Date</th><th>Subject</th><th>From</th><th>Status</th></tr></thead>
             <tbody>
-              <tr class="clickable" v-for="c in pageRows" :key="c.id" @click="showSent = false; open(c)"><td>{{ c.ref }}</td><td>{{ c.date }}</td><td>{{ c.subject }}</td><td><span class="who-cell"><Avatar :uid="c.fromUid" :name="c.fromName" role="hr" :size="24" />{{ c.fromName }}</span></td>
-                <td><span class="pill" :class="st(c)[1]">{{ st(c)[0] }}</span></td></tr>
+              <tr class="clickable m-row" v-for="c in pageRows" :key="c.id" @click="showSent = false; open(c)"><td>{{ c.ref }}</td><td>{{ c.date }}</td><td>{{ c.subject }}</td><td><span class="who-cell"><Avatar :uid="c.fromUid" :name="c.fromName" role="hr" :size="24" />{{ c.fromName }}</span></td>
+                <td><span class="pill" :class="st(c)[1]">{{ st(c)[0] }}</span></td>
+                <td class="ct-m"><div class="mc-body">
+                  <div class="mc-top"><span class="mc-title">{{ c.subject }}</span><span class="mc-tags"><span class="pill" :class="st(c)[1]">{{ st(c)[0] }}</span></span></div>
+                  <div class="mc-sub">{{ `${c.ref} · ${c.date} · ${c.fromName}` }}</div>
+                </div></td></tr>
               <SkeletonRows v-if="loading && !list.length" table :cols="5" />
               <tr v-show="!loading && !list.length"><td colspan="5" class="muted">Nothing sent yet.</td></tr>
             </tbody>
@@ -58,9 +62,14 @@
         <table class="table">
           <thead><tr><th>Ref</th><th>Date</th><th>From</th><th>Subject</th><th>Status</th><th></th></tr></thead>
           <tbody>
-            <tr class="clickable" v-for="c in pageRows" :key="c.id" @click="open(c)"><td>{{ c.ref }}</td><td>{{ c.date }}</td><td><span class="who-cell"><Avatar :uid="c.fromUid" :name="c.fromName" role="hr" :size="24" />{{ c.fromName }}</span></td><td>{{ c.subject }}</td>
+            <tr class="clickable m-row" v-for="c in pageRows" :key="c.id" @click="open(c)"><td>{{ c.ref }}</td><td>{{ c.date }}</td><td><span class="who-cell"><Avatar :uid="c.fromUid" :name="c.fromName" role="hr" :size="24" />{{ c.fromName }}</span></td><td>{{ c.subject }}</td>
               <td><span class="pill" :class="st(c)[1]">{{ st(c)[0] }}</span></td>
-              <td class="num"><button class="editlink" @click.stop="open(c)">Open</button></td></tr>
+              <td class="num"><button class="editlink" @click.stop="open(c)">Open</button></td>
+              <td class="ct-m"><div class="mc-body">
+                <div class="mc-top"><span class="mc-title">{{ c.subject }}</span><span class="mc-tags"><span class="pill" :class="st(c)[1]">{{ st(c)[0] }}</span></span></div>
+                <div class="mc-sub">{{ `${c.ref} · ${c.date}` }}</div>
+                <div class="mc-sub who-cell"><Avatar :uid="c.fromUid" :name="c.fromName" role="hr" :size="20" />{{ c.fromName }}</div>
+              </div></td></tr>
             <SkeletonRows v-if="loading && !inboxShown.length" table :cols="6" />
             <tr v-show="!loading && !inboxShown.length"><td colspan="6" class="muted">{{ q.trim() ? `Nothing matches "${q.trim()}".` : list.length ? 'No complaints with this status.' : 'No complaints yet.' }}</td></tr>
           </tbody>
@@ -77,7 +86,12 @@
             <button type="button" class="cp-x" aria-label="Close" @click="sel = null">×</button>
           </div>
           <div class="notice error" v-show="actErr">{{ actErr }}</div>
-          <div class="cp-split">
+          <!-- 3 Dec 2026 (Khairul): phones show one side at a time, so the chat gets the whole screen -->
+          <div class="seg cp-seg" role="group" aria-label="Show">
+            <button type="button" :class="{ on: mTab === 'details' }" :aria-pressed="String(mTab === 'details')" @click="mTab = 'details'">Details</button>
+            <button type="button" :class="{ on: mTab === 'chat' }" :aria-pressed="String(mTab === 'chat')" @click="showChat">Chat</button>
+          </div>
+          <div class="cp-split" :class="'m-' + mTab">
             <div class="cp-left">
               <div class="kv"><span>Date</span><span>{{ sel.date }}</span></div>
               <div class="kv"><span>From</span><span class="who-cell"><Avatar :uid="sel.fromUid" :name="sel.fromName" role="hr" :size="24" />{{ sel.fromName }}</span></div>
@@ -114,7 +128,7 @@
               :title="isHr ? 'Conversation with the Directors' : 'Conversation with HR'"
               :hint="isHr ? 'The Directors get a notification for each reply.' : 'The HR person who sent it gets a notification for each reply.'"
               :placeholder="isHr ? 'Reply to the Directors' : 'Reply to HR'" @complaint-photos="p => selPhotos = p"
-              :can-reply="selStatus !== 'closed'" :closed-text="isHr ? 'Closed by the Directors. They can reopen it.' : 'Closed. Pick another status on the left to reopen it and reply.'" />
+              :can-reply="selStatus !== 'closed'" :closed-text="isHr ? 'Closed by the Directors. They can reopen it.' : (isPhone ? 'Closed. Pick another status under Details to reopen it and reply.' : 'Closed. Pick another status on the left to reopen it and reply.')" />
           </div>
         </div>
       </div>
@@ -138,6 +152,7 @@ import Avatar from '@/components/Avatar.vue';
 import { friendlyError } from '@/lib/finance-data.js';
 import { loadBranches } from '@/lib/branches.js';
 import { useSession } from '@/stores/session.js';
+import { screenSize } from '@/lib/phone.js';
 import { liveMixin } from '@/lib/use-live.js';
 
 const me = useSession();
@@ -145,8 +160,32 @@ const me = useSession();
 export default {
   mixins: [liveMixin],
   components: { PhotoPicker, PhotoThumbs, ComplaintChat, OptionPicker, Avatar, ComplaintDocs },
+  // 4 Dec 2026 (lib/drafts.js): after a reload or update a complaint being written, the open complaint with its note
+  // or closing note, and the filters come back. Photos picked can't come back.
+  draft: {
+    name: 'director-complaints', label: 'the complaint',
+    save() {
+      const s = this.sel, typed = !!(this.subject.trim() || this.details.trim() || (s && (this.noteText.trim() || this.closeNote.trim())));
+      return { filter: this.filter, q: this.q, showSent: this.showSent, subject: this.subject, details: this.details, branchPick: this.branchPick,
+        selId: s?.id || '', noteText: s ? this.noteText : '', closing: s ? this.closing : false, closeNote: s ? this.closeNote : '', typed };
+    },
+    when() { return this.subject || this.details || this.sel || this.q || this.filter !== 'all' || this.showSent; },
+    ready() { return !this.loading; },
+    sending() { return this.busy; },
+    quiet(d) { return !d.typed; },
+    async restore(d) {
+      this.filter = d.filter || 'all'; this.q = d.q || '';
+      this.showSent = !!d.showSent; this.subject = d.subject || ''; this.details = d.details || ''; if (d.branchPick) this.branchPick = d.branchPick;
+      const c = d.selId && this.list.find(x => x.id === d.selId);
+      if (!c) return;
+      await this.open(c);
+      this.noteText = d.noteText || ''; this.closing = !!d.closing; this.closeNote = d.closeNote || '';
+    },
+    discard() { this.clear(); if (this.sel) { this.noteText = ''; this.closing = false; this.closeNote = ''; } }
+  },
   computed: {
     isHr() { return me.role === 'hr'; },
+    isPhone() { return screenSize.phone; },
     selStatus() { return this.sel ? dirStatus(this.sel) : 'new'; },
     // Status filter, then search by ref, sender name or subject (4 Nov 2026)
     inboxShown() {
@@ -164,7 +203,7 @@ export default {
   data() {
     return {
       list: [], filter: 'all', q: '', showSent: false, loading: true, loadErr: '', busy: false, subject: '', details: '', photos: [], err: '', okMsg: '', sel: null, selPhotos: [],
-      notes: [], notesLoading: false, noteText: '', closing: false, closeNote: '', actErr: '', branchOpts: [], branchPick: ''
+      mTab: 'details', notes: [], notesLoading: false, noteText: '', closing: false, closeNote: '', actErr: '', branchOpts: [], branchPick: ''
     };
   },
   mounted() {
@@ -197,7 +236,7 @@ export default {
     when(t) { return t?.toDate ? t.toDate().toLocaleString('en-GB', { day: 'numeric', month: 'short', year: 'numeric', hour: '2-digit', minute: '2-digit' }) : 'Just now'; },
     // Opening a complaint marks it as read for the Directors and loads their notes
     async open(c) {
-      this.sel = c; this.selPhotos = []; this.notes = []; this.noteText = ''; this.closing = false; this.closeNote = ''; this.actErr = '';
+      this.mTab = 'details'; this.sel = c; this.selPhotos = []; this.notes = []; this.noteText = ''; this.closing = false; this.closeNote = ''; this.actErr = '';
       if (!['director', 'branchDirector'].includes(me.role)) return;
       this.notesLoading = true;
       loadNotes(c.id).then(n => { if (this.sel === c) this.notes = n; })
@@ -205,6 +244,11 @@ export default {
       if (c.read) return;
       try { await markRead(me, c); c.read = true; if (!c.status) c.status = 'read'; }
       catch (e) { this.loadErr = friendlyError(e, 'mark the complaint as read'); }
+    },
+    // The chat was hidden while Details showed, so jump to the newest message when it opens
+    showChat() {
+      this.mTab = 'chat';
+      this.$nextTick(() => { const el = this.$el.parentElement?.querySelector('.cp-modal .lc-msgs'); if (el) el.scrollTop = el.scrollHeight; });
     },
     async run(fn, what) {
       this.busy = true; this.actErr = '';
@@ -289,4 +333,17 @@ export default {
     .compose { display: grid; gap: 8px; margin-top: 8px; }
     .compose textarea, .close-box textarea { min-height: 70px; }
     .compose .btn { justify-self: end; }
+    .cp-seg { display: none; }
+    /* 3 Dec 2026: phones: full-screen window, Details | Chat, the message box stays at the bottom */
+    @media (max-width: 600px) {
+      .cp-modal { height: 100vh !important; height: 100dvh !important; min-height: 0 !important; overflow: hidden; padding-bottom: 0; }
+      .cp-head h2 { overflow-wrap: anywhere; }
+      .cp-seg { display: grid; flex: none; margin-bottom: 12px; }
+      .cp-split { display: flex; flex-direction: column; flex: 1 1 auto; min-height: 0; gap: 0; }
+      .cp-left { flex: 1 1 auto; min-height: 0; overflow-y: auto; padding: 0 0 20px; }
+      .cp-split > .lc { flex: 1 1 auto; min-height: 0 !important; margin-bottom: max(12px, env(safe-area-inset-bottom, 0px)); }
+      .cp-split > .lc :deep(.lc-msgs) { max-height: none !important; }
+      .cp-split.m-details > .lc { display: none; }
+      .cp-split.m-chat > .cp-left { display: none; }
+    }
 </style>

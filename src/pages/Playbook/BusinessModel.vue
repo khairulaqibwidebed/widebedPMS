@@ -2,7 +2,7 @@
   <main class="content soft-page">
     <div class="page-head">
       <div>
-        <h1>Business Model brief</h1>
+        <h1>Business Model</h1>
         <div class="sub">What Widebed does and how it earns money. Read this in your first week.</div>
       </div>
       <div class="head-tools">

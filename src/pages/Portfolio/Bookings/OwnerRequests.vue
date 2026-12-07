@@ -72,5 +72,5 @@ export default {
 .orq-dl dt { color: var(--muted); }
 .orq-dl dd { margin: 0; font-weight: 600; }
 .orq-dl dd .muted { font-weight: 400; }
-.orq-note { font-style: italic; font-weight: 400 !important; color: #57534e; }
+.orq-note { font-style: italic; font-weight: 400 !important; color: var(--text-2); }
 </style>

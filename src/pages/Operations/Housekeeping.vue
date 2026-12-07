@@ -196,4 +196,14 @@ export default {
 .hk-tab-tools:empty { display: none; }
 .hk-gear { flex: none; display: inline-flex; align-items: center; gap: 6px; }
 .hk-gear.on { border-color: var(--accent); color: var(--accent); background: var(--accent-soft); }
+/* 4 Dec 2026: phones and narrow windows. The tabs, Week/Month, + Add duty and Settings don't fit on one line (the tabs were
+   squeezed to nothing and Settings ran off the screen). Now: the tabs on their own full line (still swipeable), then the tab's
+   buttons on a second line with Settings as just the gear on the right. */
+@media (max-width: 860px) {
+  .hk-tabrow { flex-wrap: wrap; row-gap: 10px; box-shadow: none; }
+  .hk-tabrow > .tabs { flex: 1 0 100%; }
+  .hk-tab-tools { flex: 1 1 auto; min-width: 0; flex-wrap: wrap; }
+  .hk-gear { margin-left: auto; padding: 0; width: 2.75rem; }
+  .hk-gear span { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap; }
+}
 </style>

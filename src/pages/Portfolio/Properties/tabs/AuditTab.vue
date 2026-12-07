@@ -5,7 +5,7 @@
     <Paged :items="audits" keep-page @page="$emit('audit-page', $event)" v-slot="{ pageRows }">
     <div class="table-wrap">
       <table class="table audit-tbl hover-rows">
-        <colgroup><col style="width:170px"><col style="width:130px"><col style="width:150px"><col><col style="width:100px"><col style="width:22%"></colgroup>
+        <colgroup><col style="width:170px"><col style="width:130px"><col style="width:180px"><col><col style="width:100px"><col style="width:22%"></colgroup>
         <thead><tr><th>When</th><th>Who</th><th>What</th><th>Change</th><th>Month</th><th>Reason</th></tr></thead>
         <tbody>
           <template v-for="a in pageRows" :key="a.id">

@@ -23,7 +23,7 @@
       <button type="button" class="card kpi kpi-link" :class="{ on: payFilter === 'pending' }" @click="payFilter = 'pending'; kpiGo('statement')"><div class="label">Paid to owners</div><div class="value">{{ rm(paidToOwners()) }}</div><div class="hint">{{ waiting() ? `${waiting()} waiting for payment` : `${shortName(month)} · nothing waiting` }}</div></button>
     </section>
 
-    <div class="toolbar" ref="list">
+    <div class="toolbar inv-tools" ref="list">
       <input class="input" type="search" placeholder="Search document no. or unit…" v-model="search" aria-label="Search">
       <OptionPicker v-model="filter" :options="FILTERS.map(f => ({ value: f.key, label: f.label }))" label="Document type" />
       <OptionPicker v-model="payFilter" :options="PAY_FILTERS" label="Payment status" />
@@ -52,6 +52,8 @@
         <span class="help">{{ dl.done ? (dl.file.endsWith('.pdf') ? `${dl.file} · Saved as PDF.` : `${dl.file} · This one is a read-only web page (PDF is for owner statements). Open it and print to PDF if needed.`) : 'Keep this page open.' }}</span>
       </div>
 
+      <!-- Phones have no table heading, so "tick all" sits here -->
+      <label class="inv-all" v-if="shown().length"><input type="checkbox" :checked="allPicked()" @change="toggleAll($event.target.checked)"> Tick all shown</label>
       <Paged :items="shown()" v-slot="{ pageRows }">
       <div class="table-wrap">
         <table class="table docs-table">
@@ -61,7 +63,7 @@
           </tr></thead>
           <tbody>
             <template v-for="d in pageRows" :key="d.id">
-              <tr :class="{ picked: picked.includes(d.id) }">
+              <tr class="m-row" :class="{ picked: picked.includes(d.id) }">
                 <td><input type="checkbox" :aria-label="`Tick ${d.no}`" :checked="picked.includes(d.id)" @change="toggle(d.id)"></td>
                 <td><b>{{ d.no }}</b></td>
                 <td>{{ TYPE[d.type] }}</td>
@@ -74,6 +76,18 @@
                   <button class="icon-act" @click="view(d)" title="View" aria-label="View"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 5C7 5 2.7 8.1 1 12c1.7 3.9 6 7 11 7s9.3-3.1 11-7c-1.7-3.9-6-7-11-7zm0 11.5A4.5 4.5 0 1112 7.5a4.5 4.5 0 010 9zm0-7.2a2.7 2.7 0 100 5.4 2.7 2.7 0 000-5.4z"/></svg></button>
                   <button class="icon-act" @click="downloadDocs([d])" title="Download PDF" aria-label="Download PDF"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M11 3h2v9.6l3.3-3.3 1.4 1.4L12 16.4l-5.7-5.7 1.4-1.4 3.3 3.3V3zM4 18h16v2H4z"/></svg></button>
                   <button class="act-pill" v-if="rowActions(d).length" @click="openMenu(d, $event)" aria-haspopup="menu" :aria-expanded="String(menu && menu.id === d.id)">Actions ▾</button>
+                </div></td>
+                <!-- 3 Dec 2026 (Khairul): phone card; tap it to view the document -->
+                <td class="ct-m"><div class="mc-body" @click="view(d)">
+                  <div class="mc-top"><span class="mc-title inv-m-no"><label class="inv-m-tick" @click.stop><input type="checkbox" :aria-label="`Tick ${d.no}`" :checked="picked.includes(d.id)" @change="toggle(d.id)"></label>{{ d.no }}</span><span class="mc-tags"><span class="pill" :class="PAY[payOf(d)].cls">{{ PAY[payOf(d)].label }}</span></span></div>
+                  <div class="mc-sub">{{ `${TYPE[d.type]} · ${d.unitCode} · ${shortName(d.month)}` }}</div>
+                  <div class="mc-sub" v-if="d.completedOn">{{ `Completed ${d.completedOn}` }}</div>
+                  <div class="mc-line"><span>Amount</span><b :class="d.amount < 0 ? 'neg-amt' : ''">{{ `RM ${amt(d.amount)}` }}</b></div>
+                  <div class="inv-m-acts" @click.stop>
+                    <button type="button" class="btn btn-sm" @click="view(d)">View</button>
+                    <button type="button" class="btn btn-sm" @click="downloadDocs([d])">Download</button>
+                    <button type="button" class="btn btn-sm btn-actions" v-if="rowActions(d).length" @click="openMenu(d, $event)" aria-haspopup="menu">Actions ▾</button>
+                  </div>
                 </div></td>
               </tr>
             </template>
@@ -384,4 +398,18 @@ export default {
     .preview-wrap { max-height: 56vh; overflow: auto; border: 1px solid var(--border); border-radius: 10px; }
     .preview-wrap table { font-size: 12px; }
     .ro-tag { font-size: 11px; font-weight: 600; color: var(--muted); background: var(--chip); border-radius: 999px; padding: 2px 8px; }
+    /* 3 Dec 2026: phones */
+    .inv-all { display: none; }
+    @media (max-width: 600px) {
+      .inv-tools { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1.4fr); }
+      .inv-tools > .input { grid-column: 1 / -1; max-width: none; }
+      .inv-tools > * { min-width: 0; }
+      .inv-tools > :deep(.op), .inv-tools > :deep(.op .op-btn) { width: 100%; max-width: 100%; }
+      .inv-all { display: flex; align-items: center; gap: 8px; margin: 0 0 8px; font-size: 13px; color: var(--text-2); }
+      .inv-all input, .inv-m-tick input { width: 18px; height: 18px; }
+      .inv-m-no { display: flex; align-items: center; gap: 8px; }
+      .inv-m-tick { display: inline-flex; padding: 2px; }
+      .inv-m-acts { display: flex; gap: 6px; margin-top: 6px; }
+      .inv-m-acts .btn { flex: 1 1 0; height: 36px; min-height: 36px; }
+    }
 </style>

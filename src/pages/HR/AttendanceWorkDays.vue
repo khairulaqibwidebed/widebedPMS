@@ -65,14 +65,14 @@
           <span><b>{{ `This starts ${from === today ? 'today' : 'in the past'}.` }}</b> {{ from === today ? 'Clock-ins already made today keep their Late / Off day.' : 'Reports for those days will be counted again with the new days.' }}</span>
         </div>
 
-        <div class="wd-table-wrap">
+        <div class="table-wrap wd-table-wrap">
           <table class="table wd-table">
             <thead><tr><th>Day</th><th>Working?</th><th>Starts</th><th>Late after</th><th>Ends</th><th class="num">Hours</th></tr></thead>
             <tbody>
               <tr v-for="d in WEEKDAYS" :key="d">
                 <td><b>{{ DAY_LONG[d] }}</b></td>
                 <td>
-                  <div class="wd-seg" role="group" :aria-label="`${DAY_LONG[d]}: working or rest`">
+                  <div class="seg slide light inline wd-seg" role="group" :aria-label="`${DAY_LONG[d]}: working or rest`">
                     <button type="button" :class="{ on: draft[d].on }" :aria-pressed="String(draft[d].on)" @click="draft[d].on = true">Work</button>
                     <button type="button" :class="{ on: !draft[d].on }" :aria-pressed="String(!draft[d].on)" @click="draft[d].on = false">Rest</button>
                   </div>
@@ -173,6 +173,28 @@ export default {
     deptLabel: { type: Function, required: true }
   },
   emits: ['saved', 'error'],
+  // 4 Dec 2026 (lib/drafts.js): after a reload or update the chosen schedule, unsaved day changes, "Starts from",
+  // search and week come back
+  draft: {
+    name: 'work-days', label: 'working days',
+    ready() { return this.staff.length > 0; },   // the settings arrive after this tab is drawn and refill the table
+    save() {
+      const now = JSON.stringify(this.draft), from = this.from;
+      const typed = now !== JSON.stringify(this.daysTable());
+      if (!typed && this.sel.kind === 'default' && !this.search) return null;
+      return { sel: this.sel, from, search: this.search, week: this.week, days: typed ? this.draft : null, typed };
+    },
+    sending() { return this.busy; },
+    quiet(d) { return !d.typed; },
+    stamp(d) { const sel = d ? d.sel : this.sel; return (d ? d.days : JSON.stringify(this.draft) !== JSON.stringify(this.daysTable())) ? JSON.stringify(this.scheds[schedIdOf(sel.kind, sel.key)]?.versions || []) : ''; },
+    restore(d) {
+      this.select(d.sel.kind, d.sel.key, d.sel.name);
+      this.from = d.from; this.search = d.search || ''; this.week = d.week;
+      this.loadDraft();
+      if (d.days) this.draft = d.days;
+    },
+    discard() { this.loadDraft(); }
+  },
   data() {
     return {
       WEEKDAYS, DAY_LONG, DAY_LETTER, search: '', adding: false, busy: false, access: 'ok',
@@ -291,6 +313,9 @@ export default {
     },
     // Fill the table with what applies on the "Starts from" day (a waiting change on that day, if there is one).
     loadDraft() {
+      this.draft = this.daysTable();
+    },
+    daysTable() {
       const day = this.from || this.today;
       const days = this.daysAt(this.sel.kind, this.sel.key, day) || officeDays(this.cfg);
       const d = this.blankDraft();
@@ -299,7 +324,7 @@ export default {
         if (h) d[w] = { on: true, s: toTime(h.s), l: toTime(h.l), e: toTime(h.e) };
         else { const any = Object.values(days)[0]; if (any) d[w] = { on: false, s: toTime(any.s), l: toTime(any.l), e: toTime(any.e) }; }
       }
-      this.draft = d;
+      return d;
     },
     copyFirst() {
       const first = WEEKDAYS.find(w => this.draft[w].on);
@@ -355,7 +380,7 @@ export default {
 /* The selected card is tinted with --accent-soft, the same as a working-day chip, so chips there get a white face and an outline. */
 .wd-item.on .wd-d.w { background: var(--card, #fff); box-shadow: inset 0 0 0 1px var(--accent); }
 .wd-item.on .wd-d.r { background: rgba(0, 0, 0, .05); }
-.wd-next-label { margin-left: 4px; padding: 2px 7px; border-radius: 999px; background: #FDF1DC; color: #8A5A00; font-size: 11px; font-weight: 600; white-space: nowrap; }
+.wd-next-label { margin-left: 4px; padding: 2px 7px; border-radius: 999px; background: var(--amber-soft); color: var(--amber); font-size: 11px; font-weight: 600; white-space: nowrap; }
 .wd-empty { padding: 8px 16px; margin: 0; font-size: 13px; color: var(--muted); }
 .wd-add { padding: 12px 16px 4px; }
 .wd-add-btn { width: 100%; justify-content: center; }
@@ -369,10 +394,11 @@ export default {
 .wd-table td { vertical-align: middle; }
 .wd-time { width: 140px; min-width: 140px; height: 36px; }
 .wd-rules { margin-bottom: 16px; line-height: 1.5; }
-.wd-seg { display: inline-flex; padding: 3px; gap: 2px; border-radius: 8px; background: var(--head); }
-.wd-seg button { border: 0; background: none; height: 30px; padding: 0 12px; border-radius: 6px; font: inherit; font-size: 13px; color: var(--muted); cursor: pointer; }
-.wd-seg button.on { background: var(--card, #fff); color: var(--text, inherit); font-weight: 600; box-shadow: 0 1px 2px rgba(0, 0, 0, .12); }
+/* 4 Dec 2026: Work | Rest is the shared white sliding toggle (.seg.slide.light.inline in app.css) */
+.wd-seg button { padding: 0 12px; }
 .wd-tools { display: flex; flex-wrap: wrap; gap: 8px; padding: 12px 20px; }
+.wd-tools .btn { white-space: normal; height: auto; min-height: 28px; max-width: 100%; }   /* 3 Dec 2026: long labels wrap on phones */
+.table-wrap.wd-table-wrap { border: 0; border-radius: 0; background: none; }
 .wd-foot { display: flex; flex-wrap: wrap; align-items: flex-end; gap: 16px; justify-content: space-between; padding: 14px 20px; border-top: 1px solid var(--border); background: var(--head); border-radius: 0 0 12px 12px; }
 .wd-from { display: flex; flex-direction: column; gap: 6px; }
 .wd-from .input { width: 190px; }
@@ -387,4 +413,22 @@ export default {
 .wd-hist-r { display: inline-flex; gap: 8px; align-items: center; }
 .num { text-align: right; font-variant-numeric: tabular-nums; }
 .sr-only { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); }
+/* 3 Dec 2026 (Khairul): phones: one block per day: name and Work | Rest on top, the three times side by side */
+@media (max-width: 600px) {
+  .wd-table-wrap { padding: 8px 0 0; overflow: visible; }
+  .table.wd-table tr { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 8px; padding: 10px 12px; }
+  .table.wd-table tr > td { width: auto !important; padding: 0; text-align: left; justify-content: flex-start; }
+  .table.wd-table tr > td::before { content: none; }
+  .table.wd-table tr > td:nth-child(1) { grid-column: 1 / 3; align-self: center; font-size: 14px; }
+  .table.wd-table tr > td:nth-child(2) { grid-column: 3; justify-content: flex-end; }
+  .table.wd-table tr > td:nth-child(3), .table.wd-table tr > td:nth-child(4), .table.wd-table tr > td:nth-child(5) { flex-direction: column; align-items: stretch; gap: 2px; }
+  .table.wd-table tr > td:nth-child(3):not([colspan])::before, .table.wd-table tr > td:nth-child(4)::before, .table.wd-table tr > td:nth-child(5)::before { content: attr(data-label); max-width: none; font-size: 11px; color: var(--muted); }
+  .table.wd-table tr > td[colspan] { grid-column: 1 / -1; font-size: 12px; }
+  .table.wd-table tr > td:nth-child(6) { grid-column: 1 / -1; font-size: 12px; gap: 4px; }
+  .table.wd-table tr > td:nth-child(6)::before { content: attr(data-label) ":"; max-width: none; }
+  .table.wd-table td > .wd-time { width: 100%; min-width: 0; max-width: 100%; padding: 0 6px; font-size: 14px; }
+  .wd-time::-webkit-calendar-picker-indicator { display: none; }
+  .wd-seg button { padding: 0 8px; white-space: nowrap; overflow-wrap: normal; flex: none; }
+  .table.wd-table tr > td:nth-child(2) { overflow-wrap: normal; }
+}
 </style>

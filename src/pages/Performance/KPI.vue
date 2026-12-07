@@ -3,7 +3,7 @@
     <div class="loading-bar" v-show="loading"></div>
     <div class="page-head">
       <div>
-        <h1>KPI management</h1>
+        <h1>KPI Management</h1>
         <div class="sub">Self-assessment, review and discussion. Each employee's KPI weightages must total 100% before activation.</div>
       </div>
       <div class="head-tools">
@@ -203,7 +203,7 @@
     </template>
 
     <!-- One employee's assigned KPIs: view, add, edit -->
-    <div class="modal-back" v-if="employeeKpis" @click.self="employeeKpis = null">
+    <div class="modal-back" v-if="employeeKpis" @click.self="employeeKpis = null" v-esc="() => { employeeKpis = null }">
       <div class="modal" style="width: min(1000px, 96vw); max-width: 1000px;">
         <h2>{{ employeeKpis.employeeName }}'s KPIs</h2>
         <div class="notice warn" v-if="error" style="margin-bottom:10px;">{{ error }}</div>
@@ -269,7 +269,7 @@
     </div>
 
     <!-- 20 Nov 2026: Delete KPI dialog (replaces the browser's confirm pop-up) -->
-    <div class="modal-back kpi-del-back" v-if="confirmDelete" @click.self="!saving && (confirmDelete = null)">
+    <div class="modal-back kpi-del-back" v-if="confirmDelete" @click.self="!saving && (confirmDelete = null)" v-esc="() => { !saving && (confirmDelete = null) }">
       <div class="modal kpi-del-modal" role="alertdialog" aria-labelledby="kpiDelTitle">
         <div class="kpi-del-icon" aria-hidden="true">
           <svg viewBox="0 0 24 24"><path d="M4 7h16M10 11v6M14 11v6M5 7l1 12a2 2 0 0 0 2 2h8a2 2 0 0 0 2-2l1-12M9 7V4h6v3"/></svg>
@@ -290,7 +290,7 @@
     </div>
 
     <!-- Director Review Modal — single column normally; review on the left + chat on the right while in discussion -->
-    <div class="modal-back" v-if="reviewing" @click.self="reviewing = null">
+    <div class="modal-back" v-if="reviewing" @click.self="reviewing = null" v-esc="() => { reviewing = null }">
       <div class="modal kpi-review-modal" :class="{ 'with-chat': inDiscussion(reviewing.submission) }">
         <div class="kpi-review-main">
           <h2 style="margin-top: 0;">Review KPI — {{ reviewing.assignment.title }}</h2>
@@ -338,6 +338,8 @@
 </template>
 
 <script setup>
+import { useDraft, until } from '@/lib/drafts.js';
+import { nextTick } from 'vue';
 import { ref, reactive, computed, watch, onMounted } from 'vue';
 import FormField from '@/components/FormField.vue';
 import RatingPicker from '@/components/RatingPicker.vue';
@@ -653,6 +655,56 @@ async function reopenForDiscussion() {
 }
 
 
+
+// 4 Dec 2026 (lib/drafts.js): after a reload or update the quarter and tab, your unsubmitted self-ratings and dates,
+// the KPI being added or edited and an open review come back
+const myTyped = () => Object.fromEntries(myAssignments.value.filter(a => {
+  const d = drafts[a.id], s = mySubs.value[a.id];
+  return d && ((d.selfRating ?? null) !== (s?.selfRating ?? null) || (d.completionTimestamp || '') !== (s?.completionTimestamp || ''));
+}).map(a => [a.id, { selfRating: drafts[a.id].selfRating, completionTimestamp: drafts[a.id].completionTimestamp }]));
+const kpiNow = () => {
+  const p = employeeKpis.value, r = reviewing.value, x = assignForm.value;
+  const adding = p && (editingId.value || x.title || x.description || x.target || x.weightage || x.deadline || x.completionCriteria);
+  const mine = myTyped();
+  return { quarterId: quarterId.value, tab: tab.value, mine,
+    emp: p ? { id: p.employeeId, editingId: editingId.value, form: adding ? x : null } : null,
+    review: r ? { id: r.assignment.id, rating: reviewRating.value } : null,
+    typed: !!(adding || r || Object.keys(mine).length) };
+};
+useDraft({
+  name: 'kpi', label: 'KPIs',
+  save: kpiNow,
+  stamp: d => {
+    const x = d || kpiNow(), id = x.review?.id || x.emp?.editingId;
+    const r = id && allRows.value.find(y => y.assignment.id === id);
+    const a = r?.assignment, s = r?.submission;
+    // another quarter is checked after it has loaded (restore finds nothing if the KPI is gone)
+    return id && x.quarterId === quarterId.value ? JSON.stringify(a ? [a.title, a.weightage, s?.status, s?.directorRating] : '-') : '';
+  },
+  ready: () => !loading.value, sending: () => saving.value,
+  quiet: d => !d.typed,
+  async restore(d) {
+    if (d.quarterId && d.quarterId !== quarterId.value && quarters.value.some(q => q.id === d.quarterId)) {
+      quarterId.value = d.quarterId; await nextTick(); await until(() => !loading.value);
+    }
+    if (d.quarterId !== quarterId.value) return;
+    tab.value = d.tab;
+    for (const [id, v] of Object.entries(d.mine || {})) if (drafts[id]) Object.assign(drafts[id], v);
+    const p = d.emp && participants.value.find(y => y.employeeId === d.emp.id);
+    if (p) {
+      openEmployeeKpis(p);
+      const a = d.emp.editingId && allRows.value.find(y => y.assignment.id === d.emp.editingId)?.assignment;
+      if (a) startEdit(a);
+      if (d.emp.form && (a || !d.emp.editingId)) assignForm.value = d.emp.form;
+    }
+    const row = d.review && allRows.value.find(y => y.assignment.id === d.review.id);
+    if (row) { await openReview(row); reviewRating.value = d.review.rating; }
+  },
+  discard() {
+    reviewing.value = null; employeeKpis.value = null; startAdd();
+    for (const a of myAssignments.value) { const s = mySubs.value[a.id]; if (drafts[a.id]) Object.assign(drafts[a.id], { selfRating: s?.selfRating ?? null, completionTimestamp: s?.completionTimestamp || '' }); }
+  }
+});
 </script>
 
 <style scoped>

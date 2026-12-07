@@ -5,7 +5,7 @@
     <div class="loading-bar" v-show="loading"></div>
     <div class="page-head">
       <div>
-        <h1>One To One Session</h1>
+        <h1>One-to-One</h1>
         <div class="sub">Each employee's form, filled in from HR details and Code of Honor marks. View, download or print it.</div>
       </div>
       <div class="head-tools">
@@ -249,6 +249,8 @@
 </template>
 
 <script>
+import { toast } from '@/lib/toast.js';
+import { isUpdating, until } from '@/lib/drafts.js';
 // Performance › One To One Session (12 Nov 2026). HR and Directors only: only they can read the COH marks.
 // The form is the PDF drawn by lib/performance/oneToOnePdf.js (laid out like HR's Word template); what you see is what prints.
 import { listQuarters } from '@/lib/performance/quarters.js';
@@ -272,6 +274,35 @@ const BEHAVIOUR_HINT = { positive: 'I can’t → I will try → No problem', pa
 let logoBytes = null, fallbackFont;   // loaded once
 
 export default {
+  // 4 Dec 2026 (lib/drafts.js): after a reload or update the quarter, the open person and unsaved changes on their form
+  // come back. The IC number is never kept: it comes back as saved.
+  draft: {
+    name: 'one-to-one', label: 'the One-to-One form',
+    save() {
+      const edit = this.dirty ? { ...this.edit, ic: undefined } : null;
+      return { quarterId: this.quarterId, uid: this.selectedUid, search: this.search, filter: this.filter, writeOpen: this.writeOpen, editOpen: this.editOpen,
+        form: edit ? { date: this.date, venue: this.venue, topic: this.topic, edit } : null,
+        base: edit ? this.recordStamp(this.selectedUid) : '' };
+    },
+    ready() { return !this.loading && this.rows.length > 0; },
+    sending() { return this.saving; },
+    quiet(d) { return !d.form; },
+    async restore(d) {
+      if (d.quarterId !== this.quarterId && this.quarters.some(q => q.id === d.quarterId)) {
+        this.quarterId = d.quarterId; await this.$nextTick(); await until(() => !this.loading);
+      }
+      if (d.quarterId !== this.quarterId) return;
+      this.search = d.search || ''; this.filter = d.filter || 'all';
+      if (!d.uid || !this.rows.some(r => r.uid === d.uid)) return;
+      this.selectedUid = d.uid; this.applyPerson();
+      this.writeOpen = !!d.writeOpen; this.editOpen = !!d.editOpen;
+      if (!d.form) return;
+      if (this.recordStamp(d.uid) !== d.base) { toast.warn('Your One-to-One changes were not put back: someone saved this form after you started.'); return; }
+      const { date, venue, topic, edit } = d.form;
+      Object.assign(this, { date, venue, topic, edit: { ...edit, ic: this.edit.ic } });
+    },
+    discard() { this.applyPerson(); }
+  },
   data() {
     return {
       loading: true, error: '', quarters: [], quarterId: '', questions: [], rows: [], unreadable: 0, search: '', selectedUid: '',
@@ -333,7 +364,7 @@ export default {
     form: { handler() { this.queueBuild(); }, deep: true }
   },
   async created() {
-    this.onUnload = e => { if (this.dirty) { e.preventDefault(); e.returnValue = ''; } };   // closing the tab with unsaved changes
+    this.onUnload = e => { if (this.dirty && !isUpdating()) { e.preventDefault(); e.returnValue = ''; } };   // closing the tab with unsaved changes
     window.addEventListener('beforeunload', this.onUnload);
     try {
       const [quarters, v] = await Promise.all([listQuarters(), loadVenues()]);
@@ -348,6 +379,7 @@ export default {
     return askConfirm({ title: 'Leave without saving?', message: `Your changes to ${this.form?.staffName || 'this form'} are not saved.`, confirmText: 'Leave', danger: true });
   },
   methods: {
+    recordStamp(uid) { const t = this.saved[uid]?.updatedAt; return String(t?.toMillis?.() ?? t?.getTime?.() ?? ''); },
     async loadQuarter() {
       const id = this.quarterId;
       this.loading = true; this.error = ''; this.selectedUid = ''; this.saved = {}; this.pending = null;
@@ -498,7 +530,7 @@ export default {
 .oo-chip.on { background: var(--accent); border-color: var(--accent); color: #fff; }   /* 26 Nov 2026: theme colour, was black */
 .oo-list { list-style: none; margin: 0; padding: 0; overflow-y: auto; flex: 1; border-top: 1px solid var(--line); }
 .oo-row { display: flex; align-items: center; gap: 12px; width: 100%; padding: 10px 14px; border: 0; border-bottom: 1px solid var(--line); background: none; font: inherit; color: var(--text); text-align: left; cursor: pointer; }
-.oo-row:hover { background: #F7F8FA; }
+.oo-row:hover { background: var(--hover); }
 .oo-row.on { background: var(--accent-soft); box-shadow: inset 3px 0 0 var(--accent); }
 .oo-av { flex: none; width: 36px; height: 36px; border-radius: 50%; display: grid; place-items: center; font-size: 12px; font-weight: 700; background: var(--chip); color: var(--text-2); }
 .oo-row.on .oo-av { background: var(--accent); color: #fff; }
@@ -508,10 +540,10 @@ export default {
 .oo-who small { font-size: 12px; color: var(--text-2); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .oo-side { display: flex; flex-direction: column; align-items: flex-end; gap: 4px; }
 .oo-n { font-size: 11px; font-weight: 700; padding: 2px 8px; border-radius: 999px; font-variant-numeric: tabular-nums; }
-.oo-n.green { background: #e3f6ea; color: #15803d; }
-.oo-n.amber { background: #fff4dc; color: #8a5300; }
+.oo-n.green { background: var(--green-soft); color: var(--green); }
+.oo-n.amber { background: var(--amber-soft); color: var(--amber); }
 .oo-n.grey { background: var(--chip); color: var(--text-2); }
-.oo-saved { font-size: 11px; font-weight: 600; color: #15803d; white-space: nowrap; }
+.oo-saved { font-size: 11px; font-weight: 600; color: var(--green); white-space: nowrap; }
 .oo-key { margin: 0; padding: 10px 16px 12px; font-size: 11px; border-top: 1px solid var(--line); }
 .oo-empty { padding: 18px; text-align: center; }
 
@@ -523,8 +555,8 @@ export default {
 .oo-title h2 { margin: 0; font-size: 21px; font-weight: 700; }
 .oo-badges { display: flex; gap: 8px; margin-top: 6px; flex-wrap: wrap; }
 .oo-badge { font-size: 12px; font-weight: 600; padding: 3px 10px; border-radius: 999px; background: var(--chip); color: var(--text-2); }
-.oo-badge.amber { background: #fff4dc; color: #8a5300; }
-.oo-badge.green { background: #e3f6ea; color: #15803d; }
+.oo-badge.amber { background: var(--amber-soft); color: var(--amber); }
+.oo-badge.green { background: var(--green-soft); color: var(--green); }
 .oo-badge.accent { background: var(--accent-soft); color: var(--accent); }
 .oo-acts { display: flex; gap: 8px; align-items: center; flex-wrap: wrap; }
 .oo-acts .btn { height: 40px; }
@@ -532,13 +564,13 @@ export default {
 .oo-save { padding: 0 22px; }
 .oo-status { display: inline-flex; align-items: center; gap: 6px; font-size: 12px; font-weight: 600; margin-right: 4px; white-space: nowrap; }
 .oo-status i { width: 8px; height: 8px; border-radius: 50%; background: currentColor; }
-.oo-status.green { color: #15803d; }
-.oo-status.amber { color: #8a5300; }
-.oo-status.amber i { background: #d97706; }
+.oo-status.green { color: var(--green); }
+.oo-status.amber { color: var(--amber); }
+.oo-status.amber i { background: var(--amber); }
 .oo-status.grey { color: var(--text-2); }
 .oo-facts { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 12px; margin-top: 18px; }
 @media (max-width: 760px) { .oo-facts { grid-template-columns: repeat(2, minmax(0, 1fr)); } }
-.oo-facts > div { display: grid; gap: 4px; min-width: 0; background: #F7F8FA; border-radius: 10px; padding: 12px 14px; }
+.oo-facts > div { display: grid; gap: 4px; min-width: 0; background: var(--head); border-radius: 10px; padding: 12px 14px; }
 .oo-facts b { font-size: 15px; font-weight: 600; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .oo-facts b.muted { font-size: 13px; font-weight: 500; color: var(--muted); }
 .oo-lbl { font-size: 11px; font-weight: 600; color: var(--text-2); }
@@ -596,7 +628,7 @@ export default {
 .oo-bar-name { flex: 0 0 170px; font-size: 13px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .oo-bar { flex: 1; height: 8px; border-radius: 999px; background: var(--chip); overflow: hidden; }
 .oo-bar span { display: block; height: 100%; border-radius: 999px; background: var(--accent); }
-.oo-bar span.low { background: #d97706; }
+.oo-bar span.low { background: var(--amber); }
 .oo-bar-mark { flex: 0 0 30px; text-align: right; font-size: 13px; font-variant-numeric: tabular-nums; }
 
 /* Write-in boxes */

@@ -70,14 +70,14 @@
               <div class="flt-foot" v-if="leases.length || statuses.length"><button type="button" class="link" @click="pickOnly([], [])">Clear filters</button><button type="button" class="btn btn-sm btn-primary" @click="fltOpen = false">Done</button></div>
             </div></template></span>
         <!-- 23 Nov 2026 (Khairul): Table or Cards, right of Filters; remembered on this browser -->
-        <div class="seg slide view-seg" role="radiogroup" aria-label="Show bookings as">
+        <div class="seg slide view-seg" role="radiogroup" aria-label="Show bookings as" v-if="!isPhone">
           <button type="button" role="radio" :aria-checked="view === 'table'" :class="{ on: view === 'table' }" @click="setView('table')">Table</button>
           <button type="button" role="radio" :aria-checked="view === 'cards'" :class="{ on: view === 'cards' }" @click="setView('cards')">Cards</button>
         </div>
       </div>
       <!-- 23 Nov 2026: rows per page (10 / 25 / 50) next to the page numbers; remembered on this browser -->
       <Paged :items="shown" :size="pageSize" :sizes="[10, 25, 50]" @update:size="setPageSize" v-slot="{ pageRows }">
-      <div class="bk-list" v-if="view === 'cards'">
+      <div class="bk-list" v-if="shownView === 'cards'">
         <div class="bk-card" :class="{ cancelled: row.status === 'cancelled', owner: row.ownerReq }" v-for="row in pageRows" :key="row.id" role="button" tabindex="0"
           @click="openRow(row)" @keydown.enter.prevent="openRow(row)" @keydown.space.prevent="openRow(row)" :aria-label="`Open booking ${row.bookingNo || row.id}`">
           <!-- 13 Nov 2026 hierarchy (same as Offline Payments cards): who, then where, then the stay, then the small print; money and payment status on the right -->
@@ -112,7 +112,7 @@
           <thead><tr><th>Booking no.</th><th>Unit</th><th>Tenant</th><th>Check-in</th><th>Check-out</th><th class="type-cell">Type</th><th class="num" v-if="acc.bkView">Amount (RM)</th><th class="pay-cell" v-if="acc.bkView" title="Paid, part paid or unpaid for each month picked">Payment by month</th><th></th></tr></thead>
           <tbody>
             <template v-for="row in pageRows" :key="row.id">
-              <tr class="clickable owner-row" v-if="row.ownerReq" @click="openRow(row)">
+              <tr class="clickable owner-row m-row" v-if="row.ownerReq" @click="openRow(row)">
                 <td class="strong nw"><span class="pill owner-tag">Owner</span></td>
                 <td class="nw">{{ row.unitCode || '—' }}</td>
                 <td class="bk-tenant">{{ row.ownerName || 'Owner' }}<div class="muted small" v-if="row.note">“{{ row.note }}”</div></td>
@@ -122,8 +122,15 @@
                 <td class="num nw" v-if="acc.bkView">—</td>
                 <td class="pay-cell" v-if="acc.bkView"><span class="pill amber" v-if="row.status === 'pending'">Awaiting confirmation</span><span class="pill green" v-else>Confirmed</span></td>
                 <td class="chev-col"><ViewChevron label="Open owner request" @click.stop="openRow(row)" /></td>
+                <td class="ct-m"><div class="mc"><div class="mc-body">
+                  <div class="mc-top"><span class="mc-title">{{ row.ownerName || 'Owner' }}</span><span class="mc-tags"><span class="pill owner-tag">Owner</span></span></div>
+                  <div class="mc-sub">{{ `${row.unitCode || '—'} · Owner stay` }}</div>
+                  <div class="mc-sub">{{ `${dmy(row.arrival)} to ${dmy(row.departure)}` }}</div>
+                  <div class="mc-sub" v-if="row.note">“{{ row.note }}”</div>
+                  <div class="mc-line"><b>{{ `${row.nights} ${row.nights === 1 ? 'night' : 'nights'}` }}</b><template v-if="acc.bkView"><span class="pill amber" v-if="row.status === 'pending'">Awaiting confirmation</span><span class="pill green" v-else>Confirmed</span></template></div>
+                </div><ViewChevron label="Open owner request" @click.stop="openRow(row)" /></div></td>
               </tr>
-              <tr class="clickable" v-else @click="openRow(row)">
+              <tr class="clickable m-row" v-else @click="openRow(row)">
                 <td class="strong nw">{{ row.bookingNo || row.id }}</td>
                 <td class="nw">{{ row.unitCode || row.unitId || '—' }}</td>
                 <td class="bk-tenant">{{ guestName(row) }}</td>
@@ -134,6 +141,12 @@
                 <td class="num nw" v-if="acc.bkView">{{ row.longTerm ? `${amt(row.monthlyRent)} /M` : paidOf(row) }}</td>
                 <td class="pay-cell" v-if="acc.bkView"><div class="mp-list"><span class="pill" v-for="m in pillMonths(row)" :key="m" :class="MONTH_PAY[monthStatus(row, m)].cls" :title="monthPayTip(row, m)">{{ `${payTag(m)} · ${MONTH_PAY[monthStatus(row, m)].label}` }}</span><span class="muted" v-if="!pillMonths(row).length">—</span></div></td>
                 <td class="chev-col"><ViewChevron label="Open booking" @click.stop="openRow(row)" /></td>
+                <td class="ct-m"><div class="mc"><div class="mc-body">
+                  <div class="mc-top"><span class="mc-title">{{ `${row.bookingNo || row.id} · ${guestName(row)}` }}</span><span class="mc-tags"><span class="pill red" v-if="row.status === 'cancelled'">Cancelled</span><span class="pill amber" v-else-if="row.status === 'pending'">Awaiting payment</span><span class="pill amber" v-else-if="row.earlyTermination?.date">Terminated early</span></span></div>
+                  <div class="mc-sub">{{ `${row.unitCode || row.unitId || '—'} · ${leaseLabel(bookingNights(row))}` }}</div>
+                  <div class="mc-sub">{{ `${dmy(row.arrival)} to ${dmy(row.departure)}` }}</div>
+                  <div class="mc-line" v-if="acc.bkView"><b>{{ row.longTerm ? `RM ${amt(row.monthlyRent)} /month` : `RM ${paidOf(row)}` }}</b><div class="mp-list"><span class="pill" v-for="m in pillMonths(row)" :key="m" :class="MONTH_PAY[monthStatus(row, m)].cls">{{ `${payTag(m)} · ${MONTH_PAY[monthStatus(row, m)].label}` }}</span></div></div>
+                </div><ViewChevron label="Open booking" @click.stop="openRow(row)" /></div></td>
               </tr>
             </template>
             <tr v-show="!shown.length"><td :colspan="9 - (!acc.bkView ? 2 : 0)" class="muted">{{ emptyMsg }}</td></tr>
@@ -151,6 +164,7 @@
 </template>
 
 <script>
+import { screenSize } from '@/lib/phone.js';
 import { leaseLabel, leaseTerm, bookingNights } from '@/lib/lease-term.js';
 // Portfolio › Bookings: offline bookings (stays made outside eZee), for every property or the one picked, with
 // the month payment status of each and the booking drawer.
@@ -193,6 +207,18 @@ const savedView = () => { try { return localStorage.getItem(VIEW_KEY) === 'cards
 export default {
   mixins: [liveMixin],
   components: { PropertyPicker, OptionPicker, MonthPicker, RefreshButton, BookingDrawer, LiveStatus, OwnerRequests },
+  // 4 Dec 2026 (lib/drafts.js): after a reload or update the search, filters and the booking open in the drawer come back
+  // (the drawer keeps its own edits). Property and month are already in the address.
+  draft: {
+    name: 'bookings-list', quiet: true,
+    when() { return !!this.open || !!(this.search || this.leases.length || this.statuses.length || this.monthSel || this.bkFrom || this.bkTo); },
+    save() { return { search: this.search, leases: this.leases, statuses: this.statuses, monthSel: this.monthSel, bkFrom: this.bkFrom, bkTo: this.bkTo, openId: this.open && !this.open.ownerReq ? this.open.id : '' }; },
+    ready() { return !this.loading && !this.bookingsLoading; },
+    restore(d) {
+      Object.assign(this, { search: d.search || '', leases: d.leases || [], statuses: d.statuses || [], monthSel: d.monthSel ?? null, bkFrom: d.bkFrom || '', bkTo: d.bkTo || '' });
+      if (d.openId && !this.open) this.open = this.bookings.find(x => x.id === d.openId) || null;
+    }
+  },
   data() {
     const q = this.$route.query;
     return {
@@ -211,6 +237,9 @@ export default {
     };
   },
   computed: {
+    // 3 Dec 2026 (Khairul): no Table | Cards switch on phones; the saved choice is kept for bigger screens
+    isPhone() { return screenSize.phone; },
+    shownView() { return this.isPhone ? 'table' : this.view; },
     emptyMsg() {
       return this.bookingsLoading ? 'Loading bookings…' : this.search.trim() ? 'No bookings match.' : this.bookings.length ? 'No bookings stay in the months and dates picked. Pick All months, or clear the dates.'
         : 'No bookings yet. They are made from Tenant leads with Create booking, or with + New booking.';

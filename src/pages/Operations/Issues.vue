@@ -33,6 +33,13 @@
           <OptionPicker class="status-pick" v-model="filter" :options="FILTERS.map(f => ({ value: f.key, label: f.label }))" label="Status" />
           <!-- A dashboard link can still open one team's tickets (?tag=); shown as a chip so it can be cleared -->
           <button type="button" class="team-chip" v-if="tagFilter" @click="tagFilter = ''" :aria-label="'Clear team filter ' + tagLabel(tagFilter)">{{ 'Team: ' + tagLabel(tagFilter) }}<span aria-hidden="true">×</span></button>
+            <!-- 4 Dec 2026: reports from the tenant portal (was its own sidebar page), at the right end of the filter row. The number is live. -->
+            <router-link v-if="seesRequests" to="/Operations/tenant-requests" class="btn req-btn" :aria-label="requestsLabel" :title="requestsLabel">
+              <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M21 15a2 2 0 0 1-2 2H7l-4 4V5a2 2 0 0 1 2-2h14a2 2 0 0 1 2 2z"/></svg>
+              Tenant requests
+              <!-- One circle: the number waiting; coral while a tenant's message is unanswered -->
+              <span class="req-n" :class="{ fresh: newMessages }" v-if="requests.length">{{ requests.length }}</span>
+            </router-link>
         </div>
 
         <!-- The list fades and slides a little when the type tab changes -->
@@ -125,8 +132,9 @@
             <div class="locked" v-show="ticket.status !== 'done' && !canComment()">View only. Your role can read this ticket but not comment on it.</div>
             <template v-for="c in newestFirst" :key="c.id">
               <div class="post">
-                <div class="post-head"><Avatar :uid="c.byUid" :name="c.by" :role="c.byRole" :size="24" /><b>{{ c.by }}</b><span class="tag role-tint" :style="roleTint(c.byRole)" v-if="showRole(c.by, c.byRole)">{{ tagLabel(c.byRole) }}</span><span class="when">{{ stamp(c.at) }}</span></div>
+                <div class="post-head"><Avatar :uid="c.fromReview ? '' : c.byUid" :name="c.by" :role="c.byRole" :size="24" /><b>{{ c.by }}</b><span class="tag role-tint" :style="roleTint(c.byRole)" v-if="showRole(c.by, c.byRole)">{{ tagLabel(c.byRole) }}</span><span class="when">{{ stamp(c.at) }}</span><span class="tag" v-if="c.fromReview">Review chat</span></div>
                 <p>{{ c.text }}</p>
+                <PhotoThumbs v-if="c.image" :images="[{ id: c.id, data: c.image }]" />
                 <div class="previews posted" v-show="c.links.length"><template v-for="l in c.links" :key="l.url"><button type="button" class="pv" :title="'Open ' + l.name" @click="$refs.viewer.open({ name: l.name, url: l.url, kind: 'issues' })"><span class="pv-open"><img v-if="thumbs[l.url] && thumbs[l.url] !== 'none'" :src="thumbs[l.url]" alt=""><span class="pv-ico" v-else><Icon :name="fileIcon(l.name)" /></span></span><span class="pv-name">{{ l.name }}</span></button></template></div>
               </div>
             </template>
@@ -134,6 +142,12 @@
           </div>
 
           <div class="stack" style="gap:16px">
+          <!-- 4 Dec 2026 (Khairul): owner visibility directly above Details (was a small link at the bottom of Details).
+               The Owner Portal shows this ticket's progress and files to the owner while the switch is on. -->
+          <button type="button" class="owner-sw" role="switch" v-if="typeOf(ticket) === 'customer'" :class="{ on: !ticket.hideFromOwner }" :aria-checked="String(!ticket.hideFromOwner)" :disabled="busy || !canHideFromOwner()" @click="toggleOwnerView()">
+            <span class="ow-text"><b>{{ ticket.hideFromOwner ? 'Hidden from owner' : 'Shown to owner' }}</b><small>Owner portal</small></span>
+            <span class="ow-track" aria-hidden="true"><i></i></span>
+          </button>
             <div class="card">
               <div class="card-head"><h2>Details</h2></div>
               <!-- 18 Nov 2026 (Khairul): Actions at the top of Details; its menu opens downward -->
@@ -166,8 +180,6 @@
                 <div class="kv"><span>Area</span><span>{{ ticket.area || '—' }}</span></div>
                 <div class="kv"><span>People</span><span class="ppl"><template v-for="p in ticket.assignees" :key="p.uid"><span class="who"><Avatar :uid="p.uid" :name="p.name" role="" :size="20" />{{ p.name }}</span></template><span v-if="!ticket.assignees.length">—</span></span></div>
                 <div class="kv"><span>Drive folder</span><span><a v-if="ticket.driveFolderUrl" :href="ticket.driveFolderUrl" target="_blank" rel="noopener">Open folder</a><template v-else>Made with the first file</template></span></div>
-                <!-- 26 Nov 2026 (Khairul): the Owner Portal shows this ticket's progress to the owner unless it is hidden here -->
-                <div class="kv owner-view"><span>Owner portal</span><span>{{ ticket.hideFromOwner ? 'Hidden from owner' : 'Shown to owner' }}<button type="button" class="link" v-if="canHideFromOwner()" :disabled="busy" @click="toggleOwnerView()">{{ ticket.hideFromOwner ? 'Show' : 'Hide' }}</button></span></div>
               </template>
               <button class="btn" style="width:100%;margin-top:8px" v-show="ticket.status !== 'done' && canUpdate()" @click="openTags()">Edit Department Tags </button>
             <ConfirmReason v-if="reopen" style="margin-top:12px" :title="'Reopen ' + ticket.id + '?'" text="It goes back to In progress. The completion details stay in the audit log." label="Reason" placeholder="e.g. Leak came back" v-model="reopen.reason" confirm-text="Reopen" :busy="busy" @confirm="doReopen()" @cancel="reopen = null" />
@@ -355,7 +367,7 @@
 
     <!-- Confirm complete -->
     <!-- In-house tickets: the simple popup. Customer tickets (18 Nov 2026): what was done, the cost and who fixed it. -->
-    <div class="modal-back" v-show="confirmDone" @click.self="confirmDone = false">
+    <div class="modal-back" v-show="confirmDone" @click.self="confirmDone = false" v-esc="() => { confirmDone = false }">
       <div class="modal" role="dialog" aria-label="Mark completed" style="max-width:440px" v-if="!doneForm">
         <h2>Mark this ticket completed?</h2>
         <p class="help" style="font-size:13px">It will be locked and archived. Nobody can edit it or change tags after this; comments stay open for follow-up.</p>
@@ -405,6 +417,7 @@ import { toast } from '@/lib/toast.js';
 import FileViewer from '@/components/FileViewer.vue';
 // TicketQuote.vue (Quote & invoice card) is no longer used here since 18 Nov 2026 (Expenses > Maintenance replaces it)
 import PeoplePicker from '@/components/PeoplePicker.vue';
+import PhotoThumbs from '@/components/PhotoThumbs.vue';
 import ConfirmReason from '@/components/ConfirmReason.vue';
 import { AREAS, maintenanceStaff, roleStaff, canBill, myMonth, myDay, r3 } from '@/lib/maintenance.js';
 import { ticketFolder } from '@/lib/drive.js';
@@ -412,6 +425,7 @@ import { deleteField } from 'firebase/firestore';
 import { NAV_ICONS } from '@/components/NavIcons.js';
 
 import { liveMixin } from '@/lib/use-live.js';
+import { can } from '@/lib/access.js';
 
 import { syncIssue, maintenanceBoards } from '@/lib/tms.js';
 
@@ -474,10 +488,41 @@ const iBill = canBill(me);
 export default {
   beforeCreate() { TAGS = tagsNow(); },
   mixins: [liveMixin],
-  components: { FormField, Avatar, ComboInput, OptionPicker, UploadFile, FileViewer, PeoplePicker, ConfirmReason },
+  components: { FormField, Avatar, ComboInput, OptionPicker, UploadFile, FileViewer, PeoplePicker, ConfirmReason, PhotoThumbs },
+  // 4 Dec 2026 (lib/drafts.js): after a reload or update these come back: the search and filters, a half-typed New ticket,
+  // and on an open ticket (?id=) the comment being typed (not its picked files) and any open Edit, Tags, Move to On-site,
+  // Mark completed or Delete form. If the ticket changed since, those ticket forms are dropped with a warning.
+  // (The data field `draft` below is the comment box; this option is separate.)
+  draft: {
+    name: 'issues', label: 'the ticket',
+    when() { const d = this.draftOf(); return !!(d.search || d.raise || d.comment || d.edit || d.toCust || d.tagEdit || d.done || d.del); },
+    save() { return this.draftOf(); },
+    stamp(d) {
+      const x = d || this.draftOf();
+      if (!(x.edit || x.toCust || x.tagEdit || x.done || x.del) || !x.ticketId) return '';
+      return this.ticket?.id === x.ticketId ? `${this.ticket.status}:${this.ticket.updatedIso || ''}` : 'gone';
+    },
+    quiet(d) { return !(d.raise || d.comment || d.edit || d.toCust || d.tagEdit || d.done || d.del); },
+    ready() { return !this.loading; },
+    sending() { return this.busy || !!this.draft?.sending; },
+    restore(d) {
+      if (d.search) this.search = d.search;
+      if (d.filter) this.filter = d.filter;
+      if (d.tagFilter != null) this.tagFilter = d.tagFilter;
+      if (d.raise && this.canRaise) { this.openRaise(); Object.assign(this.raise, d.raise, { error: '' }); }
+      if (!this.ticket || this.ticket.id !== d.ticketId) return;
+      if (d.comment) Object.assign(this.draft, d.comment);
+      if (d.edit) { this.openEdit(); Object.assign(this.edit, d.edit, { error: '' }); }
+      else if (d.toCust) { this.openToCustomer(); Object.assign(this.toCust, d.toCust, { error: '' }); }
+      else if (d.tagEdit) { this.openTags(); Object.assign(this.tagEdit, d.tagEdit, { error: '' }); }
+      else if (d.done) { this.openDone(); if (this.doneForm && d.done.form) Object.assign(this.doneForm, d.done.form); }
+      else if (d.del) { this.openDelete(); Object.assign(this.del, d.del, { error: '' }); }
+    },
+    discard() { this.raise = null; this.edit = null; this.toCust = null; this.tagEdit = null; this.confirmDone = false; this.del = null; if (this.draft) { this.draft.text = ''; this.draft.links = []; } }
+  },
   data() {
     return {
-      TAGS, STATUS, FILTERS, TYPE_LABEL, TYPE_ICON, TYPE_TABS, typeTab: readTypeTab(), myRole, canRaise: canWrite, canDelete: isDirector, del: null,
+      seesRequests: can(me, 'tenantRequests.view'), requests: [], TAGS, STATUS, FILTERS, TYPE_LABEL, TYPE_ICON, TYPE_TABS, typeTab: readTypeTab(), myRole, canRaise: canWrite, canDelete: isDirector, del: null,
       menuOpen: false, auditOpen: false, edit: null, boards: [], pmsProps: [], addPick: '', addPickR: '', tickets: [], ticket: null, replies: [], units: [], search: '',
       // The dashboard links here with ?tag= (one team's tickets) and ?filter= (e.g. active = open or in progress).
       filter: FILTERS.some(f => f.key === this.$route.query.filter) ? this.$route.query.filter : (this.$route.query.tag ? 'active' : 'all'),
@@ -503,19 +548,42 @@ export default {
   // ?id= opens a ticket. Opening one or going back changes the address, which remounts the page
   // (Back/Forward included); a message for the next screen travels in history.state.
   async mounted() {
+    this.watchRequests();
     await this.route();
     this.loading = false;
   },
   computed: {
     // 17 Nov 2026: the thread shows the newest comment first, right under the comment box
-    newestFirst() { return [...this.replies].reverse(); }
+    newestFirst() { return [...this.replies].reverse(); },
+    // Requests whose last chat message is the tenant's, so someone still has to answer
+    newMessages() { return this.requests.filter(r => r.chatLast?.from === 'tenant').length; },
+    requestsLabel() { return `Tenant requests: ${this.requests.length} in review, ${this.newMessages} with a new message`; }
   },
   methods: {
+    // Live: the requests waiting for review on my properties. A failure (rules not published) just leaves 0.
+    watchRequests() {
+      if (!this.seesRequests) return;
+      this.live('requests', scoped(query(collection(db, 'tenantRequests'), where('status', '==', 'review'), limit(200))), rows => { this.requests = rows; },
+        { onError: e => console.warn('Tenant requests count:', e.code || e.message) });
+    },
     tagLabel,   // saved tag word -> what is shown ("Finance" shows as Accounting)
     // Summary cards: set the list's filter (if any) and scroll to it.
     kpiGo(key, ref = 'list') { if (key) this.filter = key; this.$nextTick(() => this.$refs[ref]?.scrollIntoView({ behavior: 'smooth', block: 'start' })); },
     roleTint,
     newDraft() { return { text: '', links: [], files: [], adding: false, linkName: '', linkUrl: '', error: '', sending: null }; },
+    // 4 Dec 2026: what the page keeps after a reload (the draft option above); only parts that have something in them
+    draftOf() {
+      const strip = o => { if (!o) return null; const { error, ...rest } = o; return rest; };
+      const r = this.raise, c = this.draft;
+      return {
+        search: this.search, filter: this.filter, tagFilter: this.tagFilter, ticketId: this.ticket?.id || '',
+        raise: r && (r.title.trim() || r.body.trim() || r.unit.trim() || r.property.trim() || (r.links || []).length) ? strip(r) : null,
+        comment: this.ticket && c && (c.text.trim() || (c.links || []).length) ? { text: c.text, links: c.links } : null,
+        edit: this.ticket ? strip(this.edit) : null, toCust: this.ticket ? strip(this.toCust) : null, tagEdit: this.ticket ? strip(this.tagEdit) : null,
+        done: this.ticket && this.confirmDone ? { form: this.doneForm } : null,
+        del: this.ticket && this.del?.reason?.trim() ? strip(this.del) : null
+      };
+    },
     async route() {
       const id = this.$route.query.id;
       try {
@@ -1250,6 +1318,10 @@ export default {
     .modal .add-role :deep(.op-btn) { width: 100% !important; min-height: 2.5rem; color: var(--text); }
     .add-role :deep(.op-val) { max-width: none; }
     .add-role :deep(.op-pop) { max-width: none; width: 100%; }
+        .req-btn { display: inline-flex; align-items: center; justify-content: center; gap: 0.5rem; text-decoration: none; }
+    .req-btn svg { width: 1.0625rem; height: 1.0625rem; fill: none; stroke: currentColor; stroke-width: 2; stroke-linejoin: round; color: var(--muted); }
+    .req-n { min-width: 1.25rem; padding: 0 0.375rem; border-radius: 62.4375rem; background: var(--chip); color: var(--text); font-size: 0.75rem; font-weight: 700; line-height: 1.25rem; text-align: center; }
+    .req-n.fresh { background: var(--accent); color: #fff; }
     .back-link { display: inline-block; margin-bottom: 0.5rem; font-size: 0.8125rem; font-weight: 600; color: var(--accent); text-decoration: none; }
     .back-link:hover { text-decoration: underline; }
     .acts { position: relative; }
@@ -1266,7 +1338,7 @@ export default {
     .kpis.k3 { grid-template-columns: repeat(3, minmax(0,1fr)); }
     /* Ticket type (6 Nov 2026): tabs with counts, a badge on every row, and the choice when raising */
     /* Type switch: three equal tabs; the white pill (thumb) slides under the picked one */
-    .type-seg { --i: 0; position: relative; display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); flex: none; width: 22.5rem; height: 2.5rem;
+    .type-seg { --i: 0; position: relative; display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); flex: none; width: 20rem; height: 2.5rem;
       padding: 0.1875rem; border-radius: 0.625rem; background: var(--chip); border: 1px solid var(--border); box-sizing: border-box; }
     .type-thumb { position: absolute; top: 0.1875rem; bottom: 0.1875rem; left: 0.1875rem; width: calc((100% - 0.375rem) / 3); border-radius: 0.4375rem;
       background: var(--surface); box-shadow: 0 1px 3px rgba(0,0,0,.12), 0 0 0 1px var(--border);
@@ -1312,12 +1384,13 @@ export default {
     .type-pick button.on { border-color: var(--accent); background: var(--accent-soft); }
     .type-pick button.on b { color: var(--accent); }
     .iss-tools { display: flex; gap: 0.625rem; flex-wrap: wrap; align-items: center; margin-bottom: 1rem; }
-    .iss-tools .input.search { flex: 1 1 240px; max-width: 22.5rem; height: 2.5rem; }
+    .iss-tools .input.search { flex: 1 1 12rem; max-width: 18rem; height: 2.5rem; }
+    .iss-tools .req-btn { height: 2.5rem; margin-left: auto; white-space: nowrap; }
     .team-chip { display: inline-flex; align-items: center; gap: 0.5rem; height: 2rem; padding: 0 0.625rem 0 0.75rem; border-radius: 62.4375rem; border: 1px solid var(--border);
       background: var(--accent-soft); color: var(--accent); font: inherit; font-size: 0.7812rem; font-weight: 600; cursor: pointer; }
     .team-chip span { font-size: 0.9375rem; line-height: 1; }
     .iss-tools :deep(.op-btn) { height: 2.5rem; }
-    @media (max-width: 640px) { .type-seg { width: 100%; } .iss-tools .input.search { max-width: none; } }
+    @media (max-width: 640px) { .type-seg { width: 100%; } .iss-tools .input.search { max-width: none; } .iss-tools .req-btn { width: 100%; margin-left: 0; } }
     @media (max-width: 480px) { .type-pick { grid-template-columns: 1fr; } }
     .last-up span { display: block; }
     .last-up small { display: block; color: var(--muted); font-size: 0.75rem; margin-top: 0.125rem; max-width: 10rem; overflow: hidden; text-overflow: ellipsis; }
@@ -1398,10 +1471,17 @@ export default {
     .side-note { color: var(--muted); font-size: 0.6875rem; margin-top: 0.625rem; }
     .modal .field { margin-bottom: 0.75rem; }
     /* 24 Nov 2026: the three summary cards stay side by side on half screen; phones show them two per row (app.css) */
-.kv.owner-view { align-items: baseline; }
-.kv.owner-view span:first-child { white-space: nowrap; }
-.kv.owner-view .link { margin-left: 0.625rem; padding: 0; border: 0; background: none; font: inherit; font-weight: 600; color: var(--accent); cursor: pointer; }
-.kv.owner-view .link:hover { text-decoration: underline; }
-.kv.owner-view .link:disabled { opacity: .5; cursor: default; }
+.owner-sw { display: flex; width: 100%; align-items: center; justify-content: space-between; gap: 0.875rem; min-height: 3rem; padding: 0.5rem 0.875rem; border: 1px solid var(--line); border-radius: 0.75rem; background: var(--surface, #fff); color: var(--text); font: inherit; text-align: left; cursor: pointer; }
+.owner-sw:hover:not(:disabled) { border-color: var(--accent); }
+.owner-sw:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+.owner-sw:disabled { cursor: default; opacity: .65; }
+.ow-text { display: grid; line-height: 1.3; }
+.ow-text b { font-size: 0.875rem; }
+.ow-text small { font-size: 0.75rem; color: var(--muted); }
+.ow-track { position: relative; flex: none; width: 2.625rem; height: 1.5rem; border-radius: 62.4375rem; background: var(--border); transition: background .2s ease; }
+.ow-track i { position: absolute; top: 0.1875rem; left: 0.1875rem; width: 1.125rem; height: 1.125rem; border-radius: 50%; background: #fff; box-shadow: 0 1px 3px rgba(0,0,0,.3); transition: transform .2s ease; }
+.owner-sw.on .ow-track { background: var(--accent); }
+.owner-sw.on .ow-track i { transform: translateX(1.125rem); }
+@media (prefers-reduced-motion: reduce) { .ow-track, .ow-track i { transition: none; } }
 .kv .late { color: var(--danger, #c0392b); font-weight: 600; }
 </style>

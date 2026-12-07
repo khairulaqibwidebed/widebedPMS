@@ -13,14 +13,14 @@
       <OptionPicker v-model="source" :options="[{ value: 'all', label: 'All sources' }, ...SOURCES.map(s => ({ value: s, label: s }))]" label="Source" />
       <OptionPicker v-model="property" :options="[{ value: 'all', label: 'All properties' }, ...propertyList.map(p => ({ value: p, label: p }))]" label="Property" searchable />
       <span class="lb-fill"></span>
-      <div class="seg lb-view" role="group" aria-label="View">
+      <div class="seg lb-view" role="group" aria-label="View" v-if="!isPhone">
         <button type="button" :class="{ on: view === 'table' }" :aria-pressed="view === 'table'" @click="setView('table')">Table</button>
         <button type="button" :class="{ on: view === 'cards' }" :aria-pressed="view === 'cards'" @click="setView('cards')">Cards</button>
       </div>
     </div>
 
     <!-- Table (default) -->
-    <section class="card" v-if="view === 'table'">
+    <section class="card" v-if="shownView === 'table'">
       <Paged :items="shown" v-slot="{ pageRows }">
         <div class="table-wrap">
           <table class="table lb-table">
@@ -99,6 +99,7 @@
 // Owner Leads list (13 Nov 2026, Khairul: Owner Leads and Listing Flow are one page). Every lead: the TMS Owner Leads
 // board cards and website chat leads (1 Dec 2026) not started yet (New, with Start) and every listing. Table by default, or Cards; the choice is remembered
 // in this browser (wb.ownerLeadsView). Every status shows; the status cards and filters narrow the list.
+import { screenSize } from '@/lib/phone.js';
 import { LEAD_STATUS, LEAD_KEYS, SOURCES, matches, full, listingLink, loadContact, loadWebLeadContact, stageText, stagesFor, stageDoneOf } from '@/lib/owner-leads.js';
 import OptionPicker from '@/components/OptionPicker.vue';
 
@@ -112,8 +113,14 @@ export default {
   // canStart = TMS cards (Directors and Procurement); canStartWeb = website leads (anyone who edits Owner Leads)
   props: { rows: { type: Array, default: () => [] }, listings: { type: Array, default: () => [] }, loading: Boolean, busy: Boolean, canSeeContact: Boolean, canStart: Boolean, canStartWeb: Boolean },
   emits: ['start'],
+  // 4 Dec 2026 (lib/drafts.js): search and filters come back after a reload or update
+  draft: { name: 'leads-board', quiet: true, keys: ['search', 'status', 'source', 'property'],
+    when() { return !!(this.search || this.status !== 'all' || this.source !== 'all' || this.property !== 'all'); } },
   data() { return { LEAD_STATUS, LEAD_KEYS, SOURCES, HINTS, view: readView(), search: '', status: 'all', source: 'all', property: 'all', contacts: {} }; },
   computed: {
+    // 3 Dec 2026 (Khairul): no Table | Cards switch on phones; the saved choice is kept for bigger screens
+    isPhone() { return screenSize.phone; },
+    shownView() { return this.isPhone ? 'cards' : this.view; },
     byId() { return new Map(this.listings.map(l => [l.id, l])); },
     withListing() { return this.rows.map(r => ({ ...r, listing: r.listingId ? this.byId.get(r.listingId) || null : null })); },
     propertyList() { return [...new Set(this.rows.map(r => r.property).filter(Boolean))].sort(); },

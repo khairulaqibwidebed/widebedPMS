@@ -1,6 +1,6 @@
 <template>
   <main class="content soft-page">
-    <div class="page-head"><div><h1>Raise a staff complaint</h1><div class="sub">Sent to HR</div></div><button class="btn btn-primary" type="button" @click="showMine = true">My complaints{{ list.length ? ` (${list.length})` : '' }}</button></div>
+    <div class="page-head"><div><h1>Raise a Complaint</h1><div class="sub">Sent to HR</div></div><button class="btn btn-primary" type="button" @click="showMine = true">My complaints{{ list.length ? ` (${list.length})` : '' }}</button></div>
     <div class="notice error" v-show="loadErr">{{ loadErr }}</div>
     <div>
       <section class="card">
@@ -29,7 +29,12 @@
           <button type="button" class="cp-x" aria-label="Close" @click="closeMine">×</button>
         </div>
         <div class="notice error" v-show="actErr">{{ actErr }}</div>
-        <div class="cp-split">
+          <!-- 3 Dec 2026 (Khairul): phones show one side at a time, so the chat gets the whole screen -->
+          <div class="seg cp-seg" role="group" aria-label="Show">
+            <button type="button" :class="{ on: mTab === 'details' }" :aria-pressed="String(mTab === 'details')" @click="mTab = 'details'">Details</button>
+            <button type="button" :class="{ on: mTab === 'chat' }" :aria-pressed="String(mTab === 'chat')" @click="showChat">Chat</button>
+          </div>
+        <div class="cp-split" :class="'m-' + mTab">
           <div class="cp-left">
             <div class="kv"><span>Sent</span><span>{{ open.date + (open.anonymous ? ' · anonymously' : '') }}</span></div>
             <div class="kv"><span>Status</span><span><span class="pill" :class="(STATUS[open.status] || STATUS.new)[1]">{{ (STATUS[open.status] || STATUS.new)[0] }}</span></span></div>
@@ -52,10 +57,15 @@
         <table class="table">
           <thead><tr><th>Ref</th><th>Date</th><th>Subject</th><th>Sent as</th><th>Status</th></tr></thead>
           <tbody>
-            <tr class="clickable" v-for="c in pageRows" :key="c.id" @click="view(c)"><td>{{ c.ref }}</td><td>{{ c.date }}</td><td>{{ c.subject }}</td>
+            <tr class="clickable m-row" v-for="c in pageRows" :key="c.id" @click="view(c)"><td>{{ c.ref }}</td><td>{{ c.date }}</td><td>{{ c.subject }}</td>
               <td>{{ c.anonymous ? 'Anonymous' : myName }}</td>
               <td><span class="pill" :class="(STATUS[c.status] || STATUS.new)[1]">{{ (STATUS[c.status] || STATUS.new)[0] }}</span>
-                <div class="help" v-if="c.readAt?.toDate">{{ 'Read ' + c.readAt.toDate().toLocaleDateString('en-GB', { day: 'numeric', month: 'short', year: 'numeric' }) }}</div></td></tr>
+                <div class="help" v-if="c.readAt?.toDate">{{ 'Read ' + c.readAt.toDate().toLocaleDateString('en-GB', { day: 'numeric', month: 'short', year: 'numeric' }) }}</div></td>
+              <td class="ct-m"><div class="mc-body">
+                <div class="mc-top"><span class="mc-title">{{ c.subject || c.ref }}</span><span class="mc-tags"><span class="pill" :class="(STATUS[c.status] || STATUS.new)[1]">{{ (STATUS[c.status] || STATUS.new)[0] }}</span></span></div>
+                <div class="mc-sub">{{ `${c.ref} · ${c.date} · ${c.anonymous ? 'Anonymous' : myName}` }}</div>
+                <div class="mc-sub" v-if="c.readAt?.toDate">{{ 'Read ' + c.readAt.toDate().toLocaleDateString('en-GB', { day: 'numeric', month: 'short', year: 'numeric' }) }}</div>
+              </div></td></tr>
             <SkeletonRows v-if="loading && !list.length" table :cols="5" />
             <tr v-show="!loading && !list.length"><td colspan="5" class="muted">You haven't sent any complaints.</td></tr>
           </tbody>
@@ -85,8 +95,12 @@ const me = useSession();
 export default {
   mixins: [liveMixin],
   components: { PhotoPicker, PhotoThumbs, ComplaintChat, ComplaintDocs },
+  // 4 Dec 2026 (lib/drafts.js): the subject, details and "anonymous" tick come back after a reload or update.
+  // Photos and documents picked can't come back.
+  draft: { name: 'raise-complaint', label: 'your complaint', keys: ['subject', 'details', 'anonymous'],
+    when() { return !!(this.subject.trim() || this.details.trim()); }, sending() { return this.busy; } },
   data() {
-    return { STATUS, open: null, images: [], photos: [], actErr: '', myName: me.name || 'With my name', list: [], showMine: false, loading: true, loadErr: '', busy: false, subject: '', details: '', anonymous: false, files: [], docs: [], DOC_ACCEPT, MAX_DOCS, DOC_MAX_MB, err: '', okMsg: '' };
+    return { mTab: 'details', STATUS, open: null, images: [], photos: [], actErr: '', myName: me.name || 'With my name', list: [], showMine: false, loading: true, loadErr: '', busy: false, subject: '', details: '', anonymous: false, files: [], docs: [], DOC_ACCEPT, MAX_DOCS, DOC_MAX_MB, err: '', okMsg: '' };
   },
   mounted() {
     let first = true;
@@ -98,6 +112,11 @@ export default {
     });
   },
   methods: {
+    // The chat was hidden while Details showed, so jump to the newest message when it opens
+    showChat() {
+      this.mTab = 'chat';
+      this.$nextTick(() => { const el = this.$el.parentElement?.querySelector('.cp-modal .lc-msgs'); if (el) el.scrollTop = el.scrollHeight; });
+    },
     // Live (6 Nov 2026): HR's status changes show without a refresh. Named ones by fromId; anonymous ones from this
     // browser's saved refs (one small listener each). Called again after sending an anonymous one, to add its ref.
     load(after) {
@@ -114,7 +133,7 @@ export default {
     closeMine() { this.showMine = false; this.open = null; },
     async view(c) {
       // HR's replies show live inside ComplaintChat (6 Nov 2026); it stops listening when the window closes
-      this.open = c; this.images = []; this.actErr = '';
+      this.mTab = 'details'; this.open = c; this.images = []; this.actErr = '';
     },
     // Photos sent with the complaint (ComplaintChat passes them up)
     photosOf() { return this.images; },
@@ -173,4 +192,17 @@ export default {
     .back { margin-bottom: 10px; height: 30px; padding: 0 10px; font-size: 12px; }
     .who-cell { display: inline-flex; align-items: center; gap: 8px; }
     .detail { white-space: pre-wrap; font-size: 13px; background: var(--hover); border: 1px solid var(--line); border-radius: 8px; padding: 12px; }
+    .cp-seg { display: none; }
+    /* 3 Dec 2026: phones: full-screen window, Details | Chat, the message box stays at the bottom */
+    @media (max-width: 600px) {
+      .cp-modal { height: 100vh !important; height: 100dvh !important; min-height: 0 !important; overflow: hidden; padding-bottom: 0; }
+      .cp-head h2 { overflow-wrap: anywhere; }
+      .cp-seg { display: grid; flex: none; margin-bottom: 12px; }
+      .cp-split { display: flex; flex-direction: column; flex: 1 1 auto; min-height: 0; gap: 0; }
+      .cp-left { flex: 1 1 auto; min-height: 0; overflow-y: auto; padding: 0 0 20px; }
+      .cp-split > .lc { flex: 1 1 auto; min-height: 0 !important; margin-bottom: max(12px, env(safe-area-inset-bottom, 0px)); }
+      .cp-split > .lc :deep(.lc-msgs) { max-height: none !important; }
+      .cp-split.m-details > .lc { display: none; }
+      .cp-split.m-chat > .cp-left { display: none; }
+    }
 </style>
