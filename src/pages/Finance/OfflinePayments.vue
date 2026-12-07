@@ -1388,11 +1388,41 @@ export default {
     async applyStatus(r, v, extra = {}, more = []) {
       if (r.isGroup) { let ok = true; for (const x of r.members) if (x.status !== v || extra.remarks) ok = (await this.applyStatus(x, v, extra, more)) && ok; return ok; }
       const me = useSession();
-      await this.patch(r, { ...extra, status: v, verifiedByName: v === 'Pending' ? '' : me.name, verifiedDate: v === 'Pending' ? '' : today() }, 'status', r.status, more);
+      const data = { ...extra, status: v, verifiedByName: v === 'Pending' ? '' : me.name, verifiedDate: v === 'Pending' ? '' : today() };
+      if (v === 'Checked' && this.tenantBillsWaiting(r)) await this.checkTenantBills(r, data, more);
+      else await this.patch(r, data, 'status', r.status, more);
       if (r.status !== v) return false;   // not saved (the error is shown)
       if (v === 'Unknown') this.tellOperations(r);
       if (v === 'Checked') this.tellFiller(r, me);
       return true;
+    },
+    // 7 Dec 2026 (Khairul): a tenant's utility bill payment from the tenant portal (OwnerPortal api/_bills.js) comes in Pending
+    // with tenantBills [{ billId, amount }] and an empty Utilities part, so the bills stay Unpaid. Checked links it to those bills
+    // in the same save (each capped at what the bill still has left, read fresh), and the bills turn Paid or Partly paid.
+    // After that it is an ordinary payment that pays bills (edit or delete it as usual).
+    tenantBillsWaiting(r) { return Array.isArray(r.tenantBills) && r.tenantBills.length > 0 && !(r.billIds || []).length; },
+    async checkTenantBills(r, data, more = []) {
+      this.error = ''; this.done = '';
+      const me = useSession();
+      try {
+        const now = {};
+        for (const x of r.tenantBills) {
+          const s = await getDoc(doc(db, 'utilityBills', String(x.billId || '')));
+          if (!s.exists()) continue;   // removed since: that part stays in the payment, not on a bill
+          const b = billOf(s.id, s.data()), a = r2(Math.min(r2(x.amount), b.left));
+          if (a > 0) now[b.id] = r2((now[b.id] || 0) + a);
+        }
+        const bills = Object.entries(now).map(([billId, amount]) => ({ billId, amount }));
+        const upd = { ...data, parts: [{ type: 'utilities', amount: r2(r.amount), bills }], billIds: bills.map(x => x.billId), billsAt: serverTimestamp() };
+        const batch = writeBatch(db);
+        if (bills.length) await linkBills(batch, r.id, {}, now);
+        batch.update(doc(db, 'offlinePayments', r.id), upd);
+        audit(batch, me, { action: 'offlinePayment.update', entity: `offlinePayments/${r.id}`, propertyId: r.propertyId || null,
+          changes: [{ field: 'status', old: r.status, new: data.status }, { field: 'utilities', old: '', new: bills.map(x => `${x.billId} ${x.amount.toFixed(2)}`).join(', ') }, ...more] });
+        await batch.commit();
+        Object.assign(r, upd, { billsAt: Timestamp.now() });
+        toast(bills.length ? `Checked. Linked to ${bills.length === 1 ? 'its utility bill' : bills.length + ' utility bills'}.` : 'Checked. The bills were already paid or removed, so none were changed.');
+      } catch (e) { this.error = friendlyError(e, 'check the payment'); }
     },
     // Checked: the person who filled in an Unknown payment (Operations) hears that Finance checked it (3 Nov 2026)
     tellFiller(r, me) {

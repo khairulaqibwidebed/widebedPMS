@@ -1,7 +1,9 @@
 // Branch payment settings (2 Dec 2026, Khairul): each branch's company QR, account name and cleaning price per unit type.
 // Set on Settings > Branch Management > a branch > Payment. Used by the tenant portal cleaning (OwnerPortal api/_cleaning.js reads them
 // with the server key). Stored apart from the branch record, which is read on every page load:
-//   branchPay/{branchId}           { accountName, prices: [{ type, amount }], hasQr, updatedBy, updatedByName, updatedAt }
+//   branchPay/{branchId}           { accountName, bankName, accountNo, prices: [{ type, amount }], hasQr, updatedBy, updatedByName, updatedAt }
+// 7 Dec 2026 (Khairul): bankName and accountNo added for tenant portal utility bills (tenants pay by QR or bank transfer, then
+// upload the receipt). Rules Draft 1.39.
 //   branchPay/{branchId}/files/qr  { data: 'data:image/png;base64,...', updatedBy, updatedAt }   (the QR picture, shrunk here first)
 // The unit types listed are every type in the PMS (Portfolio's list, plus types added there later: config/unitTypes), plus
 // "Type not set". A type with no saved price uses the starting price: Studio, 1 and 2 bedrooms RM 100; 3+ bedrooms, Dual key
@@ -40,11 +42,11 @@ const r2 = v => Math.round(v * 100) / 100;
 // [{ type, amount }] -> { typeKey: amount }
 export const priceMap = list => Object.fromEntries((Array.isArray(list) ? list : []).filter(x => x && x.type).map(x => [typeKey(x.type), Number(x.amount)]));
 
-// { accountName, prices: [{ type, amount }], hasQr, updatedByName, saved }
+// { accountName, bankName, accountNo, prices: [{ type, amount }], hasQr, updatedByName, saved }
 export async function loadBranchPay(id) {
   const s = await getDoc(doc(db, 'branchPay', id));
   const d = s.exists() ? s.data() : {};
-  return { accountName: d.accountName || '', prices: Array.isArray(d.prices) ? d.prices : [], hasQr: !!d.hasQr, updatedByName: d.updatedByName || '', saved: s.exists() };
+  return { accountName: d.accountName || '', bankName: d.bankName || '', accountNo: d.accountNo || '', prices: Array.isArray(d.prices) ? d.prices : [], hasQr: !!d.hasQr, updatedByName: d.updatedByName || '', saved: s.exists() };
 }
 // The QR picture as a data URL, '' when none
 export async function loadBranchQr(id) {
@@ -66,11 +68,12 @@ export async function loadQrFlags() {
 }
 
 // rows: [{ type, amount }] (every type on the tab). qr: undefined = leave the picture, '' = remove it, a data URL = the new picture
-export async function saveBranchPay(me, id, { accountName, rows, qr, hasQr }) {
+export async function saveBranchPay(me, id, { accountName, bankName, accountNo, rows, qr, hasQr }) {
   const b = writeBatch(db), who = { updatedBy: me.user.uid, updatedAt: serverTimestamp() };
   const prices = rows.filter(x => x.type && x.amount !== '' && Number(x.amount) >= 0).slice(0, 60).map(x => ({ type: String(x.type).slice(0, 60), amount: r2(Number(x.amount)) }));
   const keep = qr === undefined ? !!hasQr : !!qr;
-  b.set(doc(db, 'branchPay', id), { accountName: String(accountName || '').trim().slice(0, 100), prices, hasQr: keep, ...who, updatedByName: (me.name || '').slice(0, 120) });
+  b.set(doc(db, 'branchPay', id), { accountName: String(accountName || '').trim().slice(0, 100), bankName: String(bankName || '').trim().slice(0, 60),
+    accountNo: String(accountNo || '').replace(/[^0-9-]/g, '').slice(0, 30), prices, hasQr: keep, ...who, updatedByName: (me.name || '').slice(0, 120) });
   if (qr) b.set(doc(db, 'branchPay', id, 'files', 'qr'), { data: qr, ...who });
   else if (qr === '') b.delete(doc(db, 'branchPay', id, 'files', 'qr'));
   await b.commit();
