@@ -39,7 +39,7 @@
             <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="3"/><path d="M19.4 15a1.65 1.65 0 0 0 .33 1.82l.06.06a2 2 0 1 1-2.83 2.83l-.06-.06a1.65 1.65 0 0 0-1.82-.33 1.65 1.65 0 0 0-1 1.51V21a2 2 0 1 1-4 0v-.09A1.65 1.65 0 0 0 9 19.4a1.65 1.65 0 0 0-1.82.33l-.06.06a2 2 0 1 1-2.83-2.83l.06-.06a1.65 1.65 0 0 0 .33-1.82 1.65 1.65 0 0 0-1.51-1H3a2 2 0 1 1 0-4h.09A1.65 1.65 0 0 0 4.6 9a1.65 1.65 0 0 0-.33-1.82l-.06-.06a2 2 0 1 1 2.83-2.83l.06.06a1.65 1.65 0 0 0 1.82.33H9a1.65 1.65 0 0 0 1-1.51V3a2 2 0 1 1 4 0v.09a1.65 1.65 0 0 0 1 1.51 1.65 1.65 0 0 0 1.82-.33l.06-.06a2 2 0 1 1 2.83 2.83l-.06.06a1.65 1.65 0 0 0-.33 1.82V9a1.65 1.65 0 0 0 1.51 1H21a2 2 0 1 1 0 4h-.09a1.65 1.65 0 0 0-1.51 1z"/></svg></RouterLink></div></div>
       <p class="card-intro">Every daily, monthly and yearly stay, from Tenant leads or + New booking.</p>
       <div class="toolbar" ref="bookList">
-        <input class="input" type="search" placeholder="Search booking no., unit, tenant name or ID" v-model="search" aria-label="Search booking">
+        <input class="input" type="search" placeholder="Search booking no., unit, tenant, owner or eZee no." v-model="search" aria-label="Search booking">
         <span class="mm-wrap"><button type="button" class="select" @click="drOpen = !drOpen" aria-haspopup="dialog" :aria-expanded="drOpen">{{ dateLabel }}</button>
           <template v-if="drOpen"><div class="mm-back" @click="drOpen = false"></div>
             <div class="mm-pop dr-pop" role="dialog" aria-label="Stay dates">
@@ -303,7 +303,8 @@ export default {
       const own = this.ownerRows.filter(x => (!S.length || (S.includes('owner') && x.status === 'pending')) && (q || this.inPicked(x)) && (!L.length || L.includes(term(x)))
         && (!q || [x.unitCode, x.ownerName, 'owner'].some(v => (v || '').toLowerCase().includes(q))));
       return list.filter(x => (q || this.inPicked(x)) && (!L.length || L.includes(term(x)))
-        && (!q || [x.id, x.unitCode, x.tenantId, x.ezeeReservationNo, this.names[x.id]].some(v => (v || '').toLowerCase().includes(q)))).concat(own)
+        // 7 Dec 2026: the booking no. too (T-027, DM-015), which the box says it searches; it was missing
+        && (!q || [x.bookingNo, x.id, x.unitCode, x.tenantId, x.ezeeReservationNo, this.names[x.id]].some(v => String(v || '').toLowerCase().includes(q)))).concat(own)
         .sort(this.sortBy === 'created' ? (a, b) => msOf(b.createdAt) - msOf(a.createdAt) : (a, b) => (b.arrival || '').localeCompare(a.arrival || ''));
     }
   },

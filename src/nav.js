@@ -5,7 +5,7 @@
 // were unticked from, plus pages they were ticked for on Staff accounts (lib/access.js).
 //
 // 3 Dec 2026 (Khairul): one group order for every role: Dashboard and Issues on top, then Self Service, Performance, Portfolio, Sales & Leasing,
-// Site Ops, Accounting, Staff Center, Company Settings (was 6 Nov 2026: Portfolio, Leads, Accounting, Performance, Playbook, HR, ...).
+// Site Ops, Accounting, Staff Center, Company Settings. 7 Dec 2026 (Khairul): Performance moved down to sit under Accounting (was 6 Nov 2026: Portfolio, Leads, Accounting, Performance, Playbook, HR, ...).
 // Tickable pages a role can't view are dropped by navFor(), so one list can serve several roles.
 import { can, navPerm } from './lib/access.js';
 import { canAircon, AIRCON_PATH } from './lib/aircon.js';
@@ -74,23 +74,23 @@ const HR_HR = G('Staff Center', 'idCard', [P('Announcements', '/HR/announcements
 export const TOP_ONLY = ['/Settings/roles', '/Settings/brand-logos', '/Settings/audit-log'];
 
 export const NAV = {
-  finance: [TOP, MY_WORK, PERFORMANCE, PORTFOLIO, LEADS, OPERATIONS, ACCOUNTING, HR_STAFF],
-  director: [TOP, MY_WORK, PERFORMANCE_ADMIN, PORTFOLIO, LEADS_DIR, OPERATIONS, ACCOUNTING_DIR, HR_DIR,
+  finance: [TOP, MY_WORK, PORTFOLIO, LEADS, OPERATIONS, ACCOUNTING, PERFORMANCE, HR_STAFF],
+  director: [TOP, MY_WORK, PORTFOLIO, LEADS_DIR, OPERATIONS, ACCOUNTING_DIR, PERFORMANCE_ADMIN, HR_DIR,
     G('Company Settings', 'settings', [P('Staff Accounts', '/Settings/staff', 'users'), P('Roles', '/Settings/roles', 'userCog'), P('Brand Logos', '/Settings/brand-logos', 'image'), P('Audit Log', '/Settings/audit-log', 'history')])],
   // Portfolio is view-only for Operations, Procurement and Marketing (no fees, payouts or owner contact details).
-  operations: [TOP, MY_WORK, PERFORMANCE, PORTFOLIO, LEADS, OPERATIONS, HR_STAFF],
+  operations: [TOP, MY_WORK, PORTFOLIO, LEADS, OPERATIONS, PERFORMANCE, HR_STAFF],
   // IT and HR: no Agreements (6 Nov 2026). Pages ticked for them still show (navFor below).
-  it: [TOP, MY_WORK, PERFORMANCE, OPERATIONS, HR_STAFF],
-  hr: [TOP, MY_WORK, PERFORMANCE_ADMIN, OPERATIONS, HR_HR,
+  it: [TOP, MY_WORK, OPERATIONS, PERFORMANCE, HR_STAFF],
+  hr: [TOP, MY_WORK, OPERATIONS, PERFORMANCE_ADMIN, HR_HR,
     G('Company Settings', 'settings', [P('Staff Accounts', '/Settings/staff', 'users'), P('Audit Log', '/Settings/audit-log', 'history')])],
-  procurement: [TOP, MY_WORK, PERFORMANCE, PORTFOLIO, LEADS, OPERATIONS, HR_STAFF],
-  marketing: [TOP, MY_WORK, PERFORMANCE, PORTFOLIO, LEADS, OPERATIONS, HR_STAFF],
+  procurement: [TOP, MY_WORK, PORTFOLIO, LEADS, OPERATIONS, PERFORMANCE, HR_STAFF],
+  marketing: [TOP, MY_WORK, PORTFOLIO, LEADS, OPERATIONS, PERFORMANCE, HR_STAFF],
   // Housekeeping (17 Nov 2026): like IT to start; pages ticked for them are added by navFor()
-  housekeeping: [TOP, MY_WORK, PERFORMANCE, OPERATIONS, HR_STAFF]
+  housekeeping: [TOP, MY_WORK, OPERATIONS, PERFORMANCE, HR_STAFF]
 };
 
 // Roles made on the Roles page start from this list (Agreements kept, as before); the pages they were ticked for are added by navFor().
-NAV.custom = [TOP, MY_WORK, PERFORMANCE, LEADS, OPERATIONS, HR_STAFF];
+NAV.custom = [TOP, MY_WORK, LEADS, OPERATIONS, PERFORMANCE, HR_STAFF];
 const navOf = role => NAV[role] || NAV.custom;
 
 // Where a role lands after signing in: the Dashboard if they have one, otherwise the first page in their sidebar.

@@ -1,4 +1,7 @@
 rules_version = '2';
+// Draft 1.39, 7 Dec 2026 (Khairul): Tenant portal utility bills. branchPay/{id} may also hold bankName (60) and accountNo (30)
+//   (Settings > Branch Management > Payment), shown to tenants paying a bill by bank transfer. Nothing else changes: the portal
+//   writes the tenant's payment with the server key, and Accounting's Checked links it to the bills under the Draft 1.03 rules.
 // Draft 1.38, 4 Dec 2026 (Khairul): Tenant requests now need the new tick: tenantRequests.view reads, tenantRequests.edit
 //   replies, accepts and declines (own properties; Directors all). Operations have both in their preset.
 // Draft 1.37, 4 Dec 2026 (Khairul): Tenant requests. New tenantRequests/{id} and its chat: a tenant's report is reviewed by
@@ -369,8 +372,9 @@ service cloud.firestore {
       function bpEdit() { return can('driveFolders.edit') && (!isBD() || id in myBranches()); }
       allow read: if anyStaff();
       allow create, update: if bpEdit()
-        && newKeysOnly(['accountName', 'prices', 'hasQr', 'updatedBy', 'updatedByName', 'updatedAt'])
+        && newKeysOnly(['accountName', 'bankName', 'accountNo', 'prices', 'hasQr', 'updatedBy', 'updatedByName', 'updatedAt'])
         && sMax(request.resource.data.accountName, 100)
+        && sMax(request.resource.data.get('bankName', ''), 60) && sMax(request.resource.data.get('accountNo', ''), 30)
         && lMax(request.resource.data.prices, 60) && request.resource.data.hasQr is bool
         && request.resource.data.updatedBy == request.auth.uid && request.resource.data.updatedAt == request.time;
       allow delete: if false;

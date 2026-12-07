@@ -1,5 +1,5 @@
 <template>
-  <main class="content">
+  <main class="content" :class="{ 'rd-page': id && req }">
     <div class="loading-bar" v-show="loading || busy"></div>
     <div class="notice error" v-if="error">{{ error }}</div>
 
@@ -41,35 +41,35 @@
 
     <!-- ===== One request ===== -->
     <template v-else>
-      <div class="page-head">
+      <div class="page-head rd-head">
         <div>
           <a class="back-link" href="#" @click.prevent="open('')">← All requests</a>
-          <h1 v-if="req">{{ req.id + ' · ' + req.title }}</h1>
-          <div class="sub" v-if="req">{{ [req.property, req.unit, 'Sent by ' + req.name + ' on ' + day(req.reportDate)].filter(Boolean).join(' · ') }}</div>
         </div>
       </div>
       <p v-if="!loading && !req" class="muted">This request was not found, or it is not on one of your properties.</p>
       <div class="side-grid" v-if="req">
-        <div class="stack" style="gap:16px">
-          <div class="card">
-            <div class="card-head"><h2>Report</h2></div>
-            <p class="wrap">{{ req.body }}</p>
-            <div class="photos" v-if="(req.links || []).length">
-              <button type="button" v-for="l in req.links" :key="l.url" class="ph" :title="'Open ' + l.name" @click="$refs.viewer.open({ name: l.name, url: l.url, kind: 'issues' })">
-                <img v-if="thumbs[l.url]" :src="thumbs[l.url]" :alt="l.name"><span v-else>{{ l.name }}</span>
-              </button>
-            </div>
-          </div>
-          <LiveChat :key="req.id" :source="chatSrc" title="Chat with the tenant" :hint="req.status === 'review' ? 'The tenant sees everything written here. It closes when you make the ticket or decline.' : ''"
+        <!-- 7 Dec 2026: the chat has the whole left column; the report sits on the right above Details -->
+        <div class="rd-left">
+          <LiveChat class="rd-chat" :key="req.id" :source="chatSrc" title="Chat with the tenant" :hint="req.status === 'review' ? 'The tenant sees everything written here. It closes when you make the ticket or decline.' : ''"
             placeholder="Message the tenant" empty="No messages." photos :can-reply="req.status === 'review' && canWrite" :closed-text="req.status === 'review' ? 'You can read this chat. Replying needs Full access to Tenant Requests.' : 'This chat is closed.'" />
         </div>
 
-        <div class="stack" style="gap:16px">
-          <div class="card">
+        <div class="stack rd-right" style="gap:16px">
+          <!-- 7 Dec 2026: Create ticket and Decline on top; the request title and report sit in Details (no page heading, so the chat gets the height) -->
+          <div class="card acts" v-if="req.status === 'review' && canWrite">
+            <button class="btn btn-primary" :disabled="busy" @click="openAccept()">Create ticket</button>
+            <button class="btn" :disabled="busy" @click="decline = { reason: '', error: '' }">Decline</button>
+          </div>
+          <div class="card rd-details">
             <div class="card-head"><h2>Details</h2></div>
-            <div class="acts" v-if="req.status === 'review' && canWrite">
-              <button class="btn btn-primary" :disabled="busy" @click="openAccept()">Create ticket</button>
-              <button class="btn" :disabled="busy" @click="decline = { reason: '', error: '' }">Decline</button>
+            <div class="rd-report">
+              <h1 class="rd-title">{{ req.id + ' · ' + req.title }}</h1>
+              <p class="wrap">{{ req.body }}</p>
+              <div class="photos" v-if="(req.links || []).length">
+                <button type="button" v-for="l in req.links" :key="l.url" class="ph" :title="'Open ' + l.name" @click="$refs.viewer.open({ name: l.name, url: l.url, kind: 'issues' })">
+                  <img v-if="thumbs[l.url]" :src="thumbs[l.url]" :alt="l.name"><span v-else>{{ l.name }}</span>
+                </button>
+              </div>
             </div>
             <div class="kv"><span>Status</span><span><span class="pill" :class="pill(req).cls">{{ pill(req).label }}</span></span></div>
             <div class="kv"><span>Property</span><span>{{ req.property || '—' }}</span></div>
@@ -301,4 +301,27 @@ export default {
 .photos { display: flex; flex-wrap: wrap; gap: 0.5rem; margin-top: 0.75rem; }
 .ph { width: 7.5rem; height: 7.5rem; padding: 0; overflow: hidden; border: 1px solid var(--border); border-radius: 0.625rem; background: var(--hover); color: var(--muted); font: inherit; font-size: 0.75rem; cursor: zoom-in; }
 .ph img { display: block; width: 100%; height: 100%; object-fit: cover; }
+/* One request (7 Dec 2026): smaller title; on wide screens the left column is one screen tall and only the chat scrolls */
+.rd-head { margin-bottom: 0.75rem; }
+.rd-head .back-link { margin-bottom: 0; }
+.rd-title { margin: 0; font-size: 1.125rem; font-weight: 700; line-height: 1.3; overflow-wrap: anywhere; }
+.rd-report { margin-bottom: 0.75rem; padding-bottom: 0.75rem; border-bottom: 1px solid var(--border); }
+.rd-report .wrap { margin: 0.375rem 0 0; }
+.card.acts { margin-bottom: 0; }
+.rd-report .photos .ph { width: 5.5rem; height: 5.5rem; }
+/* Two columns from 1001px (app.css .side-grid): chat one screen tall, only the messages scroll */
+/* The page is exactly the space under the top bar (AppShell .main is one screen tall), so it never scrolls;
+   the chat fills the left column and only its messages scroll. */
+@media (min-width: 1001px) {
+  main.content.rd-page { display: flex; flex-direction: column; min-height: 0; overflow: hidden; padding-bottom: clamp(20px, 2.2vw, 36px); }
+  .rd-page .side-grid { flex: 1 1 auto; min-height: 0; align-items: stretch; grid-template-rows: minmax(0, 1fr); }
+  .rd-left { display: flex; flex-direction: column; min-height: 0; }
+  .rd-chat { flex: 1 1 auto; min-height: 0; }
+  .rd-right { display: flex; flex-direction: column; min-height: 0; overflow-y: auto; }
+  .rd-right > .card { flex: none; }
+  .rd-right > .rd-details { flex: 1 0 auto; }   /* stretches so its bottom lines up with the chat box */
+  .rd-report { max-height: 30dvh; overflow-y: auto; }
+}
+/* One column: report and Details first, then the chat */
+@media (max-width: 1000px) { .rd-right { order: -1; } }
 </style>

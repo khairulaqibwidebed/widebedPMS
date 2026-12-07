@@ -242,6 +242,11 @@
                     </div>
                     <div class="field"><label for="bmAcct">Account name</label>
                       <input class="input" id="bmAcct" v-model="pay.accountName" maxlength="100" placeholder="e.g. Widebed Sdn Bhd" :disabled="!canEdit"></div>
+                    <!-- 7 Dec 2026: tenants paying utility bills on the tenant portal see these for a bank transfer -->
+                    <div class="field"><label for="bmBank">Bank</label>
+                      <input class="input" id="bmBank" v-model="pay.bankName" maxlength="60" placeholder="e.g. Maybank" :disabled="!canEdit"></div>
+                    <div class="field"><label for="bmAcctNo">Account no.</label>
+                      <input class="input mono" id="bmAcctNo" v-model="pay.accountNo" maxlength="30" inputmode="numeric" placeholder="e.g. 512345678901" :disabled="!canEdit"></div>
                   </div>
                 </div>
                 <div class="bm-pay-prices">
@@ -352,7 +357,7 @@ export default {
       const pay = this.changedPay(x.id);
       if (!dirty && !pay && this.tab === 'details') return null;   // the tab alone is kept too (the Drive folder popup is on one)
       return { id: x.isNew ? 'new' : x.id, tab: this.tab, form: dirty ? this.branchFields(x) : null,
-        pay: pay ? { accountName: pay.accountName, amounts: Object.fromEntries(pay.rows.map(r => [r.type, r.amount])), was: pay.was } : null };
+        pay: pay ? { accountName: pay.accountName, bankName: pay.bankName, accountNo: pay.accountNo, amounts: Object.fromEntries(pay.rows.map(r => [r.type, r.amount])), was: pay.was } : null };
     },
     ready() { return !this.loading && (!this.$route.query.b || !!this.form); },
     sending() { return this.busy || !!this.pay?.qr; },
@@ -373,6 +378,7 @@ export default {
       await until(() => this.pay && !this.pay.loading);
       if (this.pay.was !== d.pay.was) { toast.warn('Your payment changes were not put back: someone changed them after you started.'); return; }
       this.pay.accountName = d.pay.accountName;
+      this.pay.bankName = d.pay.bankName || ''; this.pay.accountNo = d.pay.accountNo || '';
       for (const r of this.pay.rows) if (r.type in d.pay.amounts) r.amount = d.pay.amounts[r.type];
       this.tab = d.tab;
     },
@@ -456,7 +462,7 @@ export default {
       } catch (e) {
         const rows = await rowsFor([]);
         if (this.form?.id !== f.id) return;
-        this.pay = { id: f.id, loading: false, error: friendlyError(e, 'load the payment settings'), accountName: '', rows, hasQr: false, saved: false, qrShown: '', qr: undefined };
+        this.pay = { id: f.id, loading: false, error: friendlyError(e, 'load the payment settings'), accountName: '', bankName: '', accountNo: '', rows, hasQr: false, saved: false, qrShown: '', qr: undefined };
         this.pay.was = this.payText(this.pay);
       }
     },
@@ -467,14 +473,14 @@ export default {
       try { const d = await shrinkQr(file); this.pay.qr = d; this.pay.qrShown = d; }
       catch (err) { this.pay.error = err.message; }
     },
-    payText(p) { return JSON.stringify([p.accountName || '', p.rows.map(r => [r.type, String(r.amount)])]); },
+    payText(p) { return JSON.stringify([p.accountName || '', p.bankName || '', p.accountNo || '', p.rows.map(r => [r.type, String(r.amount)])]); },
     // The open branch's payment settings, when something on that tab was changed
     changedPay(id) { const p = this.pay; return p && p.id === id && !p.loading && (p.qr !== undefined || this.payText(p) !== p.was) ? p : null; },
-    payProblem(p) { const bad = p.rows.find(r => String(r.amount).trim() === '' || !(Number(r.amount) >= 0)); return bad ? `Enter a price (0 or more) for ${bad.type}.` : ''; },
+    payProblem(p) { if (p.accountNo && !/^[0-9][0-9-]{4,29}$/.test(String(p.accountNo).trim())) return 'The account no. can only have numbers and dashes.'; const bad = p.rows.find(r => String(r.amount).trim() === '' || !(Number(r.amount) >= 0)); return bad ? `Enter a price (0 or more) for ${bad.type}.` : ''; },
     async savePay(p) {
       p.error = '';
       try {
-        await saveBranchPay(useSession(), p.id, { accountName: p.accountName, rows: p.rows, qr: p.qr, hasQr: p.hasQr });
+        await saveBranchPay(useSession(), p.id, { accountName: p.accountName, bankName: p.bankName, accountNo: p.accountNo, rows: p.rows, qr: p.qr, hasQr: p.hasQr });
         p.hasQr = p.qr === undefined ? p.hasQr : !!p.qr; p.qr = undefined; p.saved = true; p.updatedByName = useSession().name || '';
         p.was = this.payText(p);
         this.qrFlags = { ...this.qrFlags, [p.id]: p.hasQr };
