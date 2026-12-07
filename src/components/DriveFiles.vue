@@ -48,7 +48,7 @@ export default {
     async view(f) {
       this.viewing = f; this.url = ''; this.vError = ''; this.vLoading = this.kindOf(f) !== 'other';
       if (!this.vLoading) return;
-      try { const u = await fileBlob(this.kind, f.id); if (this.viewing === f) this.url = u; else URL.revokeObjectURL(u); }
+      try { const u = await fileBlob(this.kind, f.id, '', 1600); if (this.viewing === f) this.url = u; else URL.revokeObjectURL(u); }
       catch (e) { this.vError = e.message; }
       this.vLoading = false;
     },

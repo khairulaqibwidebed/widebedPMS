@@ -38,10 +38,11 @@ export async function uploadFile(kind, recordId, file, onProgress = () => {}, la
 
 // The file as a blob URL for the in-site viewer (images, PDFs and small videos; the server refuses files over 4 MB)
 // recordId: needed for staff complaint files (the server checks you can read that complaint)
-export async function fileBlob(kind, fileId, recordId = '') {
+// w (7 Dec 2026): 600 for thumbnails, 1600 for viewing: a photo comes as a resized WebP copy. Leave it out for the original.
+export async function fileBlob(kind, fileId, recordId = '', w = 0) {
   const user = getAuth().currentUser;
   if (!user) throw new Error('Sign in again.');
-  const r = await fetch('/api/drive', { method: 'POST', headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${await user.getIdToken()}` }, body: JSON.stringify({ action: 'file', kind, fileId, recordId }) });
+  const r = await fetch('/api/drive', { method: 'POST', headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${await user.getIdToken()}` }, body: JSON.stringify({ action: 'file', kind, fileId, recordId, w }) });
   if (!r.ok) { let j = {}; try { j = await r.json(); } catch { /* ignore */ } throw new Error(j.error || `Could not open the file (${r.status}).`); }
   return URL.createObjectURL(await r.blob());
 }

@@ -21,6 +21,11 @@
             <span class="help" v-else-if="np.id && oldState && np.info.state !== oldState">{{ `Moves ${np.name || 'this property'} from ${oldState} to ${np.info.state}. Staff in ${oldState} stop seeing it.` }}</span>
             <span class="help" v-else-if="!np.id && statesLoaded && !stateOptions.length">No state is set up yet. A Director or Operations sets one up on Settings > States (with its Drive folder) first.</span>
             <span class="help" v-else-if="!np.id">Only states set up on Settings > States. Saving makes the property's folder (with Owner inside) in that state's Drive folder.</span></div>
+          <!-- 7 Dec 2026 (Khairul): a new property goes into a branch, so staff set to that branch get it -->
+          <div class="field" v-if="askBranch"><label for="pBranch" class="req">Branch</label>
+            <select class="input" id="pBranch" v-model="np.branch"><option value="">Select branch</option>
+              <option v-for="b in branches" :key="b.id" :value="b.id">{{ b.name }}</option></select>
+            <span class="help">Staff whose role or account gives them every property in this branch get it.</span></div>
         </div>
         <div class="form-sec">eZee link</div>
         <p class="help" style="margin:-4px 0 10px">Tells the upload which eZee rows belong to this property.</p>
@@ -60,6 +65,9 @@ import { normState, stateOf, stateChoices, clashIn, newPropertyId } from '@/lib/
 import { stampProperty, STAMP_STATES } from '@/lib/state-stamp.js';
 import { loadDriveStates, setUpStates } from '@/lib/drive-states.js';
 import { propertyFolder } from '@/lib/drive.js';
+import { loadBranches, forgetBranches, canEditBranches, giveAccess, accessText } from '@/lib/branches.js';
+import { db } from '@/lib/firebase.js';
+import { doc, updateDoc, arrayUnion, serverTimestamp } from 'firebase/firestore';
 
 const me = useSession();
 
@@ -85,8 +93,8 @@ export default {
     // A new property starts in my state when I have only one
     const start = p ? stateOf(p) : (mine.length === 1 ? mine[0] : '');
     return {
-      busy: false, oldState: p ? stateOf(p) : '', driveStates: {}, statesLoaded: false,
-      np: { id: p?.id || null, name: p?.name || '', code: p?.code || '', reason: '', error: '', original: p,
+      busy: false, oldState: p ? stateOf(p) : '', driveStates: {}, statesLoaded: false, branches: [],
+      np: { branch: '', id: p?.id || null, name: p?.name || '', code: p?.code || '', reason: '', error: '', original: p,
         info: { address: '', city: '', ezeeAccount: '', ezeeName: '', ...i, state: start }, ...(this.prefill || {}) }
     };
   },
@@ -95,8 +103,15 @@ export default {
     this.driveStates = await loadDriveStates(true);
     this.statesLoaded = true;
     if (!this.np.id && this.np.info.state && !this.driveStates[this.np.info.state]?.folderId) this.np.info.state = '';
+    // Branch Directors are left out: their new property already goes into their branch (lib/property-scope.js)
+    if (!this.np.id && me.role !== 'branchDirector' && canEditBranches(me)) {
+      this.branches = (await loadBranches(true).catch(() => [])).filter(b => b.active);
+      this.pickBranch();
+    }
   },
+  watch: { 'np.info.state'() { this.pickBranch(); } },
   computed: {
+    askBranch() { return !this.np.id && this.branches.length > 0; },
     isDirector() { return ['director', 'branchDirector'].includes(me.role); },
     // Editing: only a Director sets or changes the state. Adding: anyone, from their own states.
     stateLocked() { return !!this.np.id && !this.isDirector; },
@@ -109,6 +124,11 @@ export default {
   },
   methods: {
     setBusy(v) { this.busy = v; this.$emit('busy', v); },
+    // The branch is filled in when exactly one matches the state
+    pickBranch() {
+      const m = this.branches.filter(b => normState(b.state) === this.np.info.state);
+      if (this.askBranch && !this.np.branch && m.length === 1) this.np.branch = m[0].id;
+    },
     // Switch off / delete (Directors only; the rules check too). Both need the reason above and a confirm step.
     async switchOff() {
       const p = this.np; p.error = '';
@@ -176,6 +196,7 @@ export default {
         this.setBusy(false);
         return;
       }
+      if (this.askBranch && !this.branches.some(b => b.id === p.branch)) return p.error = 'Choose the branch.';
       this.setBusy(true);
       try {
         // New id: the name, or name-state when another state already has it (existing ids never change)
@@ -183,13 +204,24 @@ export default {
         await createProperty(me, id, { name, code, info });
         const noted = await noteOnListing(me, p.fromListing, 'propertyId', id, 'property');
         await forgetProperties();
+        let inBranch = '';
+        if (this.askBranch) {
+          const b = this.branches.find(x => x.id === p.branch);
+          try {
+            await updateDoc(doc(db, 'branches', b.id), { propertyIds: arrayUnion(id), updatedAt: serverTimestamp(), updatedBy: me.user.uid, updatedByName: me.name || '' });
+            forgetBranches();
+            inBranch = ` It is in the ${b.name} branch.`;
+            const g = await giveAccess(me, { id: b.id, ids: [...new Set([...b.propertyIds, id])], roles: b.autoRoles || [] });
+            inBranch += accessText({ given: g.given, giveFailed: g.failed });
+          } catch (e) { inBranch = ` It was not put in ${b.name} (${friendlyError(e, 'update the branch')}). Add it on Branch Management.`; }
+        }
         // Its Drive folder (with Owner inside) in the state's folder; an existing folder of the same name is reused
         let drive = '';
         try {
           const f = await propertyFolder(id, true);
           drive = f.link ? (f.made ? ' Its Drive folder was made.' : ' It is linked to its existing Drive folder.') : ' Its Drive folder was not made (the state has no folder).';
         } catch (e) { drive = ` Its Drive folder was not made (${e.message}). It is made with the first issue upload instead.`; }
-        this.$emit('created', id, `${name} added.${drive} Upload its eZee report to bring in units, or add them here.${noted}`);
+        this.$emit('created', id, `${name} added.${inBranch}${drive} Upload its eZee report to bring in units, or add them here.${noted}`);
       } catch (e) { p.error = friendlyError(e, 'add the property'); }
       this.setBusy(false);
     }

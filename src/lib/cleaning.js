@@ -16,11 +16,11 @@
 //                               days { 'YYYY-MM-DD': { mode, hard, offset } } (that day only), updatedBy, updatedByName, updatedAt }
 //                               KEEP IN STEP WITH capOf / slotCap in OwnerPortal api/_cleaning.js.
 //   cleaningRequests/{id}     { linkId, source 'link' (old) | 'staff' | 'portal', status, propertyId, propertyName, unitId, unitCode, tenantName, phone, bookingRef,
-//                               date, slotId, slotLabel, slotTime, typeId, typeLabel, points, notes, payMethod 'cash' | 'qr', amount, offlinePaymentId,
+//                               date, slotId, slotLabel, slotTime, typeId, typeLabel, points, notes, payMethod 'cash' | 'qr' | 'bank' (bank transfer, 7 Dec 2026), amount, offlinePaymentId,
 //                               assignedUid, assignedName, assignedBy, assignedByName, assignedAt,
 //                               rejectReason, closedBy, closedByName, closedAt, doneBy, doneByName, doneAt, doneNote,
 //                               createdBy, createdByName, createdAt, updatedBy, updatedByName, updatedAt }
-//     Portal requests: linkId 'bk_<bookingId>', source 'portal'. QR is paid only after a housekeeper is assigned (offlinePaymentId set by the portal server).
+//     Portal requests: linkId 'bk_<bookingId>', source 'portal'. QR or bank transfer is paid only after a housekeeper is assigned (offlinePaymentId set by the portal server).
 //   status: pending (waiting for Operations) -> assigned (a housekeeper picked) -> done (housekeeper or Operations).
 //           pending/assigned -> rejected (with a reason) or cancelled. A tenant changing the day puts it back to pending.
 // Points: a request carries its type's points (fixed when it is made or assigned); the housekeeper earns them when it is done.

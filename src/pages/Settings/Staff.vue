@@ -234,7 +234,7 @@
               <span class="help" v-show="panel.role === AI_ROLE">AI Agent: read only, and it can't open the PMS screens. Its pages are set on Settings > Roles > AI Agent (Base only), never IC, bank details or payments.</span>
             </div>
             <!-- The properties they may see (12 Nov 2026, data access by property) -->
-            <StaffPropertiesField v-if="panel.role !== 'director' && panel.role !== AI_ROLE" v-model="panel.properties" v-model:branch-ids="panel.branches" :branches="branches" :properties="allProperties" :disabled="cantEdit" />
+            <StaffPropertiesField v-if="panel.role !== 'director' && panel.role !== AI_ROLE" v-model="panel.properties" v-model:branch-ids="panel.branches" @update:auto-ids="panel.autoBranches = $event" :auto-ids="panel.role === 'branchDirector' ? null : panel.autoBranches || []" :testing-ids="testingIds" :branches="branches" :properties="allProperties" :disabled="cantEdit" />
             <p class="help" v-else-if="panel.role === 'director'">A Director sees every property.</p>
             <p class="help" v-if="panel.role === 'branchDirector'">A Branch Director sees every property in their branches (1 to 3 branches), and properties follow the branch: one moved into the branch shows for them at their next sign-in or reload.</p>
 
@@ -295,7 +295,7 @@ import { useSession } from '@/stores/session.js';
 import OptionPicker from '@/components/OptionPicker.vue';
 import { STATES, statesOf, statesText } from '@/lib/states.js';
 import StaffPropertiesField from '@/components/StaffPropertiesField.vue';
-import { loadBranches } from '@/lib/branches.js';
+import { loadBranches, loadTesting } from '@/lib/branches.js';
 import { guardCall } from '@/lib/login-guard.js';
 import { HK_ROLE, hkEmail, usernameOf, usernameOk, cleanUsername, passwordProblem } from '@/lib/housekeeping.js';
 import { PAGES, ACCESS_ROWS, GROUP_NOTES, PRESETS, permsOf, cleanPerms, samePerms, permLabel, levelsOf, rowLevel, setRowLevel, LEVEL_LABEL, levelLabel, AI_ROLE } from '@/lib/access.js';
@@ -384,7 +384,7 @@ export default {
     return {
       usernameOf, ROLE_LABEL, CUSTOM_ROLES, GROUP_NOTES, LEVEL_LABEL, AI_ROLE, when, STATES, statesText, noStateOnly: false, allProperties: [],
       myUid: me.user.uid,
-      users: [], branches: [], loading: true, error: '', okMsg: '',
+      users: [], branches: [], testingIds: [], loading: true, error: '', okMsg: '',
       filter: 'active', roleFilter: '', search: '', changes: [], logsOpen: false, rolesOpen: false, logsLoading: false, logsError: '', logsMore: false, logsLast: null,
       filters: [{ key: 'active', label: 'Active' }, { key: 'off', label: 'Inactive' }],
       panel: {}, panelOpen: false
@@ -425,6 +425,7 @@ export default {
   },
   methods: {
     async load() {
+      loadTesting().then(ids => { this.testingIds = ids; });
       this.loading = true;
       try {
         // Every property, to pick from (Directors and HR manage staff; the list is not limited to their own properties)
@@ -521,6 +522,8 @@ export default {
               : c.field === 'perms' ? `changed ${who}'s page access: ${permDiff(c.old || [], c.new || [])}`
               : c.field === 'password' ? `set a new password for ${who}`
               : c.field === 'properties' ? `changed ${who}'s properties (${(c.old || []).length} to ${(c.new || []).length})`
+              : c.field === 'branches' ? `changed ${who}'s branches`
+              : c.field === 'autoBranches' ? `changed ${who}'s "always all properties" branches`
               : c.field === 'states' ? `changed ${who}'s states from ${(c.old || []).join(', ') || 'none'} to ${(c.new || []).join(', ') || 'none'}`
               : `renamed ${c.old || who} to ${c.new}`).join(', ');
           }
@@ -543,14 +546,14 @@ export default {
       this.okMsg = '';
       this.panelOpen = true;
       const role = kind === 'hk' ? HK_ROLE : 'finance';
-      this.panel = { mode: 'add', kind, displayName: '', email: '', username: '', password: '', showPw: false, role, perms: presetOf(role), properties: [], branches: [], active: true, reason: '', isMe: false, busy: false, error: '', tab: 'account' };
+      this.panel = { mode: 'add', kind, displayName: '', email: '', username: '', password: '', showPw: false, role, perms: presetOf(role), properties: [], branches: [], autoBranches: [], active: true, reason: '', isMe: false, busy: false, error: '', tab: 'account' };
     },
     openEdit(u) {
       this.okMsg = '';
       this.panelOpen = true;
       this.panel = { mode: 'edit', kind: usernameOf(u.email) ? 'hk' : 'staff', username: usernameOf(u.email), newPassword: '', showPw: false,
         id: u.id, original: u, displayName: u.displayName || '', email: u.email, role: u.role || 'finance',
-        perms: cleanPerms(permsOf({ role: u.role || 'finance', perms: u.perms })), properties: propsOf(u), branches: branchesOf(u), active: u.active !== false, reason: '', isMe: u.id === this.myUid, busy: false, error: '', tab: 'account' };
+        perms: cleanPerms(permsOf({ role: u.role || 'finance', perms: u.perms })), properties: propsOf(u), branches: branchesOf(u), autoBranches: [...(u.autoBranches || [])], active: u.active !== false, reason: '', isMe: u.id === this.myUid, busy: false, error: '', tab: 'account' };
     },
     // Add staff: Username goes with the Housekeeping role, Work email with every other role (kept in step both ways)
     setKind(kind) {
@@ -580,6 +583,14 @@ export default {
       const properties = p.role === 'director' ? [] : p.role === 'branchDirector'
         ? [...new Set(this.branches.filter(b => branches.includes(b.id) && b.active).flatMap(b => b.propertyIds))].sort()
         : [...new Set(p.properties || [])].sort();   // Directors: always every property
+      // 7 Dec 2026: "always give all properties" ticks, only for branches still picked
+      const autoBranches = ['director', 'branchDirector', AI_ROLE].includes(p.role) ? [] : (p.autoBranches || []).filter(id => branches.includes(id)).sort();
+      // Branches that give this person every property (role ticked on the branch, or the tick above): added with this save
+      if (!['director', 'branchDirector', AI_ROLE].includes(p.role)) {
+        const all = this.branches.filter(b => b.active && branches.includes(b.id) && ((b.autoRoles || []).includes(p.role) || autoBranches.includes(b.id))).flatMap(b => b.propertyIds);
+        for (const id of all) if (!properties.includes(id) && !this.testingIds.includes(id)) properties.push(id);
+        properties.sort();
+      }
       if (!name) { p.tab = 'account'; return p.error = 'Enter their full name.'; }
       if (p.role === 'branchDirector' && (!branches.length || branches.length > 3)) { p.tab = 'perms'; return p.error = 'A Branch Director needs 1 to 3 branches.'; }
       if (me.role === 'branchDirector' && !branches.length) { p.tab = 'perms'; return p.error = 'Choose at least one of your branches.'; }
@@ -601,7 +612,7 @@ export default {
         if (p.mode === 'add') {
           const uid = await createLogin(email, name, hk ? p.password : '');
           batch.set(doc(db, 'users', uid), {
-            displayName: name, email, role: p.role, active: true, properties, branches, ...(hk ? { username } : {}),
+            displayName: name, email, role: p.role, active: true, properties, branches, autoBranches, ...(hk ? { username } : {}),
             ...(custom ? { perms } : {}),
             createdAt: serverTimestamp(), createdBy: me.user.uid, createdByName: me.name
           });
@@ -624,11 +635,12 @@ export default {
           if (!samePerms(perms, oldPerms)) changes.push({ field: 'perms', old: oldPerms, new: perms });
           if (p.role !== 'director' && !sameList(branches, branchesOf(o))) changes.push({ field: 'branches', old: branchesOf(o), new: branches });
           if (p.role !== 'director' && !sameList(properties, propsOf(o))) changes.push({ field: 'properties', old: propsOf(o), new: properties });
+          if (!sameList(autoBranches, o.autoBranches || [])) changes.push({ field: 'autoBranches', old: o.autoBranches || [], new: autoBranches });
           if (p.active !== (o.active !== false)) changes.push({ field: 'active', old: o.active !== false, new: p.active });
           if (!changes.length) { p.busy = false; this.panelOpen = false; return; }
           if (!p.reason.trim()) { p.busy = false; p.tab = 'account'; return p.error = 'Add a short reason. It goes in the audit log.'; }
           batch.update(doc(db, 'users', p.id), {
-            displayName: name, role: p.role, active: p.active, perms: custom ? perms : deleteField(), ...(p.role === 'director' ? {} : { properties, branches }),
+            displayName: name, role: p.role, active: p.active, perms: custom ? perms : deleteField(), ...(p.role === 'director' ? {} : { properties, branches }), autoBranches,
             updatedAt: serverTimestamp(), updatedBy: me.user.uid, updatedByName: me.name
           });
           audit(batch, 'staff.update', p.id, changes, p.reason.trim());
@@ -742,7 +754,7 @@ export default {
     .staff-table td:nth-child(2) { min-width: 160px; }
     .staff-table .pill, .staff-table .act-pill, .staff-table .custom-tag { white-space: nowrap; }
     /* Long names wrap onto the next line instead of widening the table (4 Nov 2026) */
-    .staff-table td:first-child { white-space: normal; overflow-wrap: anywhere; min-width: 140px; max-width: 220px; }
+    .staff-table td:first-child { white-space: normal; overflow-wrap: break-word; width: 190px; min-width: 170px; max-width: 220px; }
     .custom-tag { margin: 0 0 0 6px; }
     /* Account status card in the edit panel */
     .acct { border: 1px solid var(--border); border-radius: 12px; padding: 12px; margin-top: 16px; background: var(--surface); }

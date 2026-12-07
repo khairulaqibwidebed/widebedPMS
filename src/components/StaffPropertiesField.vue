@@ -11,6 +11,15 @@
       <span class="help spf-gap">Picking a branch gives none of its properties yet: tick them below (or "All in …"). Removing a branch removes its properties.</span>
     </template>
 
+    <!-- 7 Dec 2026 (Khairul): properties added to the branch later reach them too (users/{uid}.autoBranches, lib/firebase.js) -->
+    <div class="spf-auto" v-if="autoIds && pickedBranches.length">
+      <label v-for="b in pickedBranches" :key="b.id" class="spf-auto-row">
+        <input type="checkbox" :checked="autoIds.includes(b.id)" :disabled="disabled" @change="setAuto(b, $event.target.checked)">
+        <span>Always give all properties in {{ b.name }}</span>
+      </label>
+      <span class="help">Includes properties added to the branch later. Testing properties are left out. Whole roles can be set on Branch Management > Staff.</span>
+    </div>
+
     <label class="req">Properties</label>
     <div class="spf-chips" v-if="groups.length && !disabled">
       <button v-for="g in groups" :key="g.key" type="button" class="chip" :class="{ on: allIn(g) }" @click="toggleGroup(g)"
@@ -33,9 +42,12 @@ import { stateOf, shortState } from '@/lib/states.js';
 export default {
   components: { OptionPicker },
   props: { modelValue: { type: Array, default: () => [] }, properties: { type: Array, default: () => [] }, disabled: Boolean,
-    branches: { type: Array, default: () => [] }, branchIds: { type: Array, default: () => [] } },
-  emits: ['update:modelValue', 'update:branchIds'],
+    branches: { type: Array, default: () => [] }, branchIds: { type: Array, default: () => [] },
+    autoIds: { type: Array, default: null },
+    testingIds: { type: Array, default: () => [] } },   // null: no "always give all" ticks
+  emits: ['update:modelValue', 'update:branchIds', 'update:autoIds'],
   computed: {
+    pickedBranches() { return this.branches.filter(b => this.branchIds.includes(b.id)); },
     activeBranches() { return this.branches.filter(b => b.active || this.branchIds.includes(b.id)); },
     branchOptions() {
       const known = new Set(this.branches.map(b => b.id));
@@ -60,7 +72,7 @@ export default {
     },
     // "All in …" buttons: per picked branch (branches set up), else per state (as before)
     groups() {
-      const visible = new Set(this.properties.map(p => p.id));
+      const visible = new Set(this.properties.map(p => p.id).filter(id => !this.testingIds.includes(id)));
       if (this.activeBranches.length) {
         return this.branches.filter(b => this.branchIds.includes(b.id)).map(b => ({ key: b.id, label: b.name, ids: b.propertyIds.filter(id => visible.has(id)) })).filter(g => g.ids.length);
       }
@@ -85,6 +97,12 @@ export default {
         if (drop.size) this.$emit('update:modelValue', this.modelValue.filter(id => !drop.has(id)));
       }
       this.$emit('update:branchIds', ids);
+      if (this.autoIds && this.autoIds.some(id => !ids.includes(id))) this.$emit('update:autoIds', this.autoIds.filter(id => ids.includes(id)));
+    },
+    // Ticking also ticks the branch's properties now; unticking leaves them as they are
+    setAuto(b, on) {
+      this.$emit('update:autoIds', on ? [...this.autoIds, b.id] : this.autoIds.filter(id => id !== b.id));
+      if (on) this.$emit('update:modelValue', [...new Set([...this.modelValue, ...b.propertyIds.filter(id => !this.testingIds.includes(id))])]);
     }
   }
 };
@@ -97,6 +115,8 @@ export default {
 .spf { min-width: 0; max-width: 100%; }
 .spf .help { display: block; overflow-wrap: anywhere; }
 .spf-gap { margin-bottom: 14px; }
+.spf-auto { display: grid; gap: 6px; margin-bottom: 14px; }
+.spf .spf-auto-row { display: flex; align-items: center; gap: 8px; font-weight: 400; cursor: pointer; }
 .fit-picker :deep(.op) { display: block; width: 100%; }
 /* The picker's own root carries .fit-picker (the rule above only reaches inner .op), so it is sized here (13 Nov 2026) */
 .fit-picker { display: block; width: 100%; min-width: 0; max-width: 100%; }

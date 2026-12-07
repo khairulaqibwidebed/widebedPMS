@@ -201,7 +201,7 @@ export default {
         if (l.url in this.thumbs) continue;
         this.thumbs[l.url] = '';
         const f = driveId(l.url);
-        if (f) fileBlob('issues', f).then(u => { this.thumbs[l.url] = u; }).catch(() => {});
+        if (f) fileBlob('issues', f, '', 600).then(u => { this.thumbs[l.url] = u; }).catch(() => {});
       }
     },
     async openAccept() {

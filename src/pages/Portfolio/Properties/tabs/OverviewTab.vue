@@ -124,7 +124,7 @@ export default {
       const id = this.property.photoFileId;
       if (!id) { this.photoMsg = 'No photo yet. Owners see "Photo coming soon".'; return; }
       this.photoMsg = 'Loading photo…';
-      try { const url = await fileBlob('property-photos', id); if (this.property.photoFileId === id) this.photoUrl = url; else URL.revokeObjectURL(url); }
+      try { const url = await fileBlob('property-photos', id, '', 1600); if (this.property.photoFileId === id) this.photoUrl = url; else URL.revokeObjectURL(url); }
       catch (e) { this.photoMsg = `A photo is set, but it can't be shown here (${e.message}).`; }
     },
     async pickPhoto(e) {

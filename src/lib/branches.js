@@ -4,7 +4,7 @@
 // A property is in one branch at most (the page moves it). Staff are set to branches on Settings > Staff accounts
 // (users/{uid}.branches); their property access is still users/{uid}.properties, so the security rules are unchanged.
 // Rules Draft 1.05: every staff member reads branches; Google Drive Folders Full (driveFolders.edit) writes them.
-import { collection, doc, getDocs, writeBatch, serverTimestamp } from 'firebase/firestore';
+import { collection, doc, getDoc, setDoc, updateDoc, getDocs, writeBatch, serverTimestamp } from 'firebase/firestore';
 import { db } from '@/lib/firebase.js';
 import { audit } from '@/lib/finance-data.js';
 import { can } from '@/lib/access.js';
@@ -26,6 +26,7 @@ export function normBranch(id, d = {}) {
   return {
     id, name: d.name || '', state: d.state || '', active: d.active !== false,
     propertyIds: Array.isArray(d.propertyIds) ? d.propertyIds.filter(Boolean) : [],
+    autoRoles: Array.isArray(d.autoRoles) ? d.autoRoles.filter(Boolean) : [],   // roles whose staff here get every property
     driveLink: d.driveLink || '', sheetLink: d.sheetLink || '',
     links: Array.isArray(d.links) ? d.links.map(l => ({ label: l.label || '', url: l.url || '' })) : [],
     updatedByName: d.updatedByName || '', updatedAt: d.updatedAt || null
@@ -63,6 +64,9 @@ export async function saveBranch(me, b, { all = [], isNew = false, hidden = [] }
   };
   if (isNew) Object.assign(data, { createdAt: serverTimestamp(), createdBy: me.user.uid, createdByName: me.name || '' });
   const batch = writeBatch(db), before = all.find(x => x.id === b.id);
+  // Sent only when changed: only Directors may change it (rules Draft 1.45)
+  const roles = [...(b.autoRoles || [])].sort(), rolesChanged = roles.join() !== [...(before?.autoRoles || [])].sort().join();
+  if (rolesChanged) data.autoRoles = roles;
   batch.set(doc(db, 'branches', b.id), data, { merge: true });
   const moved = [];
   for (const o of all) {
@@ -80,10 +84,124 @@ export async function saveBranch(me, b, { all = [], isNew = false, hidden = [] }
     if (before.propertyIds.join() !== ids.join()) changes.push({ field: 'properties', old: before.propertyIds.length, new: ids.length });
     if (JSON.stringify(before.links) !== JSON.stringify(data.links)) changes.push({ field: 'links', old: before.links.length, new: data.links.length });
   }
+  if (rolesChanged) changes.push({ field: 'autoRoles', old: (before?.autoRoles || []).join(', '), new: roles.join(', ') });
   if (moved.length) changes.push({ field: 'moved', old: null, new: moved.join(', ').slice(0, 400) });
   audit(batch, me, { action: isNew ? 'branch.create' : 'branch.update', entity: `branches/${b.id}`, changes });
   await batch.commit();
   cache = null;
+  // Properties that left a branch: removed here, or taken from another branch into this one
+  const leaving = [...new Set([...(before?.propertyIds || []).filter(id => !ids.includes(id)),
+    ...all.filter(o => o.id !== b.id).flatMap(o => o.propertyIds.filter(id => ids.includes(id)))])];
+  const taken = await takeAccess(me, leaving, { id: b.id, ids: data.active ? ids : [], roles });
+  const given = data.active ? await giveAccess(me, { id: b.id, ids, roles }) : { given: 0, failed: 0 };
+  return { ...taken, given: given.given, giveFailed: given.failed };
+}
+
+// 7 Dec 2026 (Khairul): put the branch's properties straight onto the accounts that should have all of them, without waiting
+// for the person to sign in: active staff set to the branch whose role is ticked on it, or with "always give all properties".
+// One save per person; only those who may edit staff can (the sign-in step in lib/firebase.js is the backup).
+export async function giveAccess(me, to) {
+  const out = { given: 0, failed: 0 };
+  const testing = await loadTesting();
+  to = { ...to, ids: to.ids.filter(id => !testing.includes(id)) };
+  if (!to.ids.length) return out;
+  let users;
+  try { users = (await getDocs(collection(db, 'users'))).docs; } catch (_) { out.failed = 1; return out; }
+  for (const d of users) {
+    const u = d.data();
+    if (u.active === false || ['director', 'branchDirector', 'ai'].includes(u.role) || !(u.branches || []).includes(to.id)) continue;
+    if (!to.roles.includes(u.role) && !(u.autoBranches || []).includes(to.id)) continue;
+    const has = Array.isArray(u.properties) ? u.properties : [];
+    const add = to.ids.filter(id => !has.includes(id));
+    if (!add.length) continue;
+    try {
+      const batch = writeBatch(db), next = [...has, ...add].sort();
+      batch.update(doc(db, 'users', d.id), { properties: next, updatedAt: serverTimestamp(), updatedBy: me.user.uid, updatedByName: me.name || '' });
+      audit(batch, me, { action: 'staff.update', entity: `users/${d.id}`, changes: [{ field: 'properties', old: has, new: next }], reason: 'Branch gives every property' });
+      await batch.commit();
+      out.given++;
+    } catch (e) { console.warn('Could not add properties to a staff account:', e.code || e.message); out.failed++; }
+  }
+  return out;
+}
+
+// 7 Dec 2026 (Khairul): a property moved out of a branch is taken off everyone's account. Kept only by people set to "always
+// give all properties" of the branch it moved to (they would get it straight back). Directors and Branch Directors have no
+// saved choice to change. One save per person, so a refusal (only those who may edit staff can) doesn't stop the others.
+async function takeAccess(me, leaving, to) {
+  const out = { removed: 0, failed: 0 };
+  if (!leaving.length) return out;
+  let users;
+  try { users = (await getDocs(collection(db, 'users'))).docs; } catch (_) { out.failed = 1; return out; }
+  for (const d of users) {
+    const u = d.data();
+    if (u.role === 'director' || u.role === 'branchDirector') continue;
+    const has = Array.isArray(u.properties) ? u.properties : [];
+    const keeps = (u.autoBranches || []).includes(to.id) || ((u.branches || []).includes(to.id) && to.roles.includes(u.role)) ? to.ids : [];
+    const gone = has.filter(id => leaving.includes(id) && !keeps.includes(id));
+    if (!gone.length) continue;
+    try {
+      const batch = writeBatch(db), left = has.filter(id => !gone.includes(id));
+      batch.update(doc(db, 'users', d.id), { properties: left, updatedAt: serverTimestamp(), updatedBy: me.user.uid, updatedByName: me.name || '' });
+      audit(batch, me, { action: 'staff.update', entity: `users/${d.id}`, changes: [{ field: 'properties', old: has, new: left }], reason: 'Property moved out of its branch' });
+      await batch.commit();
+      out.removed++;
+    } catch (e) { console.warn('Could not remove a property from a staff account:', e.code || e.message); out.failed++; }
+  }
+  return out;
+}
+// The end of the message after a save
+export const accessText = r => (r.given ? ` Properties added to ${r.given} ${r.given === 1 ? 'person' : 'people'}.` : '')
+  + (r.giveFailed ? ' Some could not be added: a Director should check Staff accounts.' : '')
+  + (r.removed ? ` Access removed from ${r.removed} ${r.removed === 1 ? 'person' : 'people'}.` : '')
+  + (r.failed ? ' Some access could not be removed: a Director should check Staff accounts.' : '');
+
+// 7 Dec 2026 (Khairul): testing properties (config/testingProperties { ids }, Directors write): never added automatically
+export async function loadTesting() {
+  try { return (await getDoc(doc(db, 'config', 'testingProperties'))).data()?.ids || []; } catch (_) { return []; }
+}
+// Marking takes the property off everyone who gets all of this branch (ticked by hand or not); unmarking gives it back.
+export async function setTesting(me, branch, pid, on) {
+  const list = (await getDoc(doc(db, 'config', 'testingProperties'))).data()?.ids || [];
+  await setDoc(doc(db, 'config', 'testingProperties'), { ids: on ? [...new Set([...list, pid])] : list.filter(id => id !== pid), updatedAt: serverTimestamp(), updatedBy: me.user.uid, updatedByName: me.name || '' });
+  if (!on) { const g = await giveAccess(me, { id: branch.id, ids: branch.active ? branch.propertyIds : [], roles: branch.autoRoles || [] }); return { given: g.given, giveFailed: g.failed }; }
+  const out = { removed: 0, failed: 0 };
+  for (const d of (await getDocs(collection(db, 'users'))).docs) {
+    const u = d.data(), has = Array.isArray(u.properties) ? u.properties : [];
+    if (['director', 'branchDirector'].includes(u.role) || !has.includes(pid) || !(u.branches || []).includes(branch.id)) continue;
+    if (!(branch.autoRoles || []).includes(u.role) && !(u.autoBranches || []).includes(branch.id)) continue;
+    try {
+      const batch = writeBatch(db), left = has.filter(id => id !== pid);
+      batch.update(doc(db, 'users', d.id), { properties: left, updatedAt: serverTimestamp(), updatedBy: me.user.uid, updatedByName: me.name || '' });
+      audit(batch, me, { action: 'staff.update', entity: `users/${d.id}`, changes: [{ field: 'properties', old: has, new: left }], reason: 'Property marked as testing' });
+      await batch.commit();
+      out.removed++;
+    } catch (e) { console.warn('Could not remove a testing property from a staff account:', e.code || e.message); out.failed++; }
+  }
+  return out;
+}
+
+// 7 Dec 2026 (Khairul): Directors delete a branch with no properties and no staff (rules Draft 1.47). Checked on fresh data.
+// Returns why it can't be deleted, or '' once it is. Its Drive folder and Google Sheet are not touched.
+export async function deleteBranch(me, id) {
+  const b = (await loadBranches(true)).find(x => x.id === id);
+  if (!b) return 'This branch no longer exists.';
+  // Ids of properties that were deleted don't count. Switched-off ones still exist, so they do.
+  const found = await Promise.all(b.propertyIds.map(async pid => { const s = await getDoc(doc(db, 'properties', pid)); return s.exists() ? s.data().name || pid : null; }));
+  const names = found.filter(Boolean), n = names.length;
+  const staff = (await getDocs(collection(db, 'users'))).docs.map(d => d.data()).filter(u => (u.branches || []).includes(id));
+  const why = [];
+  if (n) why.push(`move out ${names.join(', ')} (switched-off properties are on Portfolio > Properties > Switched off)`);
+  if (staff.length) why.push(`take it off ${staff.map(u => u.displayName || u.email).join(', ')} on Staff accounts`);
+  if (why.length) return `First ${why.join(', and ')}.`;
+  // The rules delete only a branch with an empty list, so the leftover ids are cleared first
+  if (b.propertyIds.length) await updateDoc(doc(db, 'branches', id), { propertyIds: [], updatedAt: serverTimestamp(), updatedBy: me.user.uid, updatedByName: me.name || '' });
+  const batch = writeBatch(db);
+  batch.delete(doc(db, 'branches', id));
+  audit(batch, me, { action: 'branch.delete', entity: `branches/${id}`, changes: [{ field: 'branch', old: b.name, new: null }] });
+  await batch.commit();
+  cache = null;
+  return '';
 }
 
 // First set-up: one branch per state that has a Drive folder (or has properties), with its properties and folder link

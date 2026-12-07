@@ -354,7 +354,7 @@ export default {
     async loadThumbs(a) {
       this.dropThumbs();
       for (const f of this.photosOf(a)) {
-        try { const u = await fileBlob(KIND, f.id); if (this.openId === a.id) this.thumbs = { ...this.thumbs, [f.id]: u }; else URL.revokeObjectURL(u); }
+        try { const u = await fileBlob(KIND, f.id, '', 600); if (this.openId === a.id) this.thumbs = { ...this.thumbs, [f.id]: u }; else URL.revokeObjectURL(u); }
         catch (e) { this.thumbErr = { ...this.thumbErr, [f.id]: true }; console.warn('Preview not loaded:', e); }
       }
     },

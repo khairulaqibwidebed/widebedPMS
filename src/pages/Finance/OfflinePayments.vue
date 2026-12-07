@@ -22,6 +22,7 @@
       <button type="button" class="card kpi kpi-link" :class="{ on: status === 'Pending' }" :aria-pressed="status === 'Pending'" @click="pickStatus('Pending')"><div class="label">Pending</div><div class="value">{{ count('Pending') }}</div></button>
       <button type="button" class="card kpi kpi-link" :class="{ on: status === 'Unknown' }" :aria-pressed="status === 'Unknown'" @click="pickStatus('Unknown')"><div class="label">Unknown</div><div class="value" :class="{ alert: count('Unknown') }">{{ count('Unknown') }}</div></button>
       <button type="button" class="card kpi kpi-link" :class="{ on: status === 'Edited' }" :aria-pressed="status === 'Edited'" @click="pickStatus('Edited')"><div class="label">Edited</div><div class="value">{{ count('Edited') }}</div></button>
+      <button type="button" class="card kpi kpi-link" :class="{ on: status === 'Rejected' }" :aria-pressed="status === 'Rejected'" @click="pickStatus('Rejected')"><div class="label">Rejected</div><div class="value">{{ count('Rejected') }}</div></button>
     </section>
 
     <section class="card">
@@ -97,6 +98,8 @@
             <div class="v-status" v-if="canEdit"><OptionPicker class="fld-pick" :model-value="view.status" :options="statusOptions(view.status)" label="Status" @update:modelValue="v => setStatus(view, v)" /></div>
             <span class="tag" v-else :class="'st-' + (view.status || '').toLowerCase()">{{ view.status }}</span>
           </div>
+          <!-- 7 Dec 2026 (Khairul): why it was rejected (wrong receipt etc.); the tenant portal shows the same reason -->
+          <div class="notice error" v-if="view.status === 'Rejected' && !editing"><b>Rejected{{ view.verifiedByName ? ` by ${view.verifiedByName}` : '' }}{{ view.verifiedDate ? ` on ${view.verifiedDate}` : '' }}.</b> {{ view.rejectReason || 'No reason given.' }}</div>
           <div class="notice" v-if="opsEdit(view) && !editing">This payment has no receipt. Add the missing details or the receipt, then save. It becomes Edited and Accounting is told.</div>
           <div class="v-amount"><span>Amount</span><b>RM {{ Number(view.amount || 0).toFixed(2) }}</b></div>
           <!-- 23 Nov 2026: Rental / Utilities parts and the bills paid -->
@@ -500,6 +503,21 @@
         </div>
       </form>
     </div>
+
+    <!-- 7 Dec 2026 (Khairul): picking Rejected (wrong or unclear receipt, money not received) asks for the reason; it is shown to the tenant -->
+    <div class="modal-back" v-if="rej" @click.self="rej.busy || (rej = null)" v-esc="() => { if (!rej.busy) rej = null }">
+      <form class="modal chk-modal" role="dialog" aria-labelledby="rejTitle" @submit.prevent="confirmRejected" novalidate>
+        <h2 id="rejTitle">Reject payment</h2>
+        <p class="help">{{ `${rej.r.guest || 'This payment'} · RM ${Number(rej.r.amount || 0).toLocaleString('en-MY', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}. ${rejWho(rej.r)}` }}</p>
+        <div class="field"><label class="req" for="rejReason">Reason</label>
+          <textarea class="input" id="rejReason" ref="rejReason" rows="3" v-model="rej.reason" maxlength="500" placeholder="e.g. The receipt attached is for a different payment. Please upload the correct receipt."></textarea></div>
+        <div class="notice error" v-show="rej.error">{{ rej.error }}</div>
+        <div class="modal-foot">
+          <button type="button" class="btn" :disabled="rej.busy" @click="rej = null">Cancel</button>
+          <button type="submit" class="btn del-btn" :disabled="rej.busy || !rej.reason.trim()">{{ rej.busy ? 'Saving…' : 'Reject' }}</button>
+        </div>
+      </form>
+    </div>
   </main>
 </template>
 
@@ -542,7 +560,7 @@ import LiveStatus from '@/components/LiveStatus.vue';
 
 // 25 Nov 2026: OTA (paid through the booking site), as on the booking form
 const MODES = ['OTA', 'Bank transfer', 'Cash', 'Card', 'Online banking / QR', 'Cheque', 'Other'].map(x => ({ value: x, label: x })); MODES.unshift({ value: '', label: 'Choose method' });
-const STATUSES = ['Checked', 'Pending', 'Unknown', 'Edited'];   // Edited is set by saving an Unknown payment, never picked
+const STATUSES = ['Checked', 'Pending', 'Unknown', 'Edited', 'Rejected'];   // Edited is set by saving an Unknown payment, never picked; Rejected (7 Dec 2026) asks for a reason
 const STATUS_OPTS = [{ value: '', label: 'All' }, ...STATUSES.map(s => ({ value: s, label: s }))];
 const today = () => new Date().toISOString().slice(0, 10);
 // Table or cards, remembered on this browser only (table when nothing is saved)
@@ -613,7 +631,7 @@ export default {
     },
     discard() { this.open = false; this.editing = false; this.view = null; this.f = blank(); }
   },
-  data() { return { HQ, KINDS, MODES, STATUSES, STATUS_OPTS, rows: [], hist: [], showHist: false, loading: true, q: '', from: '', to: '', month: '', rep: null, imp: null, pendingLink: '', status: '', open: false, tab: 'single', newId: '', view: null, gKey: '', chk: null, editing: false, ed: {}, f: blank(), activeBookings: [], names: guestNames, viewBills: {}, fSnap: '', bkNote: '', layout: savedLayout(), properties: [], units: [], busy: false, error: '', formError: '', done: '' }; },
+  data() { return { HQ, KINDS, MODES, STATUSES, STATUS_OPTS, rows: [], hist: [], showHist: false, loading: true, q: '', from: '', to: '', month: '', rep: null, imp: null, pendingLink: '', status: '', open: false, tab: 'single', newId: '', view: null, gKey: '', chk: null, rej: null, editing: false, ed: {}, f: blank(), activeBookings: [], names: guestNames, viewBills: {}, fSnap: '', bkNote: '', layout: savedLayout(), properties: [], units: [], busy: false, error: '', formError: '', done: '' }; },
   watch: {
     view(r) { this.loadHistory(r); this.loadViewBills(r); },
     // 23 Nov 2026: the purpose fills itself from the Rental and Utilities tabs until it is typed over
@@ -653,7 +671,7 @@ export default {
     },
     // Operations (no Offline Payments Edit tick) record utility payments as Pending (rules Draft 1.03)
     canPayUtil() { const me = useSession(); return can(me, 'bookingForms.view') || can(me, 'offlineInquiries.view'); },
-    newStatusOptions() { return this.canEdit ? this.statusOptions('') : [{ value: 'Pending', label: 'Pending' }]; },
+    newStatusOptions() { return this.canEdit ? this.statusOptions('').filter(o => o.value !== 'Rejected') : [{ value: 'Pending', label: 'Pending' }]; },
     // 24 Nov 2026 (Khairul): the purpose lists every line (Rental per month, Utilities bills, Charges with what for)
     autoPurpose() {
       const f = this.f, ut = !!f.bookingId && f.lines.some(x => x.type === 'utilities'), pool = utilPool(f.u), alloc = ut ? utilAlloc(f.u) : [];
@@ -774,7 +792,8 @@ export default {
     setLayout(v) { this.layout = v; try { localStorage.setItem(LAYOUT_KEY, v); } catch { /* not remembered */ } },
     count(s) { return this.listRows.filter(r => r.status === s).length; },
     // Pickers offer the three statuses people choose; Edited only shows when the payment already has it
-    statusOptions(cur) { return [...STATUSES.slice(0, 3), ...(cur === 'Edited' ? ['Edited'] : [])].map(s => ({ value: s, label: s })); },
+    // 7 Dec 2026: Rejected is offered on any payment not yet Checked (a Checked one may already be linked to bills; set it to Pending first)
+    statusOptions(cur) { return [...STATUSES.slice(0, 3), ...(cur === 'Edited' ? ['Edited'] : []), ...(cur !== 'Checked' ? ['Rejected'] : [])].map(s => ({ value: s, label: s })); },
     // Operations can fill in a payment with no receipt (status Unknown)
     opsEdit(r) { return useSession().role === 'operations' && r?.status === 'Unknown'; },   // even with the Edit tick: an Operations fill-in always becomes Edited
     pickMonth() {
@@ -806,7 +825,7 @@ export default {
       if (!r?.id) return;
       try {
         const snap = await getDocs(query(collection(db, 'auditLog'), where('entity', '==', `offlinePayments/${r.id}`), limit(50)));
-        const FIELD = { date: 'Payment date', amount: 'Amount', propertyId: 'Property', propertyName: 'Property', unitCode: 'Unit', guest: 'Guest', purpose: 'Purpose', bankRef: 'Bank reference', mode: 'Payment method', docsLink: 'Documents', status: 'Status', remarks: 'Payment code' };
+        const FIELD = { date: 'Payment date', amount: 'Amount', propertyId: 'Property', propertyName: 'Property', unitCode: 'Unit', guest: 'Guest', purpose: 'Purpose', bankRef: 'Bank reference', mode: 'Payment method', docsLink: 'Documents', status: 'Status', remarks: 'Payment code', rejectReason: 'Reject reason' };
         const val = v => (v === '' || v == null) ? 'blank' : (v === true ? 'yes' : String(v));
         const list = snap.docs.map(d => ({ id: d.id, ...d.data() })).sort((a, b) => (b.at?.toMillis?.() || 0) - (a.at?.toMillis?.() || 0));
         if (this.view?.id !== r.id) return;
@@ -1365,7 +1384,34 @@ export default {
         this.$nextTick(() => this.$refs.chkCode?.focus());
         return;
       }
+      if (v === 'Rejected') {
+        this.rej = { r, reason: '', error: '', busy: false };
+        this.$nextTick(() => this.$refs.rejReason?.focus());
+        return;
+      }
       await this.applyStatus(r, v);
+    },
+    // 7 Dec 2026 (Khairul): reject a payment (wrong receipt etc.) with a reason. A tenant portal utility payment then frees its bills
+    // (OwnerPortal api/_bills.js only holds Pending / Unknown / Edited), and the tenant sees the reason under Bills and can pay again.
+    rejWho(r) {
+      const m = r.isGroup ? r.members?.[0] : r;
+      if (Array.isArray(m?.tenantBills) && m.tenantBills.length) return 'The tenant sees this reason under Bills on the tenant portal, and the bills can be paid again.';
+      if (m?.kind === 'cleaning') return 'The tenant sees this reason on their cleaning request and can pay again by QR.';
+      return 'The person who submitted it is told the reason.';
+    },
+    async confirmRejected() {
+      const c = this.rej, reason = c.reason.trim();
+      if (!reason) return this.$refs.rejReason?.focus();
+      c.busy = true; c.error = '';
+      const ok = await this.applyStatus(c.r, 'Rejected', { rejectReason: reason }, [{ field: 'rejectReason', old: c.r.rejectReason || '', new: reason }]);
+      if (ok) this.rej = null; else { c.busy = false; c.error = this.error || 'Could not save. Try again.'; }
+    },
+    tellRejected(r, me) {
+      const uid = r.createdBy;
+      if (!uid || uid === me.user.uid) return;
+      notifyUser({ recipientUid: uid, type: 'payment', refId: r.id, link: '/Finance/offline-payments', title: 'Offline payment rejected',
+        message: `${me.name} rejected the RM ${Number(r.amount || 0).toFixed(2)} payment from ${r.guest || 'a guest'}${r.unitCode ? ' (' + r.unitCode + ')' : ''}: ${r.rejectReason || ''}`.slice(0, 600) })
+        .catch(e => console.error('Notification failed', e));
     },
     async confirmChecked() {
       const c = this.chk, code = c.code.trim();
@@ -1376,14 +1422,15 @@ export default {
     },
     // Saves a status change (plus any extra fields, e.g. the payment code) and sends the usual notifications. true when saved.
     async applyStatus(r, v, extra = {}, more = []) {
-      if (r.isGroup) { let ok = true; for (const x of r.members) if (x.status !== v || extra.remarks) ok = (await this.applyStatus(x, v, extra, more)) && ok; return ok; }
+      if (r.isGroup) { let ok = true; for (const x of r.members) if ((x.status !== v || extra.remarks || extra.rejectReason) && !(v === 'Rejected' && x.status === 'Checked')) ok = (await this.applyStatus(x, v, extra, more)) && ok; return ok; }
       const me = useSession();
-      const data = { ...extra, status: v, verifiedByName: v === 'Pending' ? '' : me.name, verifiedDate: v === 'Pending' ? '' : today() };
+      const data = { ...(v !== 'Rejected' && r.rejectReason ? { rejectReason: '' } : {}), ...extra, status: v, verifiedByName: v === 'Pending' ? '' : me.name, verifiedDate: v === 'Pending' ? '' : today() };
       if (v === 'Checked' && this.tenantBillsWaiting(r)) await this.checkTenantBills(r, data, more);
       else await this.patch(r, data, 'status', r.status, more);
       if (r.status !== v) return false;   // not saved (the error is shown)
       if (v === 'Unknown') this.tellOperations(r);
       if (v === 'Checked') this.tellFiller(r, me);
+      if (v === 'Rejected') this.tellRejected(r, me);
       return true;
     },
     // 7 Dec 2026 (Khairul): a tenant's utility bill payment from the tenant portal (OwnerPortal api/_bills.js) comes in Pending
@@ -1660,7 +1707,7 @@ export default {
 .head-actions { display: flex; gap: 0.5rem; flex: none; margin-left: auto; }
 .page-head > div:first-child { flex: 1 1 320px; min-width: 0; }
 .live-line { margin-top: 0.375rem; }
-.kpis { display: grid; grid-template-columns: repeat(5, minmax(0, 1fr)); gap: 0.75rem; }
+.kpis { display: grid; grid-template-columns: repeat(6, minmax(0, 1fr)); gap: 0.75rem; }
 .kpis .kpi { padding: 0.75rem 0.875rem; }
 .kpis .kpi .label { font-size: 0.75rem; }
 .kpis .kpi .value { font-size: 1.375rem; margin-top: 0.125rem; }
@@ -1711,6 +1758,7 @@ export default {
 .tag.st-checked { background: var(--green-soft); color: var(--green); }
 .tag.st-pending { background: var(--amber-soft); color: var(--amber); }
 .tag.st-unknown { background: var(--chip); color: var(--text-2); }
+.tag.st-rejected { background: var(--red-soft); color: var(--red); }
 .tag.st-mixed { background: var(--chip); color: var(--text); }
 .g-units { display: grid; gap: 0.375rem; margin-bottom: 0.375rem; }
 .g-unit { display: flex; justify-content: space-between; gap: 0.75rem; align-items: center; text-align: left; padding: 0.5rem 0.75rem; border: 1px solid var(--border); border-radius: 0.5rem; background: var(--surface, #fff); font: inherit; cursor: pointer; }

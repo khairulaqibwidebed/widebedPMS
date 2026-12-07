@@ -5,6 +5,7 @@ import { payCounts, rentalOf, rentalParts } from '@/lib/booking-pay.js';
 import { loadBills } from '@/lib/utility-bills.js';
 import { markRaw } from 'vue';
 import { setDoc, collection, doc, getDoc, getDocs, query, where, orderBy, limit, startAfter, writeBatch, updateDoc, arrayUnion, arrayRemove, serverTimestamp, deleteField } from 'firebase/firestore';
+import { forgetBranches } from '@/lib/branches.js';
 import { db } from '@/lib/firebase.js';
 import { listen } from '@/lib/use-live.js';
 import { DEFAULT_OTA, DM_STARTER } from '@/lib/engine.js';
@@ -887,6 +888,12 @@ export async function deleteProperty(me, p, reason) {
     changes: [{ field: 'property', old: `${p.name || p.id} (${p.code || '-'})`, new: null }], reason });
   await b.commit();
   clearCache('properties');
+  // 7 Dec 2026 (Khairul): and off its branch, so no leftover id stays there. Never throws: the property is already gone.
+  try {
+    for (const d of (await getDocs(query(collection(db, 'branches'), where('propertyIds', 'array-contains', p.id)))).docs)
+      await updateDoc(d.ref, { propertyIds: arrayRemove(p.id), updatedAt: serverTimestamp(), updatedBy: me.user.uid, updatedByName: me.name || '' });
+    forgetBranches();
+  } catch (e) { console.warn('The deleted property was not taken off its branch:', e.code || e.message); }
   // Its month summaries (months/{id}_{YYYY-MM}): the Properties list writes one each month even with no units. The rules
   // allow this only once the property is gone. Never throws: leftovers are harmless.
   try {

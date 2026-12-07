@@ -721,7 +721,7 @@ export default {
       if (l?.preview) URL.revokeObjectURL(l.preview);
     },
     // Ctrl+V in the comment box: pasted screenshots or copied files are uploaded to the ticket's folder. Plain text pastes as usual.
-    // Posted files (17 Nov 2026): a thumbnail for each photo, read through /api/drive (photos up to 4 MB), 3 at a time.
+    // Posted files (17 Nov 2026): a thumbnail for each photo, read through /api/drive (as small WebP copies), 3 at a time.
     // thumbs[url] = blob URL, or 'none' when it can't be shown (the card then shows an icon).
     fileIcon(n) { return /\.(mp4|mov|m4v|webm|avi|3gp)$/i.test(n) ? 'video' : /\.pdf$/i.test(n) ? 'file' : this.icon(n); },
     async loadThumbs() {
@@ -731,7 +731,7 @@ export default {
       const one = async l => {
         const id = driveId(l.url);
         if (!id) return;
-        try { this.thumbs[l.url] = await fileBlob('issues', id); } catch { /* left as an icon */ }
+        try { this.thumbs[l.url] = await fileBlob('issues', id, '', 600); } catch { /* left as an icon */ }
       };
       for (let i = 0; i < todo.length; i += 3) await Promise.all(todo.slice(i, i + 3).map(one));
     },

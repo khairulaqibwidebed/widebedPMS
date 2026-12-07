@@ -25,6 +25,36 @@
 
     <BranchGuide v-if="guideOpen" @close="guideOpen = false" />
 
+    <!-- Payment tab: add or edit one bank account (kept on the page; saved by the branch's Save) -->
+    <div class="modal-back" v-if="ae && pay" @click.self="ae.crop || (ae = null)" v-esc="() => { if (ae.crop) endCrop(); else ae = null; }">
+      <form class="modal bm-ae" role="dialog" :aria-label="ae.isNew ? 'Add bank account' : 'Edit bank account'" @submit.prevent="ae.crop || doneAcct()">
+        <h2>{{ ae.isNew ? 'Add bank account' : 'Edit bank account' }}</h2>
+        <div class="notice error" v-show="ae.error">{{ ae.error }}</div>
+        <div class="field"><label>Bank logo <span class="muted">(optional, tenants see it)</span></label>
+          <!-- 7 Dec 2026: a picked picture is cropped to a square first (components/ImageCrop.vue) -->
+          <ImageCrop v-if="ae.crop" :src="ae.crop" :size="160" :max="LOGO_MAX" @done="endCrop($event)" @cancel="endCrop()" />
+          <div class="bm-ae-logo" v-else>
+            <span class="bm-logo big" :class="{ none: !ae.logo }"><img v-if="ae.logo" :src="ae.logo" alt="Bank logo"><template v-else>{{ initials(ae.bankName) }}</template></span>
+            <label class="btn btn-sm bm-file">{{ ae.logo ? 'Replace' : 'Upload logo' }}<input type="file" accept="image/*" @change="pickLogo"></label>
+            <button type="button" class="btn btn-sm" v-if="ae.logo" @click="ae.crop = ae.logo">Crop</button>
+            <button type="button" class="link rm" v-if="ae.logo" @click="ae.logo = ''">Remove</button>
+          </div></div>
+        <div class="field"><label class="req" for="bmAeBank">Bank</label>
+          <input class="input" id="bmAeBank" v-model="ae.bankName" maxlength="60" placeholder="e.g. Maybank"></div>
+        <div class="field"><label class="req" for="bmAeNo">Account no.</label>
+          <input class="input mono" id="bmAeNo" v-model="ae.accountNo" maxlength="30" inputmode="numeric" placeholder="Numbers only"></div>
+        <div class="field"><label class="req" for="bmAeName">Account name</label>
+          <input class="input" id="bmAeName" v-model="ae.accountName" maxlength="100" placeholder="As the bank shows it"></div>
+        <p class="help" v-if="ae.i === 0">This is the main account: its name is also shown with the QR.</p>
+        <div class="modal-foot">
+          <button type="button" class="link rm" v-if="ae.i > 0" @click="removeAcct(ae.i)">Remove account</button>
+          <span style="flex:1"></span>
+          <button type="button" class="btn" @click="ae = null">Cancel</button>
+          <button class="btn btn-primary" :disabled="!!ae.crop" :title="ae.crop ? 'Finish the crop first' : ''">{{ ae.isNew ? 'Add' : 'Done' }}</button>
+        </div>
+      </form>
+    </div>
+
     <!-- Move a property to another branch: saved straight away (both branches), the rest of the open form is kept -->
     <div class="modal-back" v-if="mv" @click.self="mv.busy || (mv = null)" v-esc="() => { if (!mv.busy) mv = null; }">
       <form class="modal bm-mv" role="dialog" :aria-label="`Move ${mv.p.name}`" @submit.prevent="doMove()">
@@ -137,6 +167,9 @@
                 <span><span class="bm-tile-k">{{ t.label }}</span><b class="bm-tile-v" :class="{ txt: typeof t.value === 'string' }" :title="String(t.value)">{{ t.value }}</b></span>
               </button>
             </div>
+            <div class="bm-full" v-if="isTop && !form.isNew">
+              <button type="button" class="link rm" :disabled="busy" @click="removeBranch()">Delete branch</button>
+            </div>
           </div>
 
           <!-- Properties -->
@@ -151,13 +184,14 @@
                   <thead><tr><th>Property</th><th>Code</th><th>State</th><th v-if="canEdit && !isBD"></th></tr></thead>
                   <tbody>
                     <tr class="m-row" v-for="p in pageRows" :key="p.id">
-                      <td class="strong">{{ p.name }}<span class="tag bm-move" v-if="movingFrom(p.id)">{{ `moves from ${movingFrom(p.id)}` }}</span></td>
+                      <td class="strong">{{ p.name }}<span class="tag bm-move" v-if="testingIds.includes(p.id)">Testing</span><span class="tag bm-move" v-if="movingFrom(p.id)">{{ `moves from ${movingFrom(p.id)}` }}</span></td>
                       <td><span class="bm-code">{{ p.code || '—' }}</span></td>
                       <td class="muted">{{ shortState(p.state) || '—' }}</td>
                       <td v-if="canEdit && !isBD" class="bm-rmcell"><button type="button" class="bm-dots" :aria-label="`More for ${p.name}`" aria-haspopup="menu" :aria-expanded="String(menu && menu.id === p.id)" @click="openMenu($event, p)">
                         <svg viewBox="0 0 24 24" width="18" height="18" fill="currentColor" aria-hidden="true"><circle cx="12" cy="5" r="1.8"/><circle cx="12" cy="12" r="1.8"/><circle cx="12" cy="19" r="1.8"/></svg></button></td>
                       <td class="ct-m"><div class="mc-body"><div class="bm-m-line">
                         <div class="bm-m-name"><span class="mc-title">{{ p.name }}</span>
+                          <span class="mc-warn" v-if="testingIds.includes(p.id)">Testing</span>
                           <span class="mc-sub">{{ [p.code || '—', shortState(p.state)].filter(Boolean).join(' · ') }}</span>
                           <span class="mc-warn" v-if="movingFrom(p.id)">{{ `Moves from ${movingFrom(p.id)}` }}</span></div>
                         <button v-if="canEdit && !isBD" type="button" class="bm-dots" :aria-label="`More for ${p.name}`" aria-haspopup="menu" :aria-expanded="String(menu && menu.id === p.id)" @click="openMenu($event, p)">
@@ -228,49 +262,141 @@
                 <button type="button" class="btn btn-sm">Close</button>
               </div>
               <div class="bm-pay">
-                <div class="bm-pay-qr">
-                  <div class="bm-qr-box" :class="{ empty: !pay.qrShown }">
-                    <img v-if="pay.qrShown" :src="pay.qrShown" alt="Payment QR" @click="qrBig = true">
-                    <span v-else class="muted">No QR yet. Tenants can only pick Cash.</span>
+                <!-- 7 Dec 2026 (Khairul, mockup B): the QR and each bank account as cards; an account is changed in a popup.
+                     The main account (accountName / bankName / accountNo) is also the QR's name; the others are `accounts`.
+                     Tenants paying a bill by bank transfer pick one. Saved by the branch's Save button like the rest of the tab. -->
+                <div class="bm-accts">
+                  <div class="bm-accts-head">
+                    <div><div class="bm-k">Where tenants pay</div>
+                      <p class="help">The QR and up to {{ MAX_ACCOUNTS + 1 }} bank accounts ({{ acctCards.length }} added). Tenants pick one, then upload the receipt.</p></div>
+                    <button type="button" class="btn btn-sm" v-if="canEdit && acctCards.length < MAX_ACCOUNTS + 1" @click="addAcct">+ Add bank account</button>
                   </div>
-                  <div class="bm-qr-side">
-                    <div class="bm-k">Company QR</div>
-                    <div class="bm-qr-acts">
-                      <button type="button" class="btn btn-sm" v-if="pay.qrShown" @click="qrBig = true">View</button>
-                      <label class="btn btn-sm bm-file" v-if="canEdit">{{ pay.qrShown ? 'Replace' : 'Upload QR' }}<input type="file" accept="image/*" @change="pickQr"></label>
-                      <button type="button" class="link rm" v-if="canEdit && pay.qrShown" @click="pay.qr = ''; pay.qrShown = ''">Remove</button>
+                  <div class="bm-cards">
+                    <div class="bm-card bm-qr-card">
+                      <div class="bm-qr-box" :class="{ empty: !pay.qrShown }">
+                        <img v-if="pay.qrShown" :src="pay.qrShown" alt="Payment QR" @click="qrBig = true">
+                        <span v-else class="muted">No QR yet</span>
+                      </div>
+                      <div class="bm-qr-side">
+                        <div class="bm-card-tag muted">DuitNow QR</div>
+                        <div class="bm-card-bank">Company QR</div>
+                        <div class="bm-qr-acts">
+                          <button type="button" class="btn btn-sm" v-if="pay.qrShown" @click="qrBig = true">View</button>
+                          <label class="btn btn-sm bm-file" v-if="canEdit">{{ pay.qrShown ? 'Replace' : 'Upload QR' }}<input type="file" accept="image/*" @change="pickQr"></label>
+                          <button type="button" class="link rm" v-if="canEdit && pay.qrShown" @click="pay.qr = ''; pay.qrShown = ''">Remove</button>
+                        </div>
+                      </div>
                     </div>
-                    <div class="field"><label for="bmAcct">Account name</label>
-                      <input class="input" id="bmAcct" v-model="pay.accountName" maxlength="100" placeholder="e.g. Widebed Sdn Bhd" :disabled="!canEdit"></div>
-                    <!-- 7 Dec 2026: tenants paying utility bills on the tenant portal see these for a bank transfer -->
-                    <div class="field"><label for="bmBank">Bank</label>
-                      <input class="input" id="bmBank" v-model="pay.bankName" maxlength="60" placeholder="e.g. Maybank" :disabled="!canEdit"></div>
-                    <div class="field"><label for="bmAcctNo">Account no.</label>
-                      <input class="input mono" id="bmAcctNo" v-model="pay.accountNo" maxlength="30" inputmode="numeric" placeholder="e.g. 512345678901" :disabled="!canEdit"></div>
-                  </div>
-                </div>
-                <div class="bm-pay-prices">
-                  <div class="bm-price-head">
-                    <div class="bm-k">Cleaning price by unit type (RM) <span class="muted">· {{ pay.rows.length }} types</span></div>
-                    <input class="input bm-price-q" v-model="priceQ" placeholder="Find a unit type" aria-label="Find a unit type">
-                  </div>
-                  <div class="bm-price-list">
-                    <div class="bm-price" v-for="row in priceRows" :key="row.type">
-                      <label :for="'bmPr' + pay.rows.indexOf(row)">{{ row.type }}</label>
-                      <input class="input" :id="'bmPr' + pay.rows.indexOf(row)" type="number" min="0" step="0.01" v-model="row.amount" :disabled="!canEdit">
+                    <div class="bm-card" :class="{ main: c.i === 0 }" v-for="c in acctCards" :key="c.k">
+                      <div class="bm-card-top">
+                        <span class="bm-logo" :class="{ none: !c.logo }"><img v-if="c.logo" :src="c.logo" alt=""><template v-else>{{ initials(c.bankName) }}</template></span>
+                        <span class="bm-card-bank">{{ c.bankName || 'Bank not set' }}</span>
+                        <!-- 7 Dec 2026 (Khairul): Make main removed; to change the main account, edit its card -->
+                        <span class="bm-card-main" v-if="c.i === 0">Main · QR name</span>
+                      </div>
+                      <div class="bm-card-no mono">{{ fmtNo(c.accountNo) || 'No account no.' }}</div>
+                      <div class="bm-card-name muted">{{ c.accountName || 'No account name' }}</div>
+                      <div class="bm-card-acts" v-if="canEdit">
+                        <button type="button" class="btn btn-sm" @click="openAcct(c.i)" :aria-label="`Edit ${c.bankName || 'bank account'}`">Edit</button>
+                        <button type="button" class="link rm" v-if="c.i > 0" @click="removeAcct(c.i)" :aria-label="`Remove ${c.bankName || 'bank account'}`">Remove</button>
+                      </div>
                     </div>
-                    <div class="muted bm-price-none" v-if="!priceRows.length">No unit type matches "{{ priceQ }}".</div>
+                    <div class="bm-card bm-card-none muted" v-if="!acctCards.length">No bank account yet. Tenants can only pay by QR.</div>
                   </div>
-                  <p class="help">Every unit type in the PMS is listed, including types added later on Portfolio › a unit. The unit's type is set there.</p>
+                  <p class="help bm-qr-note">Changes here are kept when you press Save.</p>
                 </div>
               </div>
               <p class="help bm-pay-by" v-if="canEdit">{{ pay.updatedByName ? `Payment settings last changed by ${pay.updatedByName}` : pay.saved ? '' : 'Not saved yet: the starting prices are used.' }}</p>
             </template>
           </template>
 
+
+          <!-- 7 Dec 2026 (Khairul, mockup "Cleaning price groups"): cleaning prices by group, on their own tab. Each group has a price;
+               a unit type in it pays that, unless it has its own price. Types in no group pay the starting price. Groups start closed.
+               Saved by the branch's Save button with the Payment tab (lib/branch-pay.js priceGroups; prices are worked out from them). -->
+          <template v-else-if="tab === 'prices'">
+            <SkeletonRows v-if="!pay || pay.loading" :rows="3" :avatar="false" :cols="1" />
+            <template v-else>
+              <div class="notice error" v-show="pay.error">{{ pay.error }}</div>
+              <div class="pg-head">
+                <div><div class="bm-k">Cleaning price groups</div>
+                  <p class="help" style="margin: 2px 0 0">What a tenant pays for one standard cleaning. Each group has a group price; a unit type in it pays the group price unless you give it its own.</p></div>
+                <button type="button" class="btn btn-primary btn-sm" v-if="canEdit && pay.groups.length < MAX_GROUPS" @click="newGroup">+ New group</button>
+              </div>
+              <p class="muted pg-none" v-if="!pay.groups.length">No price groups yet. Every unit type pays its starting price.</p>
+              <div class="pgc" v-for="g in pay.groups" :key="g.k">
+                <div class="pg-h" :class="{ open: grpOpen[g.k] }">
+                  <button type="button" class="pg-chev" :class="{ on: grpOpen[g.k] }" :aria-expanded="String(!!grpOpen[g.k])" :aria-label="`Show or hide ${g.name || 'this group'}`" @click="flipGrp(g.k)">
+                    <svg viewBox="0 0 24 24" width="14" height="14" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m9 6 6 6-6 6" /></svg></button>
+                  <input v-if="grpOpen[g.k] && canEdit" class="input pg-name" v-model="g.name" maxlength="60" placeholder="Group name" aria-label="Group name">
+                  <button v-else type="button" class="pg-title" @click="flipGrp(g.k)">{{ g.name || 'Unnamed group' }}</button>
+                  <span class="muted pg-sub">{{ grpSub(g) }}</span>
+                  <span class="pg-ownct" v-if="ownCount(g)">{{ ownCount(g) }} own {{ ownCount(g) === 1 ? 'price' : 'prices' }}</span>
+                  <span class="pg-fill" @click="flipGrp(g.k)"></span>
+                  <span class="muted pg-gl">Group price</span>
+                  <label class="bm-rm pg-big"><span>RM</span><input v-model="g.price" inputmode="decimal" :disabled="!canEdit" :aria-label="`Group price for ${g.name || 'this group'}`"></label>
+                </div>
+                <template v-if="grpOpen[g.k]">
+                  <div class="pg-rows" v-if="g.types.length">
+                    <div class="pg-row" v-for="t in grpTypes(g)" :key="t" :class="{ own: isOwn(g, t) }">
+                      <span class="pg-tn"><b>{{ t }}</b><small>{{ unitsText(t) }}<template v-if="isOwn(g, t)"><span class="pg-dot">·</span><em>Own price</em></template></small></span>
+                      <s class="pg-was" v-if="isOwn(g, t)" title="Group price">RM {{ g.price }}</s>
+                      <label class="bm-rm pg-rm" :class="{ own: isOwn(g, t) }"><span>RM</span><input :value="g.own[t] ?? ''" :placeholder="g.price" inputmode="decimal" :disabled="!canEdit" :aria-label="`Price for ${t}`" @input="setOwn(g, t, $event.target.value)"></label>
+                      <button v-if="canEdit && isOwn(g, t)" type="button" class="pg-undo" :title="`Back to the group price (RM ${g.price})`" :aria-label="`Use the group price for ${t}`" @click="setOwn(g, t, '')">↺</button>
+                      <span v-else class="pg-undo-sp"></span>
+                      <button v-if="canEdit" type="button" class="pg-x" :aria-label="`Remove ${t} from ${g.name || 'this group'}`" @click="removeType(g, t)">×</button>
+                    </div>
+                  </div>
+                  <p class="muted pg-empty" v-else>No unit types in this group yet.</p>
+                  <div class="pg-foot" v-if="canEdit">
+                    <button type="button" class="pg-add" @click="openAdd(g.k)">+ Add unit types</button>
+                    <span class="pg-fill"></span>
+                    <button type="button" class="btn btn-sm" v-if="ownCount(g)" @click="g.own = {}">Use group price for all</button>
+                    <button type="button" class="link rm" @click="removeGroup(g)">Delete group</button>
+                  </div>
+                  <div class="pg-pick" v-if="addFor === g.k">
+                    <div class="pg-pick-top"><input class="input" v-model="addQ" placeholder="Search unit types" aria-label="Search unit types"><button type="button" class="btn btn-sm" @click="addFor = ''">Done</button></div>
+                    <div class="pg-opts">
+                      <button type="button" class="pg-opt" v-for="o in addOptions(g)" :key="o.type" @click="addType(g, o.type)"><b>{{ o.type }}</b><span class="muted">{{ o.u }}</span><small>{{ o.from }}</small></button>
+                      <p class="muted pg-empty" v-if="!addOptions(g).length">Nothing matches.</p>
+                    </div>
+                  </div>
+                </template>
+              </div>
+              <!-- Types in no group: a list of its own that empties as they are added to groups, and goes away when empty -->
+              <div class="pgc pg-loose" v-if="looseTypes.length">
+                <div class="pg-h" :class="{ open: grpOpen.loose }">
+                  <button type="button" class="pg-chev" :class="{ on: grpOpen.loose }" :aria-expanded="String(!!grpOpen.loose)" aria-label="Show or hide Not in a group" @click="flipGrp('loose')">
+                    <svg viewBox="0 0 24 24" width="14" height="14" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m9 6 6 6-6 6" /></svg></button>
+                  <button type="button" class="pg-title" @click="flipGrp('loose')">Not in a group</button>
+                  <span class="muted pg-sub">{{ looseSub }}</span>
+                  <span class="pg-fill" @click="flipGrp('loose')"></span>
+                  <span class="muted pg-gl">Starting price (RM 100, or RM 150 for 3+ bedrooms, dual key, penthouse)</span>
+                </div>
+                <div class="pg-rows" v-if="grpOpen.loose">
+                  <div class="pg-row" v-for="t in looseTypes" :key="t">
+                    <span class="pg-tn"><b>{{ t }}</b><small>{{ unitsText(t) }}<span class="pg-dot">·</span>RM {{ startOf(t) }}</small></span>
+                    <select v-if="canEdit && pay.groups.length" class="input pg-mv" value="" :aria-label="`Add ${t} to a group`" @change="moveLoose(t, $event)">
+                      <option value="">Add to group…</option>
+                      <option v-for="g in pay.groups" :key="g.k" :value="g.k">{{ g.name || 'Unnamed group' }}</option>
+                    </select>
+                  </div>
+                </div>
+              </div>
+              <p class="help bm-pay-by">Unit types come from Portfolio › a unit. Changes here are kept when you press Save.{{ pay.updatedByName ? ` Last changed by ${pay.updatedByName}.` : '' }}</p>
+            </template>
+          </template>
           <!-- Staff (read-only; set on Staff accounts) -->
           <template v-else-if="tab === 'staff'">
             <p class="help">Who is in a branch is set on Settings › Staff accounts (their branches, then their properties).</p>
+            <!-- 7 Dec 2026 (Khairul): roles whose staff in this branch get every property of it (lib/firebase.js autoProperties) -->
+            <fieldset class="bm-roles" v-if="isDirector">
+              <legend class="bm-k">These roles get every property in this branch</legend>
+              <div class="bm-role-list">
+                <label v-for="r in autoRoleList" :key="r.key" class="bm-role" :class="{ on: form.autoRoles.includes(r.key) }"><input type="checkbox" :value="r.key" v-model="form.autoRoles" :disabled="!canEdit"><span class="bm-role-tick" aria-hidden="true">✓</span>{{ r.label }}</label>
+              </div>
+              <p class="help">For staff set to this branch, including properties added later. They are added when you press Save. Unticking removes nothing.</p>
+            </fieldset>
             <div class="table-wrap" v-if="staffIn(form.id).length">
               <table class="table bm-table">
                 <thead><tr><th>Name</th><th>Role</th><th>Properties in this branch</th></tr></thead>
@@ -297,6 +423,7 @@
           <div class="bm-menu-back" @click="menu = null"></div>
           <div class="bm-menu" role="menu" :style="{ top: menu.y + 'px', left: menu.x + 'px' }" @keydown.esc="menu = null">
             <button type="button" role="menuitem" :disabled="form.isNew" :title="form.isNew ? 'Save the new branch first' : ''" @click="startMove(menu.p)">Move to another branch…</button>
+            <button type="button" role="menuitem" v-if="isTop" :disabled="movingFrom(menu.p.id) || !savedHas(menu.p.id)" :title="savedHas(menu.p.id) ? '' : 'Save the branch first'" @click="toggleTesting(menu.p)">{{ testingIds.includes(menu.p.id) ? 'Unmark testing' : 'Mark as testing' }}</button>
             <button type="button" role="menuitem" class="rm" @click="removeProp(menu.p.id); menu = null">Remove from this branch</button>
           </div>
         </Teleport>
@@ -321,17 +448,32 @@ import { collection, getDocs } from 'firebase/firestore';
 import { db, ROLE_LABEL } from '@/lib/firebase.js';
 import { useSession } from '@/stores/session.js';
 import { STATES, stateOf, shortState } from '@/lib/states.js';
-import { loadProperties, friendlyError } from '@/lib/finance-data.js';
+import { loadProperties, loadUnits, friendlyError } from '@/lib/finance-data.js';
 import { loadDriveStates } from '@/lib/drive-states.js';
-import { loadBranches, saveBranch, branchesFromStates, branchProblem, canEditBranches, newBranchId, MAX_LINKS } from '@/lib/branches.js';
+import { loadBranches, saveBranch, branchesFromStates, branchProblem, canEditBranches, newBranchId, accessText, loadTesting, setTesting, deleteBranch, MAX_LINKS } from '@/lib/branches.js';
 import OptionPicker from '@/components/OptionPicker.vue';
 import Paged from '@/components/Paged.vue';
 import DriveStates from '@/pages/Settings/DriveStates.vue';
 import BranchGuide from '@/components/BranchGuide.vue';
+import ImageCrop from '@/components/ImageCrop.vue';
 import { loadBranchSheet, loadSheetSettings, saveBranchSheet, makeYearFile } from '@/lib/maintenance-sheet.js';
 import { normState } from '@/lib/states.js';
 import { toast } from '@/lib/toast.js';
-import { loadBranchPay, loadBranchQr, loadQrFlags, saveBranchPay, shrinkQr, loadPriceTypes, priceMap, typeKey, startPrice } from '@/lib/branch-pay.js';
+import { askConfirm } from '@/lib/confirm.js';
+import { loadBranchPay, loadBranchQr, loadQrFlags, saveBranchPay, shrinkQr, LOGO_MAX, loadPriceTypes, typeKey, startPrice, MAX_ACCOUNTS, MAX_GROUPS, groupsFromPrices } from '@/lib/branch-pay.js';
+let acctKey = 0;   // a row key for each other bank account on the Payment tab
+let grpKey = 0;    // a key for each price group on the Cleaning prices tab
+// Saved groups -> the tab's own copy: price as text, own prices as { type: text }
+const grpRows = list => (list || []).map(g => ({ k: ++grpKey, id: g.id, name: g.name || '', price: String(g.price ?? ''), types: [...(g.types || [])],
+  own: Object.fromEntries((g.own || []).map(x => [x.type, String(x.amount)])) }));
+// The tab's groups -> what is saved
+const grpSave = list => (list || []).map(g => ({ id: g.id, name: String(g.name || '').trim(), price: g.price, types: g.types,
+  own: g.types.filter(t => String(g.own[t] ?? '').trim() !== '').map(t => ({ type: t, amount: g.own[t] })) }));
+const acctRows = list => (list || []).map(a => ({ k: ++acctKey, accountName: a.accountName || '', bankName: a.bankName || '', accountNo: a.accountNo || '', logo: a.logo || '' }));
+// A logo in the change check: its size and end are enough (the whole picture would make the text huge)
+const logoMark = s => s ? s.length + ':' + s.slice(-16) : '';
+// The bank's first letters, shown when it has no logo: Maybank Berhad -> MB
+const bankInitials = s => String(s || '').replace(/\b(berhad|bhd|bank)\b/gi, ' ').trim().split(/\s+/).filter(Boolean).slice(0, 2).map(w => w[0].toUpperCase()).join('') || 'B';
 
 // Tab and tile icons (stroke paths)
 const ICONS = {
@@ -340,12 +482,13 @@ const ICONS = {
   links: ['M10 13a5 5 0 0 0 7.5.5l3-3a5 5 0 0 0-7-7l-1.7 1.7', 'M14 11a5 5 0 0 0-7.5-.5l-3 3a5 5 0 0 0 7 7l1.7-1.7'],
   drive: ['M3 7a2 2 0 0 1 2-2h4l2 2h8a2 2 0 0 1 2 2v8a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2Z'],
   staff: ['M16 21v-2a4 4 0 0 0-4-4H6a4 4 0 0 0-4 4v2', 'M9 7a4 4 0 1 0 0 .01', 'M22 21v-2a4 4 0 0 0-3-3.9', 'M16 3.1a4 4 0 0 1 0 7.8'],
-  payment: ['M3 6a2 2 0 0 1 2-2h14a2 2 0 0 1 2 2v12a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2Z', 'M3 10h18', 'M7 15h4']
+  payment: ['M3 6a2 2 0 0 1 2-2h14a2 2 0 0 1 2 2v12a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2Z', 'M3 10h18', 'M7 15h4'],
+  prices: ['M20.6 13.4 13.4 20.6a2 2 0 0 1-2.8 0L3 13V3h10l7.6 7.6a2 2 0 0 1 0 2.8Z', 'M7.5 7.5h.01']
 };
-const copy = b => ({ ...b, propertyIds: [...b.propertyIds], links: b.links.map(l => ({ ...l })) });
+const copy = b => ({ ...b, propertyIds: [...b.propertyIds], autoRoles: [...(b.autoRoles || [])], links: b.links.map(l => ({ ...l })) });
 
 export default {
-  components: { OptionPicker, Paged, DriveStates, BranchGuide },
+  components: { OptionPicker, Paged, DriveStates, BranchGuide, ImageCrop },
   // 4 Dec 2026 (lib/drafts.js): unsaved changes on the open branch (and its Payment tab) come back after a reload or
   // update. The branch is in the address. A picked QR picture is not kept (no automatic update while one is waiting).
   draft: {
@@ -357,7 +500,7 @@ export default {
       const pay = this.changedPay(x.id);
       if (!dirty && !pay && this.tab === 'details') return null;   // the tab alone is kept too (the Drive folder popup is on one)
       return { id: x.isNew ? 'new' : x.id, tab: this.tab, form: dirty ? this.branchFields(x) : null,
-        pay: pay ? { accountName: pay.accountName, bankName: pay.bankName, accountNo: pay.accountNo, amounts: Object.fromEntries(pay.rows.map(r => [r.type, r.amount])), was: pay.was } : null };
+        pay: pay ? { accountName: pay.accountName, bankName: pay.bankName, accountNo: pay.accountNo, bankLogo: pay.bankLogo || '', accounts: pay.accounts.map(({ accountName, bankName, accountNo, logo }) => ({ accountName, bankName, accountNo, logo })), groups: grpSave(pay.groups), was: pay.was } : null };
     },
     ready() { return !this.loading && (!this.$route.query.b || !!this.form); },
     sending() { return this.busy || !!this.pay?.qr; },
@@ -373,28 +516,38 @@ export default {
       if (d.form) Object.assign(x, d.form);
       this.tab = d.tab;
       if (!d.pay) return;
-      this.tab = 'payment';
+      this.tab = d.tab === 'prices' ? 'prices' : 'payment';
       await this.$nextTick(); await this.loadPay();
       await until(() => this.pay && !this.pay.loading);
       if (this.pay.was !== d.pay.was) { toast.warn('Your payment changes were not put back: someone changed them after you started.'); return; }
       this.pay.accountName = d.pay.accountName;
-      this.pay.bankName = d.pay.bankName || ''; this.pay.accountNo = d.pay.accountNo || '';
-      for (const r of this.pay.rows) if (r.type in d.pay.amounts) r.amount = d.pay.amounts[r.type];
+      this.pay.bankName = d.pay.bankName || ''; this.pay.accountNo = d.pay.accountNo || ''; this.pay.bankLogo = d.pay.bankLogo || '';
+      if (Array.isArray(d.pay.accounts)) this.pay.accounts = acctRows(d.pay.accounts);
+      if (Array.isArray(d.pay.groups)) this.pay.groups = grpRows(d.pay.groups.map(g => ({ ...g, own: (g.own || []).map(x => ({ type: x.type, amount: x.amount })) })));
       this.tab = d.tab;
     },
     discard() { const id = this.form?.id; const b = this.branches.find(y => y.id === id); this.pay = null; if (b) { this.form = null; this.setForm(b); } else this.back(); }
   },
   data() {
     const me = useSession();
-    return { ROLE_LABEL, MAX_LINKS, ICONS, pay: null, priceQ: '', qrBig: false, qrFlags: {}, loading: true, busy: false, error: '', formError: '', branches: [], properties: [], users: [], driveStates: {},
-      form: null, guideOpen: false, menu: null, mv: null, sync: null, isDirector: ['director', 'branchDirector'].includes(me.role), isBD: me.role === 'branchDirector', nextYear: String(new Date().getFullYear() + 1), tab: 'details', q: '', canEdit: canEditBranches(me), canStaff: ['director', 'branchDirector', 'hr'].includes(me.role) };
+    return { ROLE_LABEL, MAX_LINKS, MAX_ACCOUNTS, ICONS, LOGO_MAX, MAX_GROUPS, pay: null, ae: null, grpOpen: {}, addFor: '', addQ: '', branchTypes: null, branchTypesLoading: false, qrBig: false, qrFlags: {}, loading: true, busy: false, error: '', formError: '', branches: [], properties: [], users: [], driveStates: {},
+      testingIds: [], isTop: me.role === 'director', form: null, guideOpen: false, menu: null, mv: null, sync: null, isDirector: ['director', 'branchDirector'].includes(me.role), isBD: me.role === 'branchDirector', nextYear: String(new Date().getFullYear() + 1), tab: 'details', q: '', canEdit: canEditBranches(me), canStaff: ['director', 'branchDirector', 'hr'].includes(me.role) };
   },
   computed: {
-    // Payment tab: the price rows matching the search (the same row objects, so typing a price still saves)
-    priceRows() {
-      const rows = this.pay?.rows || [], q = this.priceQ.trim().toLowerCase();
-      return q ? rows.filter(r => r.type.toLowerCase().includes(q)) : rows;
+    // Payment tab: the bank accounts as cards. i: 0 = the main account (pay.bankName...), n = pay.accounts[n - 1]
+    acctCards() {
+      const p = this.pay; if (!p || p.loading) return [];
+      const out = (p.bankName || p.accountNo || p.accountName) ? [{ i: 0, k: 'main', bankName: p.bankName, accountNo: p.accountNo, accountName: p.accountName, logo: p.bankLogo || '' }] : [];
+      (p.accounts || []).forEach((a, j) => out.push({ i: j + 1, k: a.k, bankName: a.bankName, accountNo: a.accountNo, accountName: a.accountName, logo: a.logo || '' }));
+      return out;
     },
+    // Cleaning prices tab (7 Dec 2026): unit types in no group (most units in this branch first)
+    looseTypes() {
+      const p = this.pay; if (!p || p.loading) return [];
+      const inG = new Set(p.groups.flatMap(g => g.types.map(typeKey)));
+      return this.byUnits(p.types.filter(t => !inG.has(typeKey(t))));
+    },
+    looseSub() { const n = this.looseTypes.reduce((s, t) => s + this.unitsOf(t), 0); return `${this.looseTypes.length} ${this.looseTypes.length === 1 ? 'type' : 'types'} · ${n === 1 ? '1 unit' : n + ' units'}`; },
     stateOptions() { return [{ value: '', label: 'No state' }, ...STATES.map(s => ({ value: s, label: s }))]; },
     visibleIds() { return new Set(this.properties.map(p => p.id)); },
     // Property ids on the open branch that this person can't see (kept on save)
@@ -405,11 +558,12 @@ export default {
         return { value: p.id, label: `${p.name} (${p.code || p.id})${other ? ` · in ${other.name}` : ''}` };
       });
     },
+    autoRoleList() { return Object.keys(ROLE_LABEL).filter(k => !['director', 'branchDirector', 'ai'].includes(k)).map(key => ({ key, label: ROLE_LABEL[key] })); },
     tabs() {
       const f = this.form; if (!f) return [];
       const t = [{ key: 'details', label: 'Details' }, { key: 'properties', label: 'Properties', count: f.propertyIds.length + this.hidden.length },
         { key: 'links', label: 'Links', count: (f.sheetLink ? 1 : 0) + f.links.filter(l => l.url).length }];
-      if (!f.isNew) t.push({ key: 'drive', label: 'Drive folder' }, { key: 'payment', label: 'Payment' }, { key: 'staff', label: 'Staff', count: this.staffIn(f.id).length });
+      if (!f.isNew) t.push({ key: 'drive', label: 'Drive folder' }, { key: 'payment', label: 'Payment' }, { key: 'prices', label: 'Cleaning prices' }, { key: 'staff', label: 'Staff', count: this.staffIn(f.id).length });
       return t;
     },
     // Details tab: a quick look at the other tabs (click to open)
@@ -441,30 +595,91 @@ export default {
     }
   },
   async created() { await this.load(); this.fromRoute(); },
-  watch: { '$route.query.b'() { this.fromRoute(); }, tab(t) { if (t === 'links') this.loadSync(); if (t === 'payment') this.loadPay(); } },
+  watch: { '$route.query.b'() { this.fromRoute(); }, tab(t) { if (t === 'links') this.loadSync(); if (t === 'payment' || t === 'prices') this.loadPay(); } },
   methods: {
-    branchFields(x) { return { name: x.name, state: x.state, active: x.active, propertyIds: x.propertyIds, driveLink: x.driveLink, sheetLink: x.sheetLink, links: x.links }; },
+    branchFields(x) { return { name: x.name, state: x.state, active: x.active, propertyIds: x.propertyIds, autoRoles: [...(x.autoRoles || [])].sort(), driveLink: x.driveLink, sheetLink: x.sheetLink, links: x.links }; },
     branchText(x) { return JSON.stringify(this.branchFields(x)); },
     savedText(id) { const b = this.branches.find(y => y.id === id); return b ? this.branchText(this.editable(b)) : ''; },
     // 2 Dec 2026 (Khairul): Payment tab (lib/branch-pay.js). 3 Dec: saved by the branch's Save button, only when changed.
     async loadPay() {
       const f = this.form;
       if (!f || f.isNew || this.pay?.id === f.id) return;
-      this.pay = { id: f.id, loading: true }; this.priceQ = ''; this.qrBig = false;
-      // Every unit type gets a row: its saved price, else its starting price (also when loading fails, e.g. rules not published)
-      const rowsFor = async saved => { const m = priceMap(saved); return (await loadPriceTypes(saved)).map(type => ({ type, amount: String(typeKey(type) in m ? m[typeKey(type)] : startPrice(type)) })); };
+      this.pay = { id: f.id, loading: true }; this.qrBig = false; this.ae = null;
+      Object.assign(this, { grpOpen: {}, addFor: '', addQ: '' });   // every group starts closed
+      this.loadBranchTypes(f);
+      // types: every unit type (the PMS list, Portfolio's extra types, types already saved, "Type not set").
+      // groups: the saved price groups; a branch saved before groups existed gets one group per saved price (lib groupsFromPrices).
+      const setUp = async p => {
+        const named = [...(p.prices || []).map(x => x.type), ...(p.priceGroups || []).flatMap(g => g.types)].map(type => ({ type }));
+        const types = await loadPriceTypes(named);
+        return { types, groups: grpRows(p.priceGroups || groupsFromPrices(p.prices, types)) };
+      };
       try {
         const [p, qr] = await Promise.all([loadBranchPay(f.id), loadBranchQr(f.id).catch(() => '')]);
-        const rows = await rowsFor(p.prices);
+        const extra = await setUp(p);
         if (this.form?.id !== f.id) return;
-        this.pay = { id: f.id, loading: false, error: '', ...p, rows, qrShown: qr, qr: undefined };
+        this.pay = { id: f.id, loading: false, error: '', ...p, ...extra, accounts: acctRows(p.accounts), qrShown: qr, qr: undefined };
         this.pay.was = this.payText(this.pay);
       } catch (e) {
-        const rows = await rowsFor([]);
+        const extra = await setUp({ prices: [] });
         if (this.form?.id !== f.id) return;
-        this.pay = { id: f.id, loading: false, error: friendlyError(e, 'load the payment settings'), accountName: '', bankName: '', accountNo: '', rows, hasQr: false, saved: false, qrShown: '', qr: undefined };
+        this.pay = { id: f.id, loading: false, error: friendlyError(e, 'load the payment settings'), accountName: '', bankName: '', accountNo: '', bankLogo: '', accounts: [], ...extra, hasQr: false, saved: false, qrShown: '', qr: undefined };
         this.pay.was = this.payText(this.pay);
       }
+    },
+    // 7 Dec 2026: { typeKey: number of units } for the branch's properties (the units list is cached for a few minutes).
+    // Failing (no access, offline) leaves null: then every type shows in one list, as before.
+    async loadBranchTypes(f) {
+      this.branchTypes = null; this.branchTypesLoading = true;
+      try {
+        const lists = await Promise.all((f.propertyIds || []).map(id => loadUnits(id).catch(() => [])));
+        if (this.form?.id !== f.id) return;
+        const m = {};
+        for (const u of lists.flat()) { const t = String(u.info?.type || '').trim(); if (t) m[typeKey(t)] = (m[typeKey(t)] || 0) + 1; }
+        this.branchTypes = m;
+      } catch { if (this.form?.id === f.id) this.branchTypes = null; }
+      finally { if (this.form?.id === f.id) this.branchTypesLoading = false; }
+    },
+    // ---- Cleaning prices tab (7 Dec 2026). Changes are kept on this.pay and saved by the branch's Save button. ----
+    unitsOf(t) { return this.branchTypes?.[typeKey(t)] || 0; },
+    unitsText(t) { if (!this.branchTypes) return ''; const n = this.unitsOf(t); return n ? `${n} ${n === 1 ? 'unit' : 'units'}` : 'none in this branch'; },
+    byUnits(list) { return [...list].sort((a, b) => this.unitsOf(b) - this.unitsOf(a) || a.localeCompare(b)); },
+    startOf(t) { return startPrice(t); },
+    grpTypes(g) { return this.byUnits(g.types); },
+    grpSub(g) { const n = g.types.reduce((s, t) => s + this.unitsOf(t), 0); return `${g.types.length} ${g.types.length === 1 ? 'type' : 'types'}` + (this.branchTypes ? ` · ${n === 1 ? '1 unit' : n + ' units'}` : ''); },
+    isOwn(g, t) { return String(g.own[t] ?? '').trim() !== ''; },
+    ownCount(g) { return g.types.filter(t => this.isOwn(g, t)).length; },
+    setOwn(g, t, v) { const next = { ...g.own }; if (String(v).trim() === '') delete next[t]; else next[t] = v; g.own = next; },
+    flipGrp(k) { const on = !this.grpOpen[k]; this.grpOpen = { ...this.grpOpen, [k]: on }; if (!on && this.addFor === k) this.addFor = ''; },
+    openAdd(k) { this.addFor = this.addFor === k ? '' : k; this.addQ = ''; },
+    // Types that can be added to g: every other type, with where it comes from
+    addOptions(g) {
+      const q = this.addQ.trim().toLowerCase(), mine = new Set(g.types.map(typeKey));
+      return this.byUnits(this.pay.types.filter(t => !mine.has(typeKey(t)) && (!q || t.toLowerCase().includes(q)))).map(t => {
+        const from = this.pay.groups.find(x => x !== g && x.types.some(y => typeKey(y) === typeKey(t)));
+        return { type: t, u: this.unitsText(t), from: from ? `moves from ${from.name || 'Unnamed group'}` : 'not in a group' };
+      });
+    },
+    // A type is in one group at a time: adding it takes it out of the other (its own price there is dropped)
+    addType(g, t) {
+      for (const x of this.pay.groups) {
+        if (x === g) continue;
+        const at = x.types.findIndex(y => typeKey(y) === typeKey(t));
+        if (at >= 0) { x.types.splice(at, 1); this.setOwn(x, t, ''); }
+      }
+      if (!g.types.some(y => typeKey(y) === typeKey(t))) g.types.push(t);
+    },
+    removeType(g, t) { g.types = g.types.filter(y => y !== t); this.setOwn(g, t, ''); },
+    moveLoose(t, e) { const g = this.pay.groups.find(x => String(x.k) === e.target.value); e.target.value = ''; if (g) this.addType(g, t); },
+    newGroup() {
+      const g = grpRows([{ id: 'g' + Date.now().toString(36), name: 'New group', price: 100, types: [], own: [] }])[0];
+      this.pay.groups.push(g);
+      this.grpOpen = { ...this.grpOpen, [g.k]: true }; this.addFor = g.k; this.addQ = '';
+    },
+    async removeGroup(g) {
+      if (g.types.length && !(await askConfirm({ title: 'Delete this price group?', message: `${g.name || 'This group'} will be deleted. Its ${g.types.length} unit ${g.types.length === 1 ? 'type goes' : 'types go'} to Not in a group and pay the starting price. Nothing changes until you press Save.`, confirmText: 'Delete group', danger: true }))) return;
+      this.pay.groups = this.pay.groups.filter(x => x !== g);
+      if (this.addFor === g.k) this.addFor = '';
     },
     async pickQr(e) {
       const file = e.target.files?.[0]; e.target.value = '';
@@ -473,14 +688,77 @@ export default {
       try { const d = await shrinkQr(file); this.pay.qr = d; this.pay.qrShown = d; }
       catch (err) { this.pay.error = err.message; }
     },
-    payText(p) { return JSON.stringify([p.accountName || '', p.bankName || '', p.accountNo || '', p.rows.map(r => [r.type, String(r.amount)])]); },
+    payText(p) { return JSON.stringify([p.accountName || '', p.bankName || '', p.accountNo || '', logoMark(p.bankLogo), (p.accounts || []).map(a => [a.accountName, a.bankName, a.accountNo, logoMark(a.logo)]), grpSave(p.groups)]); },
+    // Bank account popup (7 Dec 2026). i: 0 = main, n = pay.accounts[n - 1], -1 = a new extra account
+    openAcct(i, isNew = false) {
+      const p = this.pay, src = i === 0 ? p : i > 0 ? p.accounts[i - 1] : {};
+      this.ae = { i, isNew, bankName: src.bankName || '', accountNo: src.accountNo || '', accountName: src.accountName || '', logo: (i === 0 ? src.bankLogo : src.logo) || '', crop: '', error: '' };
+      this.$nextTick(() => document.getElementById('bmAeBank')?.focus());
+    },
+    // A new account fills the main one first when it is empty
+    addAcct() { const p = this.pay; this.openAcct(p.bankName || p.accountNo || p.accountName ? -1 : 0, true); },
+    doneAcct() {
+      const a = this.ae, p = this.pay;
+      const v = { bankName: a.bankName.trim(), accountNo: a.accountNo.trim(), accountName: a.accountName.trim() };
+      if (!v.bankName) { a.error = 'Enter the bank.'; return; }
+      if (!/^[0-9][0-9-]{4,29}$/.test(v.accountNo)) { a.error = 'The account no. can only have numbers and dashes (5 or more).'; return; }
+      if (!v.accountName) { a.error = 'Enter the account name.'; return; }
+      if (a.i === 0) Object.assign(p, v, { bankLogo: a.logo || '' });
+      else if (a.i > 0) Object.assign(p.accounts[a.i - 1], v, { logo: a.logo || '' });
+      else if (p.accounts.length < MAX_ACCOUNTS) p.accounts.push(...acctRows([{ ...v, logo: a.logo || '' }]));
+      this.ae = null;
+    },
+    // The bank logo tenants see (in the popup; kept with the account when Done is pressed). The picture opens in the crop tool first.
+    pickLogo(e) {
+      const file = e.target.files?.[0]; e.target.value = '';
+      if (!file || !this.ae) return;
+      this.ae.error = '';
+      if (!/^image\//.test(file.type || '')) { this.ae.error = 'Choose a picture (PNG or JPG) of the bank logo.'; return; }
+      this.ae.crop = URL.createObjectURL(file);
+    },
+    // The crop tool closed: out = the square logo, or nothing when cancelled
+    endCrop(out) {
+      const a = this.ae; if (!a) return;
+      if (a.crop?.startsWith('blob:')) URL.revokeObjectURL(a.crop);
+      a.crop = '';
+      if (out) a.logo = out;
+    },
+    // 7 Dec 2026: asks first (from the card or the edit popup). Still only gone for tenants once the Payment tab is saved.
+    async removeAcct(i) {
+      const a = this.pay.accounts[i - 1]; if (!(i > 0) || !a) return;
+      const what = [a.bankName, this.fmtNo(a.accountNo)].filter(Boolean).join(' ') || 'this bank account';
+      if (!(await askConfirm({ title: 'Remove this bank account?', message: `${what} will be taken off. Tenants stop seeing it once you save the Payment tab.`, confirmText: 'Remove', danger: true }))) return;
+      const at = this.pay.accounts.indexOf(a); if (at >= 0) this.pay.accounts.splice(at, 1);
+      this.ae = null;
+    },
+    // 514422433606 -> 5144 2243 3606 (only plain digits)
+    initials(s) { return bankInitials(s); },
+    fmtNo(n) { const s = String(n || ''); return /^\d+$/.test(s) ? s.replace(/(\d{4})(?=\d)/g, '$1 ') : s; },
     // The open branch's payment settings, when something on that tab was changed
     changedPay(id) { const p = this.pay; return p && p.id === id && !p.loading && (p.qr !== undefined || this.payText(p) !== p.was) ? p : null; },
-    payProblem(p) { if (p.accountNo && !/^[0-9][0-9-]{4,29}$/.test(String(p.accountNo).trim())) return 'The account no. can only have numbers and dashes.'; const bad = p.rows.find(r => String(r.amount).trim() === '' || !(Number(r.amount) >= 0)); return bad ? `Enter a price (0 or more) for ${bad.type}.` : ''; },
+    payProblem(p) {
+      if (p.accountNo && !/^[0-9][0-9-]{4,29}$/.test(String(p.accountNo).trim())) return 'The account no. can only have numbers and dashes.';
+      // Other bank accounts: an empty one is dropped on save; a started one needs its bank and a proper account no.
+      for (const [i, a] of (p.accounts || []).entries()) {
+        const no = String(a.accountNo || '').trim();
+        if (!no && !String(a.accountName || '').trim() && !String(a.bankName || '').trim()) continue;
+        if (!String(a.bankName || '').trim()) return `Enter the bank for bank account ${i + 2}.`;
+        if (!/^[0-9][0-9-]{4,29}$/.test(no)) return `Bank account ${i + 2}: the account no. can only have numbers and dashes.`;
+      }
+      // Cleaning price groups: a name and a price each; own prices must be numbers
+      const okNum = v => /^\d+(\.\d{1,2})?$/.test(String(v ?? '').trim());
+      for (const g of p.groups || []) {
+        if (!String(g.name || '').trim()) return 'Cleaning prices: every group needs a name.';
+        if (!okNum(g.price)) return `Cleaning prices: enter a group price (0 or more) for ${g.name.trim()}.`;
+        const bad = g.types.find(t => this.isOwn(g, t) && !okNum(g.own[t]));
+        if (bad) return `Cleaning prices: the price for ${bad} in ${g.name.trim()} must be a number.`;
+      }
+      return ''; },
     async savePay(p) {
       p.error = '';
       try {
-        await saveBranchPay(useSession(), p.id, { accountName: p.accountName, bankName: p.bankName, accountNo: p.accountNo, rows: p.rows, qr: p.qr, hasQr: p.hasQr });
+        await saveBranchPay(useSession(), p.id, { accountName: p.accountName, bankName: p.bankName, accountNo: p.accountNo, bankLogo: p.bankLogo, accounts: p.accounts, groups: grpSave(p.groups), qr: p.qr, hasQr: p.hasQr });
+        p.accounts = p.accounts.filter(a => String(a.accountNo || '').trim());   // empty rows were not saved
         p.hasQr = p.qr === undefined ? p.hasQr : !!p.qr; p.qr = undefined; p.saved = true; p.updatedByName = useSession().name || '';
         p.was = this.payText(p);
         this.qrFlags = { ...this.qrFlags, [p.id]: p.hasQr };
@@ -489,11 +767,36 @@ export default {
     },
     shortState(s) { return s ? shortState(s) : ''; },
     isUrl(v) { return /^https?:\/\/\S+$/i.test(String(v || '').trim()); },
-    initials(n) { const w = String(n || '').trim().split(/\s+/).filter(Boolean); return ((w[0] || '?')[0] + (w[1] ? w[1][0] : (w[0] || '').slice(1, 2))).toUpperCase(); },
+    initials(n) { const w = String(n || '').replace(/[^\p{L}\p{N}\s]/gu, ' ').trim().split(/\s+/).filter(Boolean); return ((w[0] || '?')[0] + (w[1] ? w[1][0] : (w[0] || '').slice(1, 2))).toUpperCase(); },
     openMenu(e, p) {
       if (this.menu && this.menu.id === p.id) { this.menu = null; return; }
       const r = e.currentTarget.getBoundingClientRect();
-      this.menu = { id: p.id, p, x: Math.max(8, r.right - 220), y: Math.min(window.innerHeight - 110, r.bottom + 6) };
+      this.menu = { id: p.id, p, x: Math.max(8, r.right - 220), y: Math.min(window.innerHeight - 160, r.bottom + 6) };
+    },
+    savedHas(id) { return !!this.branches.find(b => b.id === this.form?.id)?.propertyIds.includes(id); },
+    // 7 Dec 2026: Directors only. Saved at once, not with the branch's Save button.
+    async toggleTesting(p) {
+      this.menu = null;
+      const on = !this.testingIds.includes(p.id), b = this.branches.find(x => x.id === this.form.id);
+      if (!(await askConfirm({ title: on ? `Mark ${p.name} as testing?` : `Unmark ${p.name}?`, message: on ? 'It will never be added automatically. Staff who get every property in this branch lose it now, including any ticked by hand.' : 'Staff who get every property in this branch get it now.', confirmText: on ? 'Mark as testing' : 'Unmark', danger: on }))) return;
+      try {
+        const access = await setTesting(useSession(), b, p.id, on);
+        this.testingIds = await loadTesting();
+        this.users = (await getDocs(collection(db, 'users'))).docs.map(d => ({ id: d.id, ...d.data() }));
+        toast(`${p.name} ${on ? 'marked as testing' : 'is no longer testing'}.${accessText(access)}`);
+      } catch (e) { this.formError = friendlyError(e, 'change the testing mark'); }
+    },
+    // 7 Dec 2026: Directors only, and only an empty branch (lib deleteBranch)
+    async removeBranch() {
+      const id = this.form.id, name = this.branches.find(b => b.id === id)?.name || this.form.name;
+      if (!(await askConfirm({ title: `Delete ${name}?`, message: 'The branch is removed for good. This cannot be undone. Its Google Drive folder and Google Sheet are not touched.', confirmText: 'Delete branch', danger: true }))) return;
+      this.busy = true; this.formError = '';
+      try {
+        const why = await deleteBranch(useSession(), id);
+        if (why) this.formError = why;
+        else { this.form = null; this.pay = null; this.$router.replace({ query: {} }); await this.load(); toast(`${name} deleted.`); }
+      } catch (e) { this.formError = friendlyError(e, 'delete the branch'); }
+      this.busy = false;
     },
     startMove(p) { this.menu = null; this.mv = { p, to: '', busy: false, error: '' }; },
     // Adds the property to the chosen branch (lib saveBranch takes it out of this one in the same batch)
@@ -502,10 +805,10 @@ export default {
       if (!to) return m.error = 'Choose a branch.';
       m.busy = true; m.error = '';
       try {
-        await saveBranch(useSession(), { ...copy(to), propertyIds: [...new Set([...to.propertyIds, m.p.id])] }, { all: this.branches });
+        const access = await saveBranch(useSession(), { ...copy(to), propertyIds: [...new Set([...to.propertyIds, m.p.id])] }, { all: this.branches });
         this.branches = (await loadBranches(true)).filter(b => !this.isBD || (useSession().branches || []).includes(b.id));
         this.form.propertyIds = this.form.propertyIds.filter(x => x !== m.p.id);   // unsaved edits on this branch are kept
-        toast(`${m.p.name} moved to ${to.name}.`);
+        toast(`${m.p.name} moved to ${to.name}.${accessText(access)}`);
         this.mv = null;
       } catch (e) { m.error = friendlyError(e, 'move the property'); m.busy = false; }
     },
@@ -550,6 +853,7 @@ export default {
     staffIn(id) { return this.users.filter(u => u.active !== false && Array.isArray(u.branches) && u.branches.includes(id)).sort((a, b) => (a.displayName || '').localeCompare(b.displayName || '')); },
     async load() {
       this.loading = true; this.error = '';
+      loadTesting().then(ids => { this.testingIds = ids; });
       try {
         const [branches, properties, users, driveStates] = await Promise.all([
           loadBranches(true), loadProperties().catch(() => []),
@@ -576,19 +880,23 @@ export default {
     // The editable copy holds only the properties this person can see; the rest are `hidden` and added back on save (4 Dec 2026)
     editable(b) { const f = copy(b); f.propertyIds = f.propertyIds.filter(id => this.visibleIds.has(id)); return f; },
     setForm(b) { const same = this.form && this.form.id === b.id; this.form = this.editable(b); this.formError = ''; if (!same) { this.tab = 'details'; this.q = ''; } },
-    newForm() { this.form = { id: newBranchId(), isNew: true, name: '', state: '', active: true, propertyIds: [], driveLink: '', sheetLink: '', links: [] }; this.formError = ''; this.tab = 'details'; this.q = ''; },
+    newForm() { this.form = { id: newBranchId(), isNew: true, name: '', state: '', active: true, propertyIds: [], autoRoles: [], driveLink: '', sheetLink: '', links: [] }; this.formError = ''; this.tab = 'details'; this.q = ''; },
     async save() {
       const f = this.form, me = useSession();
       this.formError = branchProblem(f, this.branches);
       if (this.formError) { this.tab = /link/i.test(this.formError) ? 'links' : 'details'; return; }
       const pay = f.isNew ? null : this.changedPay(f.id);
-      if (pay) { pay.error = this.payProblem(pay); if (pay.error) { this.tab = 'payment'; return; } }
+      if (pay) { pay.error = this.payProblem(pay); if (pay.error) { this.tab = pay.error.startsWith('Cleaning prices') ? 'prices' : 'payment'; return; } }
       const moving = f.propertyIds.filter(id => this.branches.some(b => b.id !== f.id && b.propertyIds.includes(id)));
+      // 7 Dec 2026: leaving a branch takes the property off staff accounts, so ask first
+      const old = this.branches.find(b => b.id === f.id), kept = new Set([...f.propertyIds, ...this.hidden]);
+      const out = new Set([...(old?.propertyIds || []).filter(id => !kept.has(id)), ...moving]).size;
+      if (out && !(await askConfirm({ title: `Move ${out} ${out === 1 ? 'property' : 'properties'} out of a branch?`, message: 'Staff who have them lose access. Staff set to "always give all properties" of the new branch keep it.', confirmText: 'Save', danger: true }))) return;
       this.busy = true;
       try {
-        await saveBranch(me, f, { all: this.branches, isNew: !!f.isNew, hidden: this.hidden });
+        const access = await saveBranch(me, f, { all: this.branches, isNew: !!f.isNew, hidden: this.hidden });
         const payOk = pay ? await this.savePay(pay) : true;
-        toast(payOk ? `${f.name.trim()} saved.${moving.length ? ` ${moving.length} ${moving.length === 1 ? 'property' : 'properties'} moved here.` : ''}` : 'Branch saved, but the payment settings were not. See the Payment tab.');
+        toast(payOk ? `${f.name.trim()} saved.${moving.length ? ` ${moving.length} ${moving.length === 1 ? 'property' : 'properties'} moved here.` : ''}${accessText(access)}` : `Branch saved, but the payment settings were not. See the Payment tab.${accessText(access)}`);
         const id = f.id, keepTab = this.tab; this.form = null; await this.load();
         const b = this.branches.find(x => x.id === id);
         if (b) { this.setForm(b); this.tab = payOk ? keepTab : 'payment'; if (this.$route.query.b !== id) this.$router.replace({ query: { b: id } }); }
@@ -609,12 +917,58 @@ export default {
 </script>
 
 <style scoped>
+.bm-roles { border: 0; padding: 0; margin: 0; min-width: 0; }
+.bm-roles legend { padding: 0; }
+.bm-roles .help { margin: 0; }
+.bm-role-list { display: flex; flex-wrap: wrap; gap: 6px; padding: 8px 0; }
+.bm-role { position: relative; display: inline-flex; align-items: center; gap: 6px; min-height: 30px; padding: 0 11px; border: 1px solid var(--border); border-radius: 8px; background: var(--surface); font-size: 13px; cursor: pointer; user-select: none; }
+.bm-role input { position: absolute; opacity: 0; width: 1px; height: 1px; }
+.bm-role-tick { display: none; font-size: 12px; font-weight: 700; }
+.bm-role.on { border-color: transparent; background: var(--accent-soft); color: var(--accent); }
+.bm-role.on .bm-role-tick { display: inline; }
+.bm-role:has(input:focus-visible) { outline: 2px solid var(--accent); outline-offset: 2px; }
+.bm-role:has(input:disabled) { opacity: .6; cursor: default; }
+@media (hover: hover) { .bm-role:not(.on):hover { background: var(--bg-soft, #f9fafb); } }
+.bm-overview .bm-pill { white-space: nowrap; }
 .bm-head-acts { display: flex; gap: 8px; flex-wrap: wrap; }
 /* 2 Dec 2026: Payment tab */
-.bm-pay { display: grid; gap: 22px; margin-top: 8px; }
+.bm-pay { display: grid; gap: 22px; margin-top: 8px; align-content: start; }
 .bm-pay-qr { display: grid; grid-template-columns: 170px minmax(0, 380px); gap: 20px; align-items: start; }
 .bm-qr-side { display: grid; gap: 10px; align-content: start; }
 .bm-qr-side .field { margin: 0; }
+/* 7 Dec 2026: the QR and bank accounts as cards (mockup B); an account opens in a popup */
+.bm-qr-note { margin: 0; }
+.bm-accts { display: grid; gap: 12px; align-content: start; }
+.bm-accts-head { display: flex; justify-content: space-between; align-items: flex-end; gap: 12px; flex-wrap: wrap; }
+.bm-accts-head .help { margin: 2px 0 0; }
+.bm-cards { display: flex; flex-wrap: wrap; gap: 14px; align-content: flex-start; align-items: flex-start; }
+/* Every card the same size: a set height (stretching to the row made them run down the page), buttons at the bottom */
+.bm-card { box-sizing: border-box; border: 1px solid var(--border); border-radius: 14px; padding: 12px 14px; display: flex; flex-direction: column; gap: 2px; flex: 0 1 290px; height: 156px; background: var(--surface); min-width: 0; overflow: hidden; }
+.bm-card.main { border: 2px solid var(--accent); padding: 11px 13px; }
+.bm-card-top { display: flex; align-items: center; gap: 8px; }
+.bm-card-top .bm-card-bank { flex: 1; min-width: 0; }
+/* Bank logo (or the bank's first letters) */
+.bm-logo { flex: none; width: 28px; height: 28px; padding: 0; box-sizing: border-box; border-radius: 7px; border: 1px solid var(--border); background: #fff; display: flex; align-items: center; justify-content: center; overflow: hidden; }
+.bm-logo img { display: block; max-width: 100%; max-height: 100%; width: auto; height: auto; object-fit: contain; }   /* the whole logo, never cropped */
+.bm-logo.none { background: var(--chip); color: var(--text-2); font-size: 11px; font-weight: 700; }
+.bm-logo.big { width: 56px; height: 56px; padding: 0; border-radius: 10px; }
+.bm-logo.big.none { font-size: 16px; }
+.bm-ae-logo { display: flex; align-items: center; gap: 12px; }
+.bm-card-bank { font-weight: 700; font-size: 14px; overflow-wrap: anywhere; }
+.bm-card-main { font-size: 11.5px; font-weight: 600; background: var(--accent-soft); color: var(--accent); padding: 2px 8px; border-radius: 99px; white-space: nowrap; }
+.bm-card-top .link { font-size: 12.5px; white-space: nowrap; }
+.bm-card-no { font-size: 16px; font-weight: 600; letter-spacing: .03em; margin-top: 2px; overflow-wrap: anywhere; }
+.bm-card-name { font-size: 13px; overflow-wrap: anywhere; }
+.bm-card-acts { display: flex; align-items: center; gap: 12px; margin-top: auto; padding-top: 8px; }
+.bm-card-tag { font-size: 11px; text-transform: uppercase; letter-spacing: .05em; }
+.bm-card-none { display: flex; align-items: center; justify-content: center; text-align: center; border-style: dashed; font-size: 14px; min-height: 120px; }
+.bm-qr-card { display: grid; grid-template-columns: 84px minmax(0, 1fr); gap: 12px; align-items: center; }
+.bm-qr-card .bm-qr-box { width: 84px; height: 112px; padding: 4px; border-radius: 10px; }
+.bm-qr-card .bm-qr-box.empty { padding: 8px; font-size: 12px; }
+.bm-qr-card .bm-qr-acts { flex-wrap: wrap; gap: 6px; margin-top: 4px; }
+.bm-qr-card .bm-card-bank { font-size: 14px; }
+.bm-qr-card .bm-qr-side { gap: 4px; }
+.bm-ae { max-width: 440px; }
 /* Tall box (most bank QRs are posters); the picture always fits inside it, never cropped */
 .bm-qr-box { box-sizing: border-box; width: 170px; height: 230px; border: 1px solid var(--border); border-radius: 12px; background: #fff;
   display: flex; align-items: center; justify-content: center; padding: 8px; overflow: hidden; }
@@ -626,17 +980,71 @@ export default {
 .bm-qr-acts { display: flex; align-items: center; gap: 12px; }
 .bm-file { position: relative; overflow: hidden; cursor: pointer; }
 .bm-file input { position: absolute; inset: 0; opacity: 0; cursor: pointer; }
-.bm-pay-prices { display: grid; gap: 8px; align-content: start; }
-/* Price list (redo): full names, 3 columns on a wide screen, scrolls inside its own box when long */
-.bm-price-head { display: flex; justify-content: space-between; align-items: center; gap: 12px; flex-wrap: wrap; }
-.bm-price-q { width: 240px; max-width: 100%; height: 34px; }
-.bm-price-list { display: grid; grid-template-columns: repeat(auto-fill, minmax(260px, 1fr)); column-gap: 28px;
-  max-height: 420px; overflow-y: auto; border: 1px solid var(--line); border-radius: 10px; padding: 4px 14px; }
-.bm-price { display: grid; grid-template-columns: minmax(0, 1fr) 84px; align-items: center; gap: 10px; font-size: 13px;
-  padding: 5px 0; border-bottom: 1px solid var(--line); }
-.bm-price label { overflow-wrap: anywhere; line-height: 1.3; }
-.bm-price .input { text-align: right; height: 30px; padding: 0 8px; font-size: 13px; }
-.bm-price-none { grid-column: 1 / -1; padding: 12px 0; font-size: 13px; }
+/* RM box (inside the price boxes; no arrows) */
+.bm-rm { display: flex; align-items: center; height: 34px; border: 1px solid var(--border); border-radius: 8px; background: var(--surface, #fff);
+  overflow: hidden; font-size: 13px; cursor: text; }
+.bm-rm:focus-within { border-color: var(--accent); box-shadow: 0 0 0 3px color-mix(in srgb, var(--accent) 18%, transparent); }
+.bm-rm span { padding: 0 2px 0 9px; color: var(--text-2, #888); font-size: 12px; font-weight: 600; }
+.bm-rm input { flex: 1; min-width: 0; height: 100%; border: 0; outline: 0; background: transparent; text-align: right;
+  padding: 0 9px 0 4px; font: inherit; font-variant-numeric: tabular-nums; -moz-appearance: textfield; appearance: textfield; }
+.bm-rm input::placeholder { color: var(--text-2, #9ca3af); opacity: .75; }
+.bm-rm input::-webkit-outer-spin-button, .bm-rm input::-webkit-inner-spin-button { -webkit-appearance: none; margin: 0; }
+.bm-rm:has(input:disabled) { background: var(--bg-soft, #f6f6f6); cursor: default; }
+/* Cleaning prices tab (7 Dec 2026): price groups, closed at first */
+.pg-head { display: flex; justify-content: space-between; align-items: flex-end; gap: 12px; flex-wrap: wrap; margin: 4px 0 14px; }
+.pg-none { font-size: 13px; margin: 0 0 12px; }
+/* not .pg: app.css uses that for pager buttons (2rem tall) */
+.pgc { border: 1px solid var(--border); border-radius: 12px; background: var(--surface, #fff); overflow: hidden; margin-bottom: 10px; }
+.pg-loose { border-style: dashed; }
+.pg-h { display: flex; align-items: center; gap: 12px; flex-wrap: wrap; padding: 10px 14px; min-height: 58px; box-sizing: border-box; }
+.pg-h.open { background: var(--bg-soft, #f9fafb); border-bottom: 1px solid var(--border); }
+@media (hover: hover) { .pg-h:not(.open):hover { background: var(--bg-soft, #fafafa); } }
+.pg-chev { width: 30px; height: 30px; flex: none; display: grid; place-items: center; border: 1px solid var(--border); border-radius: 8px;
+  background: var(--surface, #fff); color: var(--text); cursor: pointer; transition: transform .15s; }
+.pg-chev.on { transform: rotate(90deg); }
+.pg-title { border: 0; background: none; padding: 4px 0; font: inherit; font-size: 15px; font-weight: 700; color: var(--text); text-align: left; cursor: pointer; }
+.pg-name { width: 260px; max-width: 100%; height: 34px; font-weight: 700; }
+.pg-sub { font-size: 13px; }
+.pg-ownct { font-size: 12px; font-weight: 600; color: #c2410c; background: #fff7ed; border: 1px solid #fed7aa; border-radius: 999px; padding: 1px 8px; }
+.pg-fill { flex: 1; align-self: stretch; min-width: 8px; cursor: pointer; }
+.pg-foot .pg-fill { cursor: default; }
+.pg-gl { font-size: 13px; }
+.pg-big { width: 120px; height: 40px; }
+.pg-big input { font-size: 16px; font-weight: 700; }
+.pg-rows { display: grid; grid-template-columns: repeat(auto-fill, minmax(380px, 1fr)); }
+.pg-row { display: flex; align-items: center; gap: 10px; padding: 7px 10px 7px 14px; min-height: 52px; box-sizing: border-box;
+  box-shadow: 1px 1px 0 var(--line); font-size: 14px; }
+.pg-row.own { background: #fffaf5; box-shadow: inset 3px 0 0 #ea580c, 1px 1px 0 var(--line); }
+.pg-tn { flex: 1; min-width: 0; display: grid; gap: 1px; }
+.pg-tn b { font-weight: 600; line-height: 1.3; overflow-wrap: anywhere; }
+.pg-tn small { display: flex; align-items: center; flex-wrap: wrap; gap: 6px; font-size: 12px; color: var(--text-2, #6b7280); }
+.pg-tn em { font-style: normal; font-weight: 600; color: #c2410c; }
+.pg-dot { opacity: .6; }
+.pg-was { font-size: 12.5px; color: var(--text-2, #9ca3af); font-variant-numeric: tabular-nums; white-space: nowrap; }
+.pg-rm { flex: none; width: 104px; }
+.pg-rm.own { border-color: #fdba74; background: #fff7ed; }
+.pg-undo, .pg-x { width: 30px; height: 30px; flex: none; display: grid; place-items: center; border-radius: 8px; font-size: 16px; line-height: 1; cursor: pointer; }
+.pg-undo { border: 1px solid #fed7aa; background: var(--surface, #fff); color: #c2410c; }
+.pg-undo:hover { background: #ffedd5; }
+.pg-undo-sp { width: 30px; flex: none; }
+.pg-x { border: 0; background: transparent; color: var(--text-2, #9ca3af); font-size: 18px; }
+.pg-x:hover { background: #fee2e2; color: #b91c1c; }
+.pg-empty { margin: 0; padding: 12px 14px; font-size: 13px; }
+.pg-foot { display: flex; align-items: center; gap: 12px; flex-wrap: wrap; padding: 10px 14px; border-top: 1px solid var(--line); }
+.pg-add { height: 34px; padding: 0 12px; border-radius: 8px; border: 1px dashed var(--accent); background: var(--surface, #fff); color: var(--accent);
+  font: inherit; font-size: 13px; font-weight: 600; cursor: pointer; }
+.pg-pick { margin: 0 14px 14px; max-width: 620px; border: 1px solid var(--border); border-radius: 12px; background: var(--surface, #fff);
+  box-shadow: 0 8px 24px rgba(0, 0, 0, .08); padding: 10px; display: grid; gap: 8px; }
+.pg-pick-top { display: flex; gap: 8px; }
+.pg-pick-top .input { flex: 1; height: 36px; }
+.pg-opts { display: grid; gap: 2px; max-height: 260px; overflow-y: auto; }
+.pg-opt { display: flex; align-items: center; gap: 10px; width: 100%; padding: 8px 10px; border: 0; border-radius: 8px; background: none;
+  font: inherit; font-size: 14px; text-align: left; color: var(--text); cursor: pointer; }
+.pg-opt:hover { background: #fff7ed; }
+.pg-opt b { font-weight: 500; }
+.pg-opt span { font-size: 12.5px; }
+.pg-opt small { margin-left: auto; font-size: 12px; color: var(--text-2, #6b7280); white-space: nowrap; }
+.pg-mv { flex: none; width: auto; max-width: 200px; height: 34px; font-size: 13px; }
 .bm-pay-by { margin: 12px 0 0; }
 @media (max-width: 760px) { .bm-pay-qr { grid-template-columns: 1fr; } }
 .bm-setup { max-width: 640px; display: grid; gap: 10px; justify-items: start; }
@@ -752,11 +1160,11 @@ export default {
 /* Animations (23 Nov 2026, Khairul). Off for people who ask their device for less motion. */
 @keyframes bm-rise { from { opacity: 0; transform: translateY(8px); } }
 @keyframes bm-fade { from { opacity: 0; } }
-.bm-enter { animation: bm-rise .28s cubic-bezier(.2,.7,.3,1) both; }
+.bm-enter { animation: bm-rise .28s cubic-bezier(.2,.7,.3,1) backwards; }
 .bm-overview { animation: bm-rise .28s cubic-bezier(.2,.7,.3,1) both; }
 .bm-row { animation: bm-rise .3s cubic-bezier(.2,.7,.3,1) both; }
 .bm-row td { transition: background-color .15s; }
-.bm-pane { animation: bm-fade .22s ease-out both, bm-rise .22s cubic-bezier(.2,.7,.3,1) both; }
+.bm-pane { animation: bm-fade .22s ease-out backwards, bm-rise .22s cubic-bezier(.2,.7,.3,1) backwards; }
 .bm-tile { animation: bm-rise .3s cubic-bezier(.2,.7,.3,1) both; }
 @media (hover: hover) { .bm-tile:hover { transform: translateY(-2px); } }
 .bm-tile { transition: border-color .15s, box-shadow .15s, transform .15s; }
@@ -806,9 +1214,17 @@ export default {
   .bm-sync { padding: 12px; }
   .bm-sync-acts .btn-primary { flex: 1 1 100%; }
   .bm-qr-box { justify-self: center; }
-  .bm-price-q { width: 100%; }
-  .bm-price-list { grid-template-columns: minmax(0, 1fr); max-height: none; overflow: visible; padding: 4px 10px; }
-  .bm-price .input { height: 38px; }
+  .bm-rm { height: 40px; }
+  .pg-h { padding: 10px 12px; gap: 8px 10px; }
+  .pg-gl { display: none; }
+  .pg-loose .pg-gl { display: block; flex-basis: 100%; font-size: 12px; }
+  .pg-name { width: 100%; order: 5; }
+  .pg-rows { grid-template-columns: minmax(0, 1fr); }
+  .pg-row { padding: 8px 8px 8px 12px; gap: 8px; }
+  .pg-was { display: none; }
+  .pg-rm { width: 96px; }
+  .pg-pick { margin: 0 10px 12px; }
+  .pg-mv { max-width: 150px; height: 40px; }
   /* Save and Cancel stay at the bottom of the screen */
   .bm-foot { position: sticky; bottom: 0; z-index: 4; flex-direction: column; align-items: stretch; gap: 6px; background: var(--surface); border-radius: 0 0 12px 12px; padding: 10px 14px max(10px, env(safe-area-inset-bottom, 0px)); }
   .bm-upd { font-size: 12px; text-align: center; }
