@@ -97,7 +97,7 @@
           <section class="card">
             <h3 class="oo-h3">Session</h3>
             <div class="grid-fields">
-              <div class="field"><label for="ooDate">Date</label><input id="ooDate" class="input" type="date" v-model="date"></div>
+              <div class="field"><label for="ooDate">Date</label><DateInput id="ooDate" v-model="date" /></div>
               <div class="field oo-venue" v-click-outside="() => (venueOpen = false)">
               <label for="ooVenue">Venue</label>
               <!-- Venue (12 Nov 2026): pick one HR saved before, or add a new one; the list is kept for next time -->
@@ -261,6 +261,7 @@ import { buildOneToOnePdf } from '@/lib/performance/oneToOnePdf.js';
 import { CJK_FONT_URL } from '@/lib/agreements/pdf.js';
 import { friendlyError } from '@/lib/finance-data.js';
 import logoUrl from '@/assets/widebed-vacation-rentals.jpg';
+import DateInput from '@/components/DateInput.vue';
 
 const todayKey = () => { const d = new Date(Date.now() + 8 * 3600 * 1000); return d.toISOString().slice(0, 10); };   // Malaysia day
 const LOCAL_KEY = 'wb.oneToOne.venues';
@@ -274,6 +275,7 @@ const BEHAVIOUR_HINT = { positive: 'I can’t → I will try → No problem', pa
 let logoBytes = null, fallbackFont;   // loaded once
 
 export default {
+  components: { DateInput },
   // 4 Dec 2026 (lib/drafts.js): after a reload or update the quarter, the open person and unsaved changes on their form
   // come back. The IC number is never kept: it comes back as saved.
   draft: {

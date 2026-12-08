@@ -204,8 +204,8 @@
                       <template v-for="d in [draft[l.id || l.reservationNo]]" :key="0">
                       <td><input class="input cell-in" v-model="d.reservationNo" aria-label="Reservation"></td>
                       <td><input class="input cell-in" v-model="d.source" aria-label="Source"></td>
-                      <td><input class="input cell-in" type="date" v-model="d.arrival" aria-label="Check-in"></td>
-                      <td><input class="input cell-in" type="date" v-model="d.departure" aria-label="Check-out"></td>
+                      <td><DateInput class="cell-in" v-model="d.arrival" aria-label="Check-in" /></td>
+                      <td><DateInput class="cell-in" v-model="d.departure" aria-label="Check-out" /></td>
                       <td class="num"><input class="input cell-in num-in" type="number" step="1" v-model="d.nights" aria-label="Nights"></td>
                       <td class="num"><input class="input cell-in num-in" type="number" step="0.01" v-model="d.guestPaid" aria-label="Guest paid"></td>
                       <td class="num"><input class="input cell-in num-in" type="number" step="0.01" v-model="d.platform" aria-label="Platform cut"></td>
@@ -398,8 +398,9 @@ import RemovedBookings from '@/components/RemovedBookings.vue';
 import StatementLines from '@/components/StatementLines.vue';
 import ConfirmReason from '@/components/ConfirmReason.vue';
 import FormulaInfo from '@/components/FormulaInfo.vue';
+import DateInput from '@/components/DateInput.vue';
 export default {
-  components: { PropertyPicker, OptionPicker, MonthPicker, AddBookingModal, RemoveBookingsModal, RemovedBookings, StatementLines, ConfirmReason, FormulaInfo },
+  components: { DateInput, PropertyPicker, OptionPicker, MonthPicker, AddBookingModal, RemoveBookingsModal, RemovedBookings, StatementLines, ConfirmReason, FormulaInfo },
   beforeCreate() { params = new URLSearchParams(location.search); },
   data() {
     return {
@@ -1114,6 +1115,8 @@ export default {
     .ctrip-btn { height: 1.75rem; padding: 0 0.75rem; font-size: 0.75rem; margin-left: 0.5rem; }
     .edit-btns { display: inline-flex; gap: 0.5rem; }
     .cell-in { height: 2rem; padding: 0 0.5rem; font-size: 0.8125rem; min-width: 6rem; }
+    /* 8 Dec 2026: Check-in / Check-out are DateInput boxes now; the class sits on the box inside it */
+    .di :deep(.cell-in) { height: 2rem; padding: 0 2rem 0 0.5rem; font-size: 0.8125rem; min-width: 8.25rem; }
     .num-in { width: 5.75rem; min-width: 0; text-align: right; }
     .editing-row td { background: var(--accent-soft); }
     .cl-in { display: inline-flex; align-items: center; gap: 0.375rem; cursor: pointer; font-size: 0.7812rem; }

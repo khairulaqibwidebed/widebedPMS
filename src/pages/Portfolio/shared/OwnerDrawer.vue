@@ -63,7 +63,7 @@
           <p class="help" style="margin:0 0 12px">{{ o.isNew ? 'Private: once saved, only Owners Full can see or change these.' : 'Private: Owners Full only.' }}</p>
           <div class="grid-fields">
             <div class="field"><label for="oIc">{{ o.coOwners.length ? 'IC / passport (owner 1)' : 'IC / passport' }}</label><input class="input" id="oIc" v-model="o.ic" placeholder="e.g. 900101-14-5678 or A12345678"></div>
-            <div class="field"><label for="oDob">Date of birth</label><input class="input" id="oDob" type="date" v-model="o.dob"></div>
+            <div class="field"><label for="oDob">Date of birth</label><DateInput id="oDob" v-model="o.dob" /></div>
             <div class="field" style="grid-column:1/-1"><label for="oAddr">Correspondence address</label><textarea class="input" id="oAddr" v-model="o.address" placeholder="Street, postcode, city, state"></textarea></div>
             <div class="field" v-for="(c, i) in o.coOwners" :key="c.key"><label :for="`coIc${i}`">{{ `IC / passport (owner ${i + 2}${c.fullName ? ' · ' + c.fullName : ''})` }}</label><input class="input" :id="`coIc${i}`" v-model="c.ic" :disabled="!coEditable" placeholder="e.g. 900101-14-5678 or A12345678"></div>
           </div>
@@ -99,6 +99,7 @@
 </template>
 
 <script>
+import DateInput from '@/components/DateInput.vue';
 // Owner drawer: view, add or edit an owner, deactivate / reactivate, and delete (Directors, only with no units).
 // Used by the Owners page and a property's Owners tab. Tells the page "saved" with the message to show; the page
 // closes it and loads again.
@@ -116,6 +117,7 @@ const blankCo = c => ({ key: ++coKey, ...Object.fromEntries(CO_OWNER_FIELDS.map(
 const cleanCo = list => (list || []).map(c => Object.fromEntries(CO_OWNER_FIELDS.map(k => [k, String(c?.[k] || '').trim()]))).filter(c => CO_OWNER_FIELDS.some(k => c[k]));
 
 export default {
+  components: { DateInput },
   props: {
     owner: { type: Object, default: null },        // the owner row, or null to add one
     prefill: { type: Object, default: null },      // fields from a new owner listing (Create owner)

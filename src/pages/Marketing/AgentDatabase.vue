@@ -244,7 +244,7 @@
               <div class="field"><label for="agYearly">Yearly rental (%)</label><input class="input" id="agYearly" type="number" inputmode="decimal" min="0" max="100" step="0.01" v-model="f.commYearly" placeholder="e.g. 5"></div>
             </div>
             <div class="ag-bank" v-if="commChanged">
-              <div class="field"><label for="agFrom" class="req">Effective from</label><input class="input" id="agFrom" type="date" v-model="f.commFrom"></div>
+              <div class="field"><label for="agFrom" class="req">Effective from</label><DateInput id="agFrom" v-model="f.commFrom" /></div>
               <div class="field ag-span2" v-if="drawer.agent"><label for="agNote">Reason for change</label><input class="input" id="agNote" v-model="f.commNote" placeholder="e.g. New agreement signed" maxlength="200"></div>
             </div>
             <p class="help" v-if="commChanged">This change is added to the commission history when you save. Bookings already made keep the % they were made with.</p>
@@ -307,7 +307,7 @@
             <div class="notice error" v-show="pay.error">{{ pay.error }}</div>
             <template v-if="pay.mode === 'paid'">
               <div class="ag-bank">
-                <div class="field"><label for="cpDate" class="req">Date paid</label><input class="input" id="cpDate" type="date" v-model="pay.date"></div>
+                <div class="field"><label for="cpDate" class="req">Date paid</label><DateInput id="cpDate" v-model="pay.date" /></div>
                 <div class="field"><label for="cpAmt" class="req">Amount paid (RM)</label><input class="input" id="cpAmt" type="number" min="0" step="0.01" v-model="pay.amount"></div>
                 <div class="field"><label for="cpRef" class="req">Bank reference</label><input class="input" id="cpRef" v-model="pay.bankRef" maxlength="100" placeholder="e.g. IBG 123456"></div>
               </div>
@@ -348,6 +348,7 @@ import { AGENCIES, BANKS, agencyLabel, agencyColor, loadAgents, loadBank, loadCo
 import FormulaInfo from '@/components/FormulaInfo.vue';
 import OptionPicker from '@/components/OptionPicker.vue';
 import { loadAllLines, loadAgentLines, totals, stepsOf, markPaid, undoPaid, canPayCommission, STATUS_LABEL, COMM_TYPES, todayYmd } from '@/lib/agent-commission.js';
+import DateInput from '@/components/DateInput.vue';
 
 // 24 Nov 2026: the general rule, on the (i) of the booking commissions popup
 const RULE_STEPS = [
@@ -375,7 +376,7 @@ function blankForm() {
 }
 
 export default {
-  components: { RefreshButton, FileViewer, FormulaInfo, OptionPicker },
+  components: { DateInput, RefreshButton, FileViewer, FormulaInfo, OptionPicker },
   // 4 Dec 2026 (lib/drafts.js): after a reload or update the open agent (and its tab) opens again, and an unsaved add or
   // edit comes back. The bank account holder and number are never kept (an edit reads them again). An edit is dropped
   // with a warning if someone saved the agent in between.

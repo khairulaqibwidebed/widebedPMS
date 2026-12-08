@@ -66,7 +66,7 @@
               <div class="bill-head"><b>{{ u.label }}</b></div>
               <FormField :id="'u' + u.key" :label="`Amount (RM)`" type="number" min="0" step="0.01" v-model="f[u.key]" placeholder="0.00" />
               <div class="field"><label :class="{ req: +f[u.key] > 0 }">Bill period</label>
-                <div class="period"><input class="input" type="date" v-model="f[u.key + 'From']" :aria-label="`${u.label} bill period from`"><span>to</span><input class="input" type="date" v-model="f[u.key + 'To']" :aria-label="`${u.label} bill period to`"></div></div>
+                <div class="period"><DateInput v-model="f[u.key + 'From']" :aria-label="`${u.label} bill period from`" /><span>to</span><DateInput v-model="f[u.key + 'To']" :aria-label="`${u.label} bill period to`" /></div></div>
             </div>
           </div>
           <p class="help">Add at least one amount. Each line with an amount needs its own dates. Lines left at 0 are not saved.</p>
@@ -149,6 +149,7 @@ import { toast } from '@/lib/toast.js';
 import { monthName } from '@/lib/format.js';
 import { loadAllBookings, guestNames } from '@/lib/booking-search.js';
 import { kindLabel, KINDS, PILL, PAY_MODES, money, r2, datesText, statusPill, loadBills, newBill, linesProblem, linkBills, purposeText, billMailLink, billOf } from '@/lib/utility-bills.js';
+import DateInput from '@/components/DateInput.vue';
 
 const MODES = [{ value: '', label: 'Choose method' }, ...PAY_MODES.map(x => ({ value: x, label: x }))];
 // Each line has its own period (13 Nov 2026): <kind>, <kind>From, <kind>To for every kind in KINDS (Internet added 30 Nov 2026)
@@ -159,7 +160,7 @@ const newId = c => doc(collection(db, c)).id;
 
 export default {
   popups: { ok: 'done' },   // 16 Nov 2026: its messages show as corner popups (lib/page-popups.js)
-  components: { FormField, OptionPicker, DriveFiles, StepStrip, FormSaved },
+  components: { DateInput, FormField, OptionPicker, DriveFiles, StepStrip, FormSaved },
   emits: ['dirty'],
   data() { return { KINDS, PILL, MODES, f: blank(), start: JSON.stringify(blank()), bookings: [], names: guestNames, bookingId: '', loading: true, tenant: {}, tenantLoaded: false,
     earlier: null, ebOpen: '', billId: newId('utilityBills'), payId: newId('offlinePayments'), pay: blankPay(), savedBill: null,
@@ -325,6 +326,8 @@ export default {
 .bill .field { margin-bottom: 12px; }
 .period { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; }
 .period .input { flex: 1 1 120px; min-width: 0; width: 100%; }
+/* 8 Dec 2026: the bill period dates are DateInput boxes now (the box's wrapper is the flex item) */
+.period > .di { flex: 1 1 120px; min-width: 0; }
 .field label { display: block; font-size: 13px; color: var(--text-2); margin-bottom: 6px; }
 .kvs { margin-top: 12px; }
 .warn { color: var(--danger, #c0392b); }

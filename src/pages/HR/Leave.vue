@@ -104,8 +104,8 @@
           <div class="field"><label for="aType" class="req">Type</label>
             <select id="aType" class="select" v-model="add.type"><option v-for="t in activeT" :key="t.key" :value="t.key">{{ t.label }}</option></select></div>
           <div class="grid-fields">
-            <div class="field"><label for="aFrom" class="req">From</label><input id="aFrom" class="input" type="date" v-model="add.from" required @change="add.to = (!add.to || add.to < add.from) ? add.from : add.to"></div>
-            <div class="field"><label for="aTo" class="req">To</label><input id="aTo" class="input" type="date" v-model="add.to" :min="add.from" required></div>
+            <div class="field"><label for="aFrom" class="req">From</label><DateInput id="aFrom" v-model="add.from" required @change="add.to = (!add.to || add.to < add.from) ? add.from : add.to" /></div>
+            <div class="field"><label for="aTo" class="req">To</label><DateInput id="aTo" v-model="add.to" :min="add.from" required /></div>
           </div>
           <label class="check"><input type="checkbox" v-model="add.halfDay" :disabled="add.from !== add.to"><span>Half day <small>One day only</small></span></label>
           <div class="field"><label for="aNote">Note</label><input id="aNote" class="input" v-model="add.note" maxlength="300" placeholder="Called in sick, MC to follow"></div>
@@ -195,6 +195,7 @@
 </template>
 
 <script>
+import DateInput from '@/components/DateInput.vue';
 import { ROLE_LABEL } from '@/lib/firebase.js';
 import { friendlyError } from '@/lib/finance-data.js';
 import { useSession } from '@/stores/session.js';
@@ -212,7 +213,7 @@ const TABS = ['mine', 'requests', 'add', 'days', 'types'];
 const MANAGERS = ['hr', 'director', 'branchDirector'];   // the rules' hrOrDir()
 
 export default {
-  components: { MyLeave },
+  components: { DateInput, MyLeave },
   // 4 Dec 2026 (lib/drafts.js): HR's typing comes back after a reload or update: Add leave, a decline / cancel reason,
   // leave days being changed, leave types being edited, plus the filters and year. The tab is in the address.
   // My leave keeps its own draft (MyLeave.vue).

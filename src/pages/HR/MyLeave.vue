@@ -31,8 +31,8 @@
           <div class="field"><label for="mType" class="req">Type</label>
             <select id="mType" class="select" v-model="f.type"><option v-for="t in types.filter(x => x.active)" :key="t.key" :value="t.key">{{ t.label }}</option></select></div>
           <div class="grid-fields">
-            <div class="field"><label for="mFrom" class="req">From</label><input id="mFrom" class="input" type="date" v-model="f.from" required @change="f.to = (!f.to || f.to < f.from) ? f.from : f.to"></div>
-            <div class="field"><label for="mTo" class="req">To</label><input id="mTo" class="input" type="date" v-model="f.to" :min="f.from" required></div>
+            <div class="field"><label for="mFrom" class="req">From</label><DateInput id="mFrom" v-model="f.from" required @change="f.to = (!f.to || f.to < f.from) ? f.from : f.to" /></div>
+            <div class="field"><label for="mTo" class="req">To</label><DateInput id="mTo" v-model="f.to" :min="f.from" required /></div>
           </div>
           <label class="check"><input type="checkbox" v-model="f.halfDay" :disabled="f.from !== f.to"><span>Half day <small>One day only</small></span></label>
           <div class="field"><label for="mNote">Note <span class="muted">(optional)</span></label><input id="mNote" class="input" v-model="f.note" maxlength="300" placeholder="Family trip"></div>
@@ -70,6 +70,7 @@
 </template>
 
 <script>
+import DateInput from '@/components/DateInput.vue';
 import { friendlyError } from '@/lib/finance-data.js';
 import { useSession } from '@/stores/session.js';
 import { loadConfig, loadHolidays, dayKey } from './attendance.js';
@@ -81,6 +82,7 @@ import {
 const emptyForm = () => ({ type: 'annual', from: '', to: '', halfDay: false, note: '' });
 
 export default {
+  components: { DateInput },
   emits: ['changed'],
   // 4 Dec 2026: the leave form comes back after a reload or update (lib/drafts.js)
   draft: { name: 'my-leave', label: 'Leave request', keys: ['f'], when() { return !!(this.f.from || this.f.to || this.f.note); }, ready() { return !this.loading; }, sending() { return this.busy; } },

@@ -19,8 +19,8 @@
         <div class="up-add-head"><b>New bill</b><button type="button" class="link-btn" @click="u.add.on = false; refill()">Remove</button></div>
         <div class="up-line" v-for="k in KINDS" :key="k.key" @wheel.capture="noWheel">
           <span class="up-kind">{{ k.label }}</span>
-          <input class="input" type="date" v-model="u.add[k.key + 'From']" :aria-label="`${k.label} from`">
-          <input class="input" type="date" v-model="u.add[k.key + 'To']" :aria-label="`${k.label} to`">
+          <DateInput v-model="u.add[k.key + 'From']" :aria-label="`${k.label} from`" />
+          <DateInput v-model="u.add[k.key + 'To']" :aria-label="`${k.label} to`" />
           <input class="input up-amt" type="number" min="0" step="0.01" placeholder="0.00" v-model="u.add[k.key]" :aria-label="`${k.label} amount (RM)`" @input="refill">
         </div>
         <div class="field"><label>Bill photo <span class="muted">(optional, goes to the bill's Drive folder, not the payment receipts)</span></label>
@@ -44,9 +44,10 @@
 // It changes the `u` object it is given (lib/utility-bills.js blankUtil); the page saves it.
 import DriveFiles from '@/components/DriveFiles.vue';
 import { KINDS, PILL, STATUS_TEXT, money, r2, datesText, linesText, availOf, utilMax, utilPool, utilAlloc, refillUtil } from '@/lib/utility-bills.js';
+import DateInput from '@/components/DateInput.vue';
 
 export default {
-  components: { DriveFiles },
+  components: { DateInput, DriveFiles },
   props: { u: { type: Object, required: true }, label: { type: String, default: '' }, allowAdd: { type: Boolean, default: true }, readonly: { type: Boolean, default: false } },
   data() { return { KINDS, PILL, STATUS_TEXT }; },
   computed: {

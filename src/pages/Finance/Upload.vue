@@ -271,6 +271,7 @@ import { monthName, monthOffset, stamp, dayOffset, amt, dmy } from '@/lib/format
 import { useSession } from '@/stores/session.js';
 import { lastProperty, rememberProperty } from '@/lib/last-property.js';
 import { scoped, getScoped, myProperties, giveMeProperties } from '@/lib/property-scope.js';
+import { branchNewProperties } from '@/lib/branches.js';
 import { stateOf, stateChoices, clashIn, newPropertyId, propertyFields, propertyLabel, ezeeCandidates, rememberStates, stateTag, withState } from '@/lib/states.js';
 
 const me = useSession();
@@ -649,6 +650,7 @@ export default {
         if (c.negatives.length) markDirty(b, p.id, c.next, c.negatives.map(u => unitIdOf(p.id, u.unitCode)));
         await b.commit(); clearCache();
         if (p.isNew) await giveMeProperties([p.id]);   // whoever uploads a new property can see it (lib/property-scope.js)
+        const branchNote = p.isNew ? await branchNewProperties(me, [{ id: p.id, name: p.name, state: p.state }]) : '';   // 8 Dec 2026: branch by state
         this.percent = 10;
         for (let i = 0; i < c.docs.length; i += 400) {
           b = writeBatch(db);
@@ -673,7 +675,7 @@ export default {
           (c.bookings ? `, ${c.bookings.active} daily rental bookings (${tally.created} new, ${tally.changed} changed, ${tally.unchanged} unchanged)` : '') +
           (c.historyCount ? ` and payout history back to ${monthName(c.historyMonths[0])}` : '') + '.' +
           (c.termChanges.length ? ` ${c.termChanges.length} units set up from the file, from ${monthName(c.month)}.` : '') +
-          (c.negatives.length ? ` ${c.negatives.length} negative ${c.negatives.length === 1 ? 'balance' : 'balances'} carried into ${monthName(c.next)}.` : '');
+          (c.negatives.length ? ` ${c.negatives.length} negative ${c.negatives.length === 1 ? 'balance' : 'balances'} carried into ${monthName(c.next)}.` : '') + branchNote;
         if (p.isNew) { this.properties = await loadProperties(); this.propertyId = p.id; }
         this.month = c.next; if (!this.months.includes(c.next)) this.months.push(c.next);
         await this.loadHistory();
@@ -729,6 +731,7 @@ export default {
       }
       await b.commit(); clearCache();
       if (p.isNew) await giveMeProperties([p.id]);   // whoever uploads a new property can see it (lib/property-scope.js)
+      const branch = p.isNew ? await branchNewProperties(me, [{ id: p.id, name: p.name, state: p.state }]) : '';   // 8 Dec 2026: branch by state
       this.percent = at(0.05);
       const list = c.records;
       const tally = await this.saveBookings(list, batchRef, at(0.05), at(0.95), c);
@@ -744,8 +747,8 @@ export default {
       this.percent = at(1);
       const msg = `Saved ${c.active} bookings for ${monthName(this.month)} (${tally.created} new, ${tally.changed} changed, ${tally.unchanged} unchanged).` +
         (c.newUnits.length ? ` ${c.newUnits.length} new units need setting up in Portfolio.` : '') +
-        (c.ctrip ? ` ${c.ctrip} Ctrip bookings need their Trip.com amount on Month-end payout.` : '');
-      return { msg, tally };
+        (c.ctrip ? ` ${c.ctrip} Ctrip bookings need their Trip.com amount on Month-end payout.` : '') + branch;
+      return { msg, tally, branch };
     },
 
     // ---- Many-Properties: one eZee file with many properties ----
@@ -834,15 +837,17 @@ export default {
       const todo = this.checks.filter(x => x.check && x.check.records.length);
       this.working = true; this.saving = true; this.error = ''; this.percent = 0;
       const notes = [];
+      let branches = '';
       try {
         for (let i = 0; i < todo.length; i++) {
           const c = todo[i].check;
           const r = await this.saveOne(c, Math.round(100 * i / todo.length), Math.round(100 * (i + 1) / todo.length));
           notes.push(`${c.property.name}: ${c.active} bookings (${r.tally.created} new, ${r.tally.changed} changed)${c.newUnits.length ? `, ${c.newUnits.length} new units` : ''}`);
           todo[i].saved = true;
+          branches += r.branch || '';
         }
         this.newUnitsSaved = todo.some(x => x.check.newUnits.length);
-        this.done = `Saved ${monthName(this.month)} for ${todo.length} properties. ${notes.join('. ')}.`;
+        this.done = `Saved ${monthName(this.month)} for ${todo.length} properties. ${notes.join('. ')}.` + branches;
         this.properties = await loadProperties();
         this.propertyId = this.properties.find(p => p.id === todo[0].check.property.id)?.id || this.propertyId;
       } catch (e) {

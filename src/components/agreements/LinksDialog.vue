@@ -74,7 +74,7 @@
             <div class="lk-lbl"><label for="lkPass">{{ edit.isNew ? 'Password' : 'New password (leave empty to keep)' }}</label><button type="button" class="link lk-gen" @click="edit.password = makePassword()">Make one</button></div>
             <input id="lkPass" class="input" v-model="edit.password" :required="edit.isNew" minlength="4" autocomplete="new-password">
           </div>
-          <div class="field"><label for="lkExp">Closes after</label><input id="lkExp" class="input" type="date" v-model="edit.expiresAt"></div>
+          <div class="field"><label for="lkExp">Closes after</label><DateInput id="lkExp" v-model="edit.expiresAt" /></div>
         </div>
         <label class="ag-check-row" v-if="edit.kind === 'personal'"><input type="checkbox" v-model="edit.lockFilled"> Answers you already filled in can't be changed by them</label>
         <label class="ag-check-row"><input type="checkbox" v-model="edit.allowDownload"> They can download their copy after submitting</label>
@@ -152,6 +152,7 @@ import { ref, computed, onMounted, nextTick } from 'vue';
 import { listLinks, getLink, createLink, saveLink, deleteLink } from '@/lib/agreements/data.js';
 import { useSession } from '@/stores/session.js';
 import { slugify, SLUG_OK, linkUrl, hashPassword, makePassword, linkState } from '@/lib/agreements/links.js';
+import DateInput from '@/components/DateInput.vue';
 
 const props = defineProps({
   form: { type: Object, required: true },

@@ -1,7 +1,8 @@
 // POST /api/drive   Authorization: Bearer <Firebase ID token>
 //   { action: 'session', kind, recordId, name, mimeType }  -> { uploadUrl, folderId, folderLink }
 //       Makes (or finds) the folder <root>/<kind>/<recordId> and opens a resumable upload. The browser then PUTs the file to uploadUrl.
-//   { action: 'file', kind, fileId }                        -> the file's bytes (max 4 MB) for the in-site viewer and downloads
+//   { action: 'file', kind, fileId }                        -> the file's bytes (max 4 MB) for the in-site viewer
+//   { action: 'file', kind, fileId, part }                  -> one 3.5 MB part of the file, for downloads of any size (8 Dec 2026)
 //       w: 600 or 1600 (7 Dec 2026, speed): a photo comes as Drive's resized WebP copy; without w always the original
 //   { action: 'list', kind, recordId }                      -> { folderLink, files: [{ id, name, mimeType, size, link }] }
 //   { action: 'ocr', name, data }                           -> { text } of a printed (picture-only) PDF, read by Drive (24 Nov 2026)
@@ -607,6 +608,19 @@ export default async function handler(req, res) {
       if (WIDTHS.has(b.w) && /^image\/(?!gif|svg)/.test(meta.mimeType || '')) {
         const small = await resized(tok, meta.thumbnailLink, b.w);
         if (small) { res.setHeader('Content-Type', small.type); return res.status(200).send(small.buf); }
+      }
+      // 8 Dec 2026: downloads of any size come in parts of 3.5 MB (part = 0, 1, 2...), joined in the browser (lib/drive.js downloadFile)
+      if (Number.isInteger(b.part) && b.part >= 0) {
+        const size = +meta.size || 0, CHUNK = 3.5 * 1024 * 1024, parts = Math.max(1, Math.ceil(size / CHUNK));
+        if (parts > 60) throw new HttpError(413, 'Too large to download here (200 MB at most). Open it in Drive.');
+        if (b.part >= parts) throw new HttpError(400, 'Bad request.');
+        const start = b.part * CHUNK, end = Math.min(size, start + CHUNK) - 1;
+        const r = await g(`${API}/files/${b.fileId}?alt=media&supportsAllDrives=true`, tok, size ? { headers: { Range: `bytes=${start}-${end}` } } : {});
+        res.setHeader('Content-Type', 'application/octet-stream');
+        res.setHeader('X-File-Size', String(size));
+        res.setHeader('X-File-Parts', String(parts));
+        res.setHeader('X-File-Type', meta.mimeType || 'application/octet-stream');
+        return res.status(200).send(Buffer.from(await r.arrayBuffer()));
       }
       if (+meta.size > 4 * 1024 * 1024) throw new HttpError(413, 'Too large to preview here. Open it in Drive.');
       const data = Buffer.from(await (await g(`${API}/files/${b.fileId}?alt=media&supportsAllDrives=true`, tok)).arrayBuffer());

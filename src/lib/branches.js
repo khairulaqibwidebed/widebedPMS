@@ -4,8 +4,9 @@
 // A property is in one branch at most (the page moves it). Staff are set to branches on Settings > Staff accounts
 // (users/{uid}.branches); their property access is still users/{uid}.properties, so the security rules are unchanged.
 // Rules Draft 1.05: every staff member reads branches; Google Drive Folders Full (driveFolders.edit) writes them.
-import { collection, doc, getDoc, setDoc, updateDoc, getDocs, writeBatch, serverTimestamp } from 'firebase/firestore';
-import { db } from '@/lib/firebase.js';
+import { collection, doc, getDoc, setDoc, updateDoc, getDocs, writeBatch, serverTimestamp, arrayUnion } from 'firebase/firestore';
+import { db, liveProperties } from '@/lib/firebase.js';
+import { normState } from '@/lib/states.js';
 import { audit } from '@/lib/finance-data.js';
 import { can } from '@/lib/access.js';
 
@@ -103,7 +104,7 @@ export async function saveBranch(me, b, { all = [], isNew = false, hidden = [] }
 export async function giveAccess(me, to) {
   const out = { given: 0, failed: 0 };
   const testing = await loadTesting();
-  to = { ...to, ids: to.ids.filter(id => !testing.includes(id)) };
+  to = { ...to, ids: await liveProperties(to.ids.filter(id => !testing.includes(id))) };   // 8 Dec 2026: deleted ids left out
   if (!to.ids.length) return out;
   let users;
   try { users = (await getDocs(collection(db, 'users'))).docs; } catch (_) { out.failed = 1; return out; }
@@ -150,6 +151,46 @@ async function takeAccess(me, leaving, to) {
   }
   return out;
 }
+// 8 Dec 2026 (Khairul): new properties from Bulk Upload, eZee Upload and owner leads go into the active branch with the
+// same state (only when exactly one active branch has it), then giveAccess as Add property does. list: [{ id, name, state }].
+// Branch Directors are skipped (giveMeProperties already puts it in their branch). Gives back the end of the message.
+export async function branchNewProperties(me, list) {
+  const items = (list || []).filter(p => p && p.id);
+  if (!items.length || !me || me.role === 'branchDirector') return '';
+  const one = items.length === 1;
+  if (!canEditBranches(me)) return ` ${one ? 'It is' : 'They are'} not in a branch yet: someone who edits branches should add ${one ? 'it' : 'them'} on Branch Management.`;
+  let all;
+  try { all = await loadBranches(true); } catch (_) { return ` Branches could not be read, so ${one ? 'it is' : 'they are'} not in a branch yet. Add ${one ? 'it' : 'them'} on Branch Management.`; }
+  const put = new Map(), left = [];
+  for (const p of items) {
+    if (all.some(b => b.propertyIds.includes(p.id))) continue;
+    const st = normState(p.state || '');
+    const m = st ? all.filter(b => b.active && normState(b.state) === st) : [];
+    if (m.length === 1) put.set(m[0].id, [...(put.get(m[0].id) || []), p.id]);
+    else left.push(p.name || p.id);
+  }
+  const placed = [];
+  let given = 0, giveFailed = 0;
+  for (const [bid, ids] of put) {
+    const b = all.find(x => x.id === bid);
+    try {
+      const batch = writeBatch(db);
+      batch.update(doc(db, 'branches', bid), { propertyIds: arrayUnion(...ids), updatedAt: serverTimestamp(), updatedBy: me.user.uid, updatedByName: me.name || '' });
+      audit(batch, me, { action: 'branch.update', entity: `branches/${bid}`, changes: [{ field: 'properties', old: b.propertyIds.length, new: b.propertyIds.length + ids.length }], reason: 'New property in the same state' });
+      await batch.commit();
+      placed.push(`${b.name}${ids.length > 1 ? ` (${ids.length})` : ''}`);
+      if (b.active) { const g = await giveAccess(me, { id: bid, ids: [...b.propertyIds, ...ids], roles: b.autoRoles || [] }); given += g.given; giveFailed += g.failed; }
+    } catch (e) {
+      console.warn('Could not add new properties to a branch:', e.code || e.message);
+      left.push(...ids.map(id => items.find(p => p.id === id)?.name || id));
+    }
+  }
+  cache = null;
+  return (placed.length ? ` Put in branch: ${placed.join(', ')}.` : '')
+    + (left.length ? ` Not in a branch (no single active branch for its state): ${left.slice(0, 5).join(', ')}${left.length > 5 ? ` and ${left.length - 5} more` : ''}. Add on Branch Management.` : '')
+    + accessText({ given, giveFailed });
+}
+
 // The end of the message after a save
 export const accessText = r => (r.given ? ` Properties added to ${r.given} ${r.given === 1 ? 'person' : 'people'}.` : '')
   + (r.giveFailed ? ' Some could not be added: a Director should check Staff accounts.' : '')

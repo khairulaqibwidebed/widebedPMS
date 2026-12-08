@@ -195,8 +195,8 @@
           <div class="field"><label>Email</label><input class="input" v-model="fix.d.email"></div>
           <div class="field"><label>Property</label><OptionPicker v-model="fix.d.propertyId" :options="propertyChoices(false).filter(o => !o.value.startsWith('__'))" label="Property" searchable @change="fixProperty()" /></div>
           <div class="field"><label>Unit</label><OptionPicker v-model="fix.d.unitNumber" :options="fix.unitOptions" label="Unit" searchable placeholder="Choose a unit" /></div>
-          <div class="field"><label>Check in</label><input class="input" type="date" v-model="fix.d.checkIn"></div>
-          <div class="field"><label>Check out</label><input class="input" type="date" v-model="fix.d.checkOut"></div>
+          <div class="field"><label>Check in</label><DateInput v-model="fix.d.checkIn" /></div>
+          <div class="field"><label>Check out</label><DateInput v-model="fix.d.checkOut" /></div>
         </div>
         <p class="help" v-if="fix.error" style="color:var(--red)">{{ fix.error }}</p>
         <div class="actions"><button type="button" class="btn" @click="fix = null">Cancel</button><button type="button" class="btn btn-primary" :disabled="fix.busy" @click="applyFix()">Apply fix</button></div>
@@ -227,6 +227,8 @@ import { guestContact, findTenant, phoneKey, searchWords, num } from '@/lib/offl
 import { matchUnitType, newUnitType, sectionHeading } from '@/lib/bulk-templates.js';
 import { can } from '@/lib/access.js';
 import { scoped, getScoped, giveMeProperties } from '@/lib/property-scope.js';
+import { branchNewProperties } from '@/lib/branches.js';
+import DateInput from '@/components/DateInput.vue';
 
 const me = useSession();
 
@@ -454,7 +456,7 @@ const COLS = {
 
 export default {
   popups: { ok: 'done' },   // 16 Nov 2026: its messages show as corner popups (lib/page-popups.js)
-  components: { PropertyPicker, OptionPicker, BulkEzee },
+  components: { DateInput, PropertyPicker, OptionPicker, BulkEzee },
   // 4 Dec 2026 (lib/drafts.js): after a reload or update the upload type and property come back. A file read in can't
   // come back (it must be dropped in again), so while one is on screen the app doesn't update by itself.
   draft: {
@@ -463,7 +465,7 @@ export default {
     sending() { return this.saving || this.loading || this.ezeeBusy || this.rows.length > 0; }
   },
   data() {
-    return { base: import.meta.env.BASE_URL, kind: 'owners', ezeeBusy: false, ezeeStage: 1, dragging: false, loading: false, saving: false, savedSoFar: 0, error: '', done: '', fileName: '', columns: [], rows: [], sheetsNote: '',
+    return { base: import.meta.env.BASE_URL, kind: 'owners', ezeeBusy: false, ezeeStage: 1, dragging: false, loading: false, saving: false, savedSoFar: 0, error: '', done: '', branchNote: '', fileName: '', columns: [], rows: [], sheetsNote: '',
       properties: [], driveStates: {}, propertyId: '', newProp: { name: '', code: '', state: '' }, sheets: [], sheet: '', parsed: markRaw({}), propHints: {}, sheetMap: {}, fix: null, bkCtx: null, bankFixes: {}, bankDraft: {}, bankErr: {}, tenantsMade: 0, tenantsLinked: 0 };
   },
   computed: {
@@ -1049,7 +1051,7 @@ export default {
     async save() {
       const ready = this.rows.filter(r => r.status === 'ok');
       if (!ready.length || this.saving) return;
-      this.saving = true; this.savedSoFar = 0; this.error = ''; this.done = '';
+      this.saving = true; this.savedSoFar = 0; this.error = ''; this.done = ''; this.branchNote = '';
       try {
         if (this.kind === 'owners') await this.ensureProperty();
         // Unit types not on the list yet ("Double Room") go on the shared list first, so Portfolio's dropdown has them
@@ -1064,6 +1066,7 @@ export default {
           for (const r of ready.slice(i, i + ROWS_PER_BATCH)) this.kind === 'properties' ? this.writeProperty(b, r) : this.kind === 'bookings' ? this.writeBooking(b, r) : this.writeUnitOwner(b, r, made);
           await b.commit(); clearCache();
           if (this.kind === 'properties') await giveMeProperties(ready.slice(i, i + ROWS_PER_BATCH).map(r => r.id));   // whoever adds them can see them
+          if (this.kind === 'properties') this.branchNote += await branchNewProperties(me, ready.slice(i, i + ROWS_PER_BATCH).map(r => ({ id: r.id, name: r.data.name, state: r.data.state })));   // 8 Dec 2026: branch by state
           this.savedSoFar = Math.min(i + ROWS_PER_BATCH, ready.length);
         }
         if (this.kind === 'bookings') {
@@ -1092,6 +1095,7 @@ export default {
           const p = this.properties.find(x => x.id === this.propertyId);
           this.done = `Saved ${ready.length} ${ready.length === 1 ? 'unit' : 'units'} under ${p?.name || 'the property'} (${this.newUnits} new units, ${this.newOwners} new owners, ${this.newFees} fees). Units the file had no clear fee for still need theirs set on Portfolio.`;
         }
+        if (this.branchNote) this.done += this.branchNote;   // 8 Dec 2026: which branch new properties went into
         // 19 Nov 2026: units saved without an owner
         if (this.kind === 'owners' && this.unitOnlyCount) this.done += ` ${this.unitOnlyCount} ${this.unitOnlyCount === 1 ? 'unit has' : 'units have'} no owner yet: upload the file again with the owner names when you have them.`;
         if (this.kind === 'owners') {
@@ -1190,6 +1194,7 @@ export default {
       audit(b, me, { action: 'property.create', entity: `properties/${id}`, propertyId: id, reason: `Bulk upload (${this.fileName})` });
       await b.commit(); clearCache();
       await giveMeProperties([id]);   // whoever adds it can see it
+      this.branchNote += await branchNewProperties(me, [{ id, name, state }]);   // 8 Dec 2026: branch by state
       this.properties = await loadProperties();
       this.propertyId = id; this.newProp = { name: '', code: '', state: '' };
     },
@@ -1209,6 +1214,7 @@ export default {
       }
       await b.commit(); clearCache();
       await giveMeProperties(Object.values(made));   // whoever adds them can see them
+      this.branchNote += await branchNewProperties(me, Object.entries(made).map(([n, id]) => ({ id, name: this.sheetMap[n].name.trim(), state: this.sheetMap[n].state })));   // 8 Dec 2026: branch by state
       this.properties = await loadProperties();
       for (const [n, id] of Object.entries(made)) this.sheetMap[n] = { pid: id, name: '', code: '', state: '' };
     },

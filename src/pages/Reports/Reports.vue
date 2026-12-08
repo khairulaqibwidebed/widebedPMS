@@ -19,8 +19,8 @@
         <button type="button" :class="{ on: kind === 'unit' }" @click="kind = 'unit'; run()">Unit report</button>
       </div>
       <div class="rep-form">
-        <div class="field"><label for="rFrom">From</label><input class="input" id="rFrom" type="date" v-model="from" @change="run()"></div>
-        <div class="field"><label for="rTo">To</label><input class="input" id="rTo" type="date" v-model="to" @change="run()"></div>
+        <div class="field"><label for="rFrom">From</label><DateInput id="rFrom" v-model="from" @change="run()" /></div>
+        <div class="field"><label for="rTo">To</label><DateInput id="rTo" v-model="to" @change="run()" /></div>
         <div class="field" v-show="kind === 'unit'">
           <label for="rUnit">Unit</label>
           <OptionPicker class="unit-pick" v-model="unitId" :options="units.map(uu => ({ value: uu.id, label: uu.unitCode }))" label="Unit" @change="run()" />
@@ -105,7 +105,7 @@
       <div class="card-head"><h2>Daily finance export</h2></div>
       <p class="help" style="margin-top:0">Short-term stays (29 nights or less) that checked out on the date, sorted by property then unit. Tourism tax has its own column.</p>
       <div class="toolbar">
-        <input class="input" type="date" v-model="exportDate" aria-label="Checkout date">
+        <DateInput v-model="exportDate" aria-label="Checkout date" />
         <button class="btn" @click="dailyExport()" :disabled="exporting">Download CSV</button>
         <span class="note">{{ exportNote }}</span>
       </div>
@@ -148,8 +148,9 @@ function quickRange(key) {
 
 import OptionPicker from '@/components/OptionPicker.vue';
 import PropertyPicker from '@/components/PropertyPicker.vue';
+import DateInput from '@/components/DateInput.vue';
 export default {
-  components: { PropertyPicker, OptionPicker },
+  components: { DateInput, PropertyPicker, OptionPicker },
   beforeCreate() { params = new URLSearchParams(location.search); },
   data() {
     return {

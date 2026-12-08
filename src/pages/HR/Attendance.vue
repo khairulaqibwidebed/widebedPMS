@@ -51,8 +51,8 @@
               <span>Custom range…</span>
             </button>
             <div class="at-per-custom" v-if="custom">
-              <label><span class="at-lbl">From</span><input class="input" type="date" v-model="dFrom" :max="dTo"></label>
-              <label><span class="at-lbl">To</span><input class="input" type="date" v-model="dTo" :min="dFrom"></label>
+              <label><span class="at-lbl">From</span><DateInput v-model="dFrom" :max="dTo" /></label>
+              <label><span class="at-lbl">To</span><DateInput v-model="dTo" :min="dFrom" /></label>
               <button type="button" class="btn btn-sm btn-primary" :disabled="!draftDays" @click="applyRange">Apply</button>
             </div>
           </div>
@@ -249,7 +249,7 @@
           <div class="at-pad">
           <form @submit.prevent="addOne()">
             <div class="grid-fields">
-              <div class="field"><label for="hDate" class="req">Date</label><input id="hDate" class="input" type="date" v-model="hDate" required :disabled="!!hEditing"></div>
+              <div class="field"><label for="hDate" class="req">Date</label><DateInput id="hDate" v-model="hDate" required :disabled="!!hEditing" /></div>
               <div class="field"><label for="hName">Name</label><input id="hName" class="input" type="text" maxlength="80" v-model="hName" placeholder="Deepavali"></div>
             </div>
             <!-- Who gets this holiday (Draft 0.59). Everyone ticked by default; the unticked are saved as exceptUids. -->
@@ -421,6 +421,7 @@ import { loadHRDetails, loadFirstClockIns } from './attendance.js';
 import { loadLeaveBetween, leaveByDay, startDates, loadLeaveTypes } from './leave.js';
 import { loadSchedules, planFor } from './workdays.js';
 import AttendanceWorkDays from './AttendanceWorkDays.vue';
+import DateInput from '@/components/DateInput.vue';
 
 const toTime = m => `${pad(Math.floor(m / 60))}:${pad(m % 60)}`;
 const toMin = t => { const [h, m] = String(t || '0:0').split(':').map(Number); return h * 60 + m; };
@@ -456,7 +457,7 @@ const rowHas = (r, st) => st === 'late' ? r.type === 'work' && r.lateMin > 0
 const MON = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
 
 export default {
-  components: { OptionPicker, Paged, AttendanceWorkDays },
+  components: { DateInput, OptionPicker, Paged, AttendanceWorkDays },
   // 4 Dec 2026 (lib/drafts.js): after a reload or update the Fix / Add popup comes back with its times and note, and so do
   // the holiday form, the period and the filters. The tab is in the address. Work days keep their own draft.
   draft: {
@@ -799,7 +800,8 @@ export default {
 .at-f-period { position: relative; }
 .at-per-btn { height: 38px; min-width: 210px; padding-right: 32px; display: flex; align-items: center; gap: 8px; }
 .at-per-range { color: var(--muted); font-weight: 400; overflow: hidden; text-overflow: ellipsis; }
-.at-per-pop { position: absolute; top: calc(100% + 6px); right: 0; z-index: 40; width: 260px; padding: 6px; background: var(--surface); border: 1px solid var(--border); border-radius: 12px; box-shadow: 0 10px 30px rgba(0,0,0,.12); }
+/* 8 Dec 2026: wider (was 260px) so From / To show the whole dd/mm/yyyy next to the calendar icon */
+.at-per-pop { position: absolute; top: calc(100% + 6px); right: 0; z-index: 40; width: 340px; max-width: calc(100vw - 24px); padding: 6px; background: var(--surface); border: 1px solid var(--border); border-radius: 12px; box-shadow: 0 10px 30px rgba(0,0,0,.12); }
 .at-per-pop.left { right: auto; left: 0; }
 .at-per-item { display: flex; align-items: center; justify-content: space-between; gap: 12px; width: 100%; padding: 9px 12px; border: 0; border-radius: 8px; background: transparent; font: inherit; font-size: 13px; font-weight: 500; color: var(--text); text-align: left; cursor: pointer; }
 .at-per-item small { font-size: 12px; color: var(--muted); font-weight: 400; }

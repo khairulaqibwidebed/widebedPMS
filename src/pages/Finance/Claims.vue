@@ -79,7 +79,7 @@
         <div class="box" v-if="canPay && sel.status === 'checking'">
           <h3>{{ `Pay ${rm(sel.amount)} to ${sel.name}` }}</h3>
           <div class="grid2">
-            <div class="field"><label for="pDate" class="req">Payment date</label><input class="input" id="pDate" type="date" v-model="pay.payDate"></div>
+            <div class="field"><label for="pDate" class="req">Payment date</label><DateInput id="pDate" v-model="pay.payDate" /></div>
             <div class="field"><label for="pMeth" class="req">Method</label>
               <select class="input" id="pMeth" v-model="pay.payMethod"><option value="" disabled>Pick one</option><option v-for="(l, k) in PAY_METHODS" :key="k" :value="k">{{ l }}</option></select></div>
           </div>
@@ -127,12 +127,13 @@ import { rm, dmy } from '@/lib/format.js';
 import { useSession } from '@/stores/session.js';
 import { askConfirm } from '@/lib/confirm.js';
 import { liveMixin } from '@/lib/use-live.js';
+import DateInput from '@/components/DateInput.vue';
 
 const me = useSession();
 const blankPay = () => ({ payDate: todayIso(), payMethod: '', payRef: '', paySlipLink: '' });
 
 export default {
-  components: { DriveFiles, OptionPicker },
+  components: { DateInput, DriveFiles, OptionPicker },
   mixins: [liveMixin],
   // 4 Dec 2026 (lib/drafts.js): after a reload or update the search, filters and the open claim come back, with a half-filled
   // pay or reject form. If the claim moved on since (paid, rejected, edited), the draft is dropped with a warning.

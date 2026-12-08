@@ -63,7 +63,7 @@
         <h2>{{ 'HR details: ' + (sel.displayName || sel.email) }}</h2>
         <div class="notice error" v-show="formErr">{{ formErr }}</div>
         <!-- Properties are set on the Accounts tab only (removed here 12 Nov 2026, Khairul) -->
-        <div class="field"><label for="hrJoin">Join date</label><input class="input" id="hrJoin" type="date" v-model="form.joinDate"><span class="help">Printed on the One To One Session form.</span></div>
+        <div class="field"><label for="hrJoin">Join date</label><DateInput id="hrJoin" v-model="form.joinDate" /><span class="help">Printed on the One To One Session form.</span></div>
         <label class="check" v-if="sel.role !== 'director'"><input type="checkbox" v-model="form.intern"><span><b>Intern</b><small>No IC or salary needed (join date is still kept), and they can't open Salary Advance.</small></span></label>
         <template v-if="!form.intern">
         <div class="field"><label for="hrIc">IC number</label><input class="input" id="hrIc" v-model="form.ic" maxlength="40" placeholder="e.g. 900101-14-5678"></div>
@@ -91,11 +91,12 @@ import { toast } from '@/lib/toast.js';
 import { useSession } from '@/stores/session.js';
 import { seesStaff } from '@/lib/property-scope.js';
 import { loadStaffHR, saveStaffHR, copyOldJoinDates, isDateKey } from '@/pages/HR/advances.js';
+import DateInput from '@/components/DateInput.vue';
 
 const me = useSession();
 
 export default {
-  components: { OptionPicker },
+  components: { DateInput, OptionPicker },
   // 4 Dec 2026 (lib/drafts.js): the open person comes back with the join date and intern tick. IC number and salary
   // are never kept: they come back as saved.
   draft: {
