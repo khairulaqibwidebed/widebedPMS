@@ -32,7 +32,8 @@
           <div><span>Cleaning</span><p>{{ r.typeLabel }}<small v-if="r.payMethod">{{ payLine(r) }}<span class="pill green hk-paid" v-if="isPaid(r)">Paid</span></small></p></div>
           <div><span>Housekeeper</span><p :class="{ 'hk-soft': !r.assignedName }">{{ r.assignedName || 'Not assigned' }}</p></div>
           <div class="hk-rc-end">
-            <div><span class="pill" :class="STATUS[r.status]?.color">{{ STATUS[r.status]?.short || r.status }}</span><small>{{ sourceText(r) }}</small></div>
+            <div><span class="pill" :class="STATUS[r.status]?.color">{{ STATUS[r.status]?.short || r.status }}</span><small>{{ sourceText(r) }}</small>
+              <small v-if="r.tenantReview" class="hk-stars" :class="{ low: lowRating(r) }" :aria-label="starsOf(r) + ' out of 5 stars'">{{ starText(r) }}</small></div>
             <span class="hk-rc-go" aria-hidden="true">&rsaquo;</span>
           </div>
           <!-- 3 Dec 2026 (Khairul): phones show this short card instead of the labelled columns above -->
@@ -44,6 +45,7 @@
               <div class="mc-sub">{{ `${r.typeLabel} · ${r.assignedName || 'Not assigned'}` }}</div>
               <div class="mc-sub" v-if="r.payMethod">{{ payLine(r) }}<span class="pill green hk-paid" v-if="isPaid(r)">Paid</span></div>
               <div class="mc-sub hk-soft">{{ sourceText(r) }}</div>
+              <div class="mc-sub hk-stars" v-if="r.tenantReview" :class="{ low: lowRating(r) }" :aria-label="starsOf(r) + ' out of 5 stars'">{{ starText(r) }}</div>
             </div>
             <span class="hk-rc-go" aria-hidden="true">&rsaquo;</span>
           </div>
@@ -63,7 +65,8 @@
             <td>{{ r.tenantName }}<div class="small hk-soft" v-if="r.phone">{{ r.phone }}</div></td>
             <td>{{ r.typeLabel }}<div class="small hk-soft" v-if="r.payMethod">{{ payLine(r) }}<span class="pill green hk-paid" v-if="isPaid(r)">Paid</span></div><div class="small hk-soft hk-notes" v-if="r.notes">{{ r.notes }}</div></td>
             <td><span class="pill" :class="STATUS[r.status]?.color">{{ STATUS[r.status]?.short || r.status }}</span>
-              <div class="small hk-soft">{{ sourceText(r) }}</div></td>
+              <div class="small hk-soft">{{ sourceText(r) }}</div>
+              <div class="small hk-stars" v-if="r.tenantReview" :class="{ low: lowRating(r) }" :aria-label="starsOf(r) + ' out of 5 stars'">{{ starText(r) }}</div></td>
             <td>{{ r.assignedName || '—' }}</td>
             <td class="hk-go-cell"><button type="button" class="hk-go" @click.stop="openReview(r)" :aria-label="(OPEN.includes(r.status) ? 'Review ' : 'View ') + r.unitCode + ', ' + dayLabel(r.date)">&rsaquo;</button></td>
           </tr>
@@ -78,22 +81,37 @@
         <div class="hk-rv-head">
           <div class="hk-rv-name">
             <h2 id="hkRvTitle">{{ rv.r.unitCode }}</h2>
-            <div class="hk-soft">{{ rv.r.propertyName }}</div>
+            <!-- 8 Dec 2026 (Khairul, layout A): a done cleaning has its day and time up here instead of the grey box -->
+            <div class="hk-soft">{{ rv.r.status === 'done' ? [rv.r.propertyName, dayLabel(rv.r.date), rv.r.slotLabel + (rv.r.slotTime ? ' ' + rv.r.slotTime : '')].filter(Boolean).join(' · ') : rv.r.propertyName }}</div>
           </div>
           <span class="pill" :class="STATUS[rv.r.status]?.color">{{ STATUS[rv.r.status]?.label }}</span>
           <button type="button" class="icon-btn" aria-label="Close" @click="rv = null">&times;</button>
         </div>
         <div class="notice error" v-show="rv.error">{{ rv.error }}</div>
 
-        <div class="hk-rv-when">
+        <div class="hk-rv-when" v-if="rv.r.status !== 'done'">
           <div class="hk-rv-day">{{ dayLabel(rv.r.date) }}</div>
           <div class="hk-soft">{{ rv.r.slotLabel + (rv.r.slotTime ? ' · ' + rv.r.slotTime : '') + ' · ' + rv.r.typeLabel }}</div>
         </div>
 
+        <!-- 8 Dec 2026 (Khairul): the tenant's review from the tenant portal once it is done (stars, comment, photos). View only:
+             written by the portal's server (OwnerPortal api/_cleaning.js reviewCleaning). -->
+        <div class="hk-review" v-if="rv.r.tenantReview" :class="{ low: lowRating(rv.r) }">
+          <div class="hk-review-top"><span class="hk-stars big" :class="{ low: lowRating(rv.r) }" role="img" :aria-label="starsOf(rv.r) + ' out of 5 stars'">{{ starText(rv.r) }}</span><b>{{ STAR_WORD[starsOf(rv.r)] }}</b><span class="hk-tag-low" v-if="lowRating(rv.r)">Low rating</span><small class="hk-review-when" v-if="reviewWhen(rv.r)">{{ reviewWhen(rv.r) }}</small></div>
+          <p class="hk-review-text" v-if="rv.r.tenantReview.comment">“{{ rv.r.tenantReview.comment }}”</p>
+          <!-- 8 Dec 2026 (Khairul): the photos as thumbnails; a click opens them full size (PhotoViewer), never a new tab -->
+          <div class="hk-rv-thumbs" v-if="rv.pics.length">
+            <button type="button" v-for="(p, i) in rv.pics" :key="p.id" class="hk-rv-thumb" :aria-label="'Open photo ' + (i + 1)" @click="openPic(i)"><img :src="p.data" alt="" loading="lazy"></button>
+          </div>
+          <small v-else-if="rv.picsLoading">Loading {{ reviewPhotos(rv.r).length === 1 ? 'the photo' : 'the photos' }}…</small>
+          <small v-else-if="rv.picsError">{{ rv.picsError }} <a v-if="rv.r.tenantReview.driveFolderUrl" :href="rv.r.tenantReview.driveFolderUrl" target="_blank" rel="noopener">Open in Drive</a></small>
+          <PhotoViewer :images="rv.pics" v-model="rv.picAt" />
+          <small class="hk-soft">{{ rv.r.tenantName || 'Tenant' }} · Tenant portal</small></div>
+        <div class="hk-review none" v-else-if="rv.r.status === 'done' && rv.r.source === 'portal'"><small>The tenant has not reviewed this cleaning yet.</small></div>
         <div class="hk-rv-grid">
           <div class="hk-rv-item"><span>Tenant</span><b>{{ rv.r.tenantName || '—' }}</b>
-            <small v-if="rv.r.phone || rv.r.bookingRef">{{ [rv.r.phone, rv.r.bookingRef ? 'Booking ' + rv.r.bookingRef : ''].filter(Boolean).join(' · ') }}</small></div>
-          <div class="hk-rv-item"><span>From</span><b>{{ sourceText(rv.r) }}</b></div>
+            <small v-if="rv.r.phone || rv.r.bookingRef">{{ [rv.r.phone, rv.r.bookingRef ? 'Booking ' + rv.r.bookingRef : ''].filter(Boolean).join(' · ') }}</small>
+            <small>{{ sourceText(rv.r) }}</small></div>
           <!-- 2 Dec 2026 (Khairul): QR = the Offline Payments record from the tenant's screenshot; Cash = the housekeeper's photo on Mark done -->
           <div class="hk-rv-item" v-if="rv.r.payMethod"><span>Payment</span><b>{{ payLine(rv.r) }}</b>
             <small v-if="online(rv.r) && rv.r.offlinePaymentId"><span class="pill" :class="rv.payStatus === 'Checked' ? 'green' : 'amber'">{{ rv.payStatus === 'Checked' ? 'Paid (checked by Finance)' : rv.payStatus || 'Sent to Offline Payments' }}</span>
@@ -101,15 +119,15 @@
             <small v-else-if="rv.r.cashPhoto"><a :href="rv.r.cashPhoto" target="_blank" rel="noopener">Cash photo</a></small>
             <small v-else-if="rv.r.status === 'done'">No cash photo</small></div>
           <div class="hk-rv-item" v-if="rv.r.assignedName"><span>Housekeeper</span><b>{{ rv.r.assignedName }}</b>
-            <small v-if="rv.r.assignedByName">Assigned by {{ rv.r.assignedByName }}</small></div>
-          <div class="hk-rv-item" v-if="rv.r.status === 'done'"><span>Done</span><b>{{ (rv.r.points || 0) + ' points' }}</b>
-            <small>By {{ rv.r.doneByName || '—' }}</small></div>
+            <small v-if="rv.r.status === 'done'">{{ (rv.r.points || 0) + (rv.r.points === 1 ? ' point' : ' points') }} · done{{ rv.r.doneByName && rv.r.doneByName !== rv.r.assignedName ? ' by ' + rv.r.doneByName : '' }}</small>
+            <small v-else-if="rv.r.assignedByName">Assigned by {{ rv.r.assignedByName }}</small></div>
+          <div class="hk-rv-item" v-if="rv.r.status === 'done'"><span>Cleaning</span><b>{{ rv.r.typeLabel || '—' }}</b></div>
           <div class="hk-rv-item" v-if="['rejected', 'cancelled'].includes(rv.r.status)"><span>Closed by</span><b>{{ rv.r.closedByName || '—' }}</b></div>
           <div class="hk-rv-item wide" v-if="rv.r.rejectReason"><span>Reason</span><p>{{ rv.r.rejectReason }}</p></div>
           <div class="hk-rv-item wide" v-if="rv.r.doneNote"><span>Done note</span><p>{{ rv.r.doneNote }}</p></div>
           <div class="hk-rv-item wide" v-if="rv.r.notes"><span>Tenant notes</span><p class="hk-notes">{{ rv.r.notes }}</p></div>
           <!-- 2 Dec 2026: the housekeeper's optional photos of the unit (Mark done), view only -->
-          <div class="hk-rv-item wide" v-if="rv.r.status === 'done'"><span>Photos of the unit</span>
+          <div class="hk-rv-item wide hk-unit-pics" v-if="rv.r.status === 'done'"><span>Photos of the unit</span>
             <DriveFiles kind="cleaning-photos" :record-id="rv.r.id" :label="`${rv.r.unitCode} ${rv.r.date}`" readonly /></div>
         </div>
 
@@ -217,19 +235,22 @@ import FormField from '@/components/FormField.vue';
 import OptionPicker from '@/components/OptionPicker.vue';
 import DriveFiles from '@/components/DriveFiles.vue';
 import ComboInput from '@/components/ComboInput.vue';
+import PhotoViewer from '@/components/PhotoViewer.vue';
+import { fileBlob, driveId } from '@/lib/drive.js';
 import { loadAllBookings, guestNames, guestPhones } from '@/lib/booking-search.js';
 
 const me = useSession();
 const FILTERS = [{ key: 'all', label: 'All statuses' }, { key: 'pending', label: 'Waiting' }, { key: 'assigned', label: 'Assigned' }, { key: 'done', label: 'Done' }, { key: 'closed', label: 'Rejected / cancelled' }];
 const VIEW_KEY = 'wb.hkRequestsView';
 const savedView = () => { try { return localStorage.getItem(VIEW_KEY) === 'cards' ? 'cards' : 'table'; } catch (_) { return 'table'; } };
+const STAR_WORD = ['', 'Poor', 'Not great', 'OK', 'Good', 'Excellent'];   // KEEP IN STEP with the tenant portal (OwnerPortal pages/tenant/Cleaning.vue)
 const inFilter = (r, f) => f === 'all' || (f === 'closed' ? ['rejected', 'cancelled'].includes(r.status) : r.status === f);
 
 export default {
-  components: { FormField, OptionPicker, DriveFiles, ComboInput },
+  components: { FormField, OptionPicker, DriveFiles, ComboInput, PhotoViewer },
   props: { cfg: { type: Object, required: true }, properties: { type: Array, required: true }, units: { type: Array, required: true },
     housekeepers: { type: Array, required: true }, requests: { type: Array, required: true }, cap: { type: Object, default: () => ({}) } },
-  data() { return { addText, bookings: [], bkLoading: false, gNames: guestNames, gPhones: guestPhones, STATUS, OPEN, FILTERS, filter: 'all', view: savedView(), search: '', rv: null, add: null, busy: false, today: myDay(), rosterCache: {}, payStat: {}, payLoading: false }; },
+  data() { return { STAR_WORD, addText, bookings: [], bkLoading: false, gNames: guestNames, gPhones: guestPhones, STATUS, OPEN, FILTERS, filter: 'all', view: savedView(), search: '', rv: null, add: null, busy: false, today: myDay(), rosterCache: {}, payStat: {}, payLoading: false }; },
   computed: {
     // 3 Dec 2026 (Khairul): no Table | Cards switch on phones; the saved choice is kept for bigger screens
     isPhone() { return screenSize.phone; },
@@ -311,6 +332,38 @@ export default {
       const v = this.rv; if (!v) return;
       v.full = v.date && v.slotId && OPEN.includes(v.r.status) && (v.date !== v.r.date || v.slotId !== v.r.slotId) && this.rosterCache[v.date] ? this.fullText(v.r.propertyId, v.date, v.slotId, v.r.id) : '';
     },
+    // 8 Dec 2026: the tenant's review (cleaningRequests.tenantReview), 1 to 5 stars; 1 or 2 = low
+    starsOf(r) { const n = Number(r.tenantReview?.stars); return Number.isInteger(n) && n >= 1 && n <= 5 ? n : 0; },
+    starText(r) { const n = this.starsOf(r); return '★'.repeat(n) + '☆'.repeat(5 - n); },
+    lowRating(r) { const n = this.starsOf(r); return n > 0 && n <= 2; },
+    reviewPhotos(r) { return (Array.isArray(r.tenantReview?.photos) ? r.tenantReview.photos : []).filter(f => /^https:\/\/drive\.google\.com\//.test(f?.url || '')); },
+    reviewWhen(r) {
+      const t = r.tenantReviewAt, d = t?.toDate ? t.toDate() : t ? new Date(t) : null;
+      return d && !isNaN(d) ? d.toLocaleString('en-MY', { timeZone: 'Asia/Kuala_Lumpur', day: 'numeric', month: 'short', year: 'numeric', hour: 'numeric', minute: '2-digit' }) : '';
+    },
+    // The review photos (data: URLs; PhotoViewer shows nothing else). Read through api/drive.js kind 'cleaning-reviews' as Drive's
+    // resized WebP copy: 600 px for the squares, 1600 px only when one is opened. One after another; the popup may close meanwhile.
+    async loadReviewPics(r) {
+      const ids = this.reviewPhotos(r).map(f => driveId(f.url)).filter(Boolean);
+      if (!ids.length) return;
+      const v = this.rv; v.picsLoading = true; v.picsError = '';
+      const toData = async u => { const blob = await (await fetch(u)).blob(); URL.revokeObjectURL(u); return new Promise((ok, no) => { const fr = new FileReader(); fr.onload = () => ok(fr.result); fr.onerror = no; fr.readAsDataURL(blob); }); };
+      const pics = [];
+      for (const id of ids) {
+        try { pics.push({ id, data: await toData(await fileBlob('cleaning-reviews', id, '', 600)), big: false }); }
+        catch (e) { console.warn('Review photo:', e); v.picsError = 'A photo could not be loaded.'; }
+        if (this.rv !== v) return;
+      }
+      v.pics = pics; v.picsLoading = false;
+    },
+    // Opens a photo at once (the small copy), then swaps in the 1600 px WebP when it arrives
+    async openPic(i) {
+      const v = this.rv, p = v.pics[i]; v.picAt = i;
+      if (p.big) return;
+      p.big = true;
+      try { const data = await (async u => { const blob = await (await fetch(u)).blob(); URL.revokeObjectURL(u); return new Promise((ok, no) => { const fr = new FileReader(); fr.onload = () => ok(fr.result); fr.onerror = no; fr.readAsDataURL(blob); }); })(await fileBlob('cleaning-reviews', p.id, '', 1600)); if (this.rv === v) p.data = data; }
+      catch (e) { p.big = false; console.warn('Review photo:', e); }
+    },
     setView(v) { this.view = v; try { localStorage.setItem(VIEW_KEY, v); } catch (_) {} },
     countOf(f) { return this.requests.filter(r => inFilter(r, f)).length; },
     shiftLabel(s) { return s === 'full' ? 'Full day' : this.cfg.slots.find(x => x.id === s)?.label || s; },
@@ -322,9 +375,10 @@ export default {
       if (this.rv) this.rv.rosterLoading = false;
     },
     openReview(r) {
-      this.rv = { r, date: r.date, slotId: r.slotId, typeId: r.typeId, uid: r.assignedUid || '', rejecting: false, reason: '', doneMode: false, doneNote: '', error: '', rosterLoading: false, payStatus: '', payOpen: false, full: '' };
+      this.rv = { r, date: r.date, slotId: r.slotId, typeId: r.typeId, uid: r.assignedUid || '', rejecting: false, reason: '', doneMode: false, doneNote: '', error: '', rosterLoading: false, payStatus: '', payOpen: false, full: '', pics: [], picAt: null, picsLoading: false, picsError: '' };
       this.loadDay(r.date);
       this.loadPayStatus(r);
+      this.loadReviewPics(r);
     },
     // 2 Dec 2026: Paid = Finance ticked the QR payment Checked on Offline Payments
     isPaid(r) { return this.online(r) && !!r.offlinePaymentId && this.payStat[r.offlinePaymentId] === 'Checked'; },
@@ -422,6 +476,27 @@ export default {
 
 <style scoped>
 .hk-paid { margin-left: 6px; }
+/* 8 Dec 2026: the tenant's review stars (gold; 1 or 2 stars in red) */
+/* gold in every view (the cards' grey small text and the phone card's .mc-sub would win otherwise) */
+.hk-stars, .hk-rc small.hk-stars, .hk-rc .mc-sub.hk-stars, td .small.hk-stars { color: #e0a526; letter-spacing: 1px; font-weight: 600; }
+.hk-stars.low, .hk-rc small.hk-stars.low, .hk-rc .mc-sub.hk-stars.low, td .small.hk-stars.low { color: var(--red, #c0392b); }
+.hk-stars .hk-soft { letter-spacing: 0; font-weight: 500; margin-left: 6px; }
+.hk-review { display: grid; gap: 8px; margin-bottom: 16px; padding: 12px 14px; border: 1px solid #f0e2c8; border-radius: 12px; background: #fffaf0; font-size: 14px; }
+.hk-review.low { border-color: color-mix(in srgb, var(--red, #c0392b) 35%, #fff); background: var(--red-soft, #fdebe6); }
+.hk-review.none { background: var(--head, #f6f7f9); border-color: var(--border); color: var(--text-2); }
+.hk-review-top { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; }
+.hk-stars.big { font-size: 18px; }
+.hk-review-when { margin-left: auto; color: var(--text-2); font-size: 13px; }
+.hk-review-text { margin: 0; font-size: 15px; white-space: pre-line; overflow-wrap: anywhere; }
+.hk-tag-low { padding: 1px 8px; border-radius: 20px; background: var(--red, #c0392b); color: #fff; font-size: 12px; font-weight: 600; }
+/* Done: the unit photos as a quiet grey box (the Files card inside without its own border and title) */
+.hk-unit-pics { padding: 10px 12px; border-radius: 10px; background: var(--head, #f6f7f9); }
+.hk-unit-pics :deep(.drive.ro) { border: 0; padding: 0; background: none; margin: 0; }
+.hk-unit-pics :deep(.drive.ro .d-head) { display: none; }
+.hk-rv-thumbs { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 4px; }
+.hk-rv-thumb { width: 84px; height: 84px; padding: 0; border: 1px solid var(--border); border-radius: 8px; overflow: hidden; background: var(--hover); cursor: zoom-in; }
+.hk-rv-thumb:hover { border-color: var(--accent); }
+.hk-rv-thumb img { width: 100%; height: 100%; object-fit: cover; display: block; }
 /* Clickable rows (2 Dec 2026) */
 .hk-row { cursor: pointer; transition: background-color .15s ease; }
 .hk-row:hover > td { background: var(--accent-soft); }
