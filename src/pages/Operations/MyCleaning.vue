@@ -35,7 +35,7 @@
           <div class="mc-tags">
             <span class="pill">{{ r.typeLabel }}</span>
             <span class="pill">{{ (r.points || 0) + ' points' }}</span>
-            <span class="pill green" v-if="r.payMethod === 'qr'">QR, already paid</span>
+            <span class="pill green" v-if="r.payMethod === 'qr' || r.payMethod === 'bank'">{{ r.payMethod === 'bank' ? 'Bank transfer' : 'QR' }}, already paid</span>
             <span class="pill amber" v-else-if="r.payMethod === 'cash'">{{ 'Collect ' + money(r.amount) + ' cash' }}</span>
           </div>
           <div class="mc-tenant">{{ r.tenantName }}<template v-if="r.phone"> · <a :href="'tel:' + r.phone">{{ r.phone }}</a></template></div>

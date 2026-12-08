@@ -489,7 +489,7 @@ export default {
       for (const s of SIDES) {
         const c = a[s.key];
         if (!c || this.isPdf(c)) continue;
-        fileBlob('agents', c.fileId).then(u => { if (this.drawer === d) d.previews[s.key] = u; else URL.revokeObjectURL(u); })
+        fileBlob('agents', c.fileId, '', 600).then(u => { if (this.drawer === d) d.previews[s.key] = u; else URL.revokeObjectURL(u); })
           .catch(() => { d.previewError[s.key] = true; });
       }
     },

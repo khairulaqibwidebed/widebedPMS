@@ -1,4 +1,18 @@
 rules_version = '2';
+// Draft 1.47, 7 Dec 2026 (Khairul): Directors may delete an empty branch.
+// Draft 1.46, 7 Dec 2026 (Khairul): config/testingProperties { ids }: testing properties are never added automatically.
+// Draft 1.45, 7 Dec 2026 (Khairul): branches/{id}.autoRoles (Directors set it): staff of those roles set to the branch may add its
+//   properties to their own list, one branch per save (users/{uid}.autoFrom). Replaces the 1.44 rule; no 3-branch limit.
+// Draft 1.44, 7 Dec 2026 (Khairul): users/{uid}.autoBranches ("always give all properties in this branch"): the person may add
+//   those branches' properties to their own list.
+// Draft 1.43, 7 Dec 2026 (Khairul): Cleaning price groups. branchPay/{id} may also hold priceGroups (a list, up to 20), set on
+//   Branch Management > Cleaning prices; prices is still written from them.
+// Draft 1.42, 7 Dec 2026 (Khairul): Cleaning paid by bank transfer. cleaningRequests payMethod may also be 'bank' (tenant portal
+//   bank transfer to a branch account, paid after Operations accept, same as 'qr').
+// Draft 1.41, 7 Dec 2026 (Khairul): Bank logos. branchPay/{id} may also hold bankLogo (a small picture, at most 80000 characters),
+//   the first bank account's logo; the other accounts' logos sit in accounts. Tenants see them when paying by bank transfer.
+// Draft 1.40, 7 Dec 2026 (Khairul): More bank accounts per branch. branchPay/{id} may also hold accounts (a list, up to 4) with
+//   the branch's other bank accounts; tenants paying a utility bill by bank transfer pick one on the tenant portal.
 // Draft 1.39, 7 Dec 2026 (Khairul): Tenant portal utility bills. branchPay/{id} may also hold bankName (60) and accountNo (30)
 //   (Settings > Branch Management > Payment), shown to tenants paying a bill by bank transfer. Nothing else changes: the portal
 //   writes the tenant's payment with the server key, and Accounting's Checked links it to the bills under the Draft 1.03 rules.
@@ -262,6 +276,18 @@ service cloud.firestore {
     function bdBranchProps(bs, i) { return bs.size() > i ? get(docPath('branches', bs[i])).data.get('propertyIds', []) : []; }
 
     match /users/{uid} {
+      function autoAddOk(b) {
+        return resource.data.get('branches', []).hasAll([request.resource.data.autoFrom]) && b.get('active', true) == true
+          && (b.get('autoRoles', []).hasAll([resource.data.role]) || resource.data.get('autoBranches', []).hasAll([request.resource.data.autoFrom]))
+          && request.resource.data.properties is list
+          && request.resource.data.properties.hasAll(resource.data.get('properties', []))
+          && request.resource.data.properties.hasOnly(resource.data.get('properties', []).concat(b.get('propertyIds', [])))
+          && !request.resource.data.properties.toSet().difference(resource.data.get('properties', []).toSet()).hasAny(testingIds());
+      }
+      // Draft 1.46: testing properties are never added automatically
+      function testingIds() {
+        return exists(docPath('config', 'testingProperties')) ? get(docPath('config', 'testingProperties')).data.get('ids', []) : [];
+      }
       // Page ticks, when saved, are a list.
       function permsOk() { return !('perms' in request.resource.data) || request.resource.data.perms is list; }
       allow read: if signedIn() && (request.auth.uid == uid || staffAdmin() || isIT());
@@ -276,6 +302,9 @@ service cloud.firestore {
         && request.resource.data.properties is list && bdBranchIdsOk(resource.data.get('branches', []))
         && request.resource.data.properties.hasOnly(bdBranchProps(resource.data.get('branches', []), 0)
           .concat(bdBranchProps(resource.data.get('branches', []), 1)).concat(bdBranchProps(resource.data.get('branches', []), 2)));
+      // Draft 1.45: add the properties of one branch of theirs (autoFrom) when their role is ticked on it, or autoBranches has it.
+      allow update: if signedIn() && anyStaff() && request.auth.uid == uid && changed().hasOnly(['properties', 'autoFrom'])
+        && autoAddOk(get(docPath('branches', request.resource.data.autoFrom)).data);
       // A Director cannot remove their own Director role or switch themselves off (no lock-out).
       allow update: if isTopDirector() && permsOk() && (uid != request.auth.uid
         || (request.resource.data.role == 'director' && request.resource.data.get('active', true) == true));
@@ -345,6 +374,11 @@ service cloud.firestore {
         && lMax(request.resource.data.marketing, 40);
     }
 
+    // Draft 1.46: testing properties. All staff read; Directors write (config/{docId} above).
+    match /config/testingProperties {
+      allow read: if anyStaff();
+    }
+
     // State Drive folders (Draft 0.75): Settings > States. Directors and Operations write; all staff read.
     match /config/driveStates {
       allow read: if anyStaff();
@@ -359,22 +393,27 @@ service cloud.firestore {
       allow create, update: if can('driveFolders.edit')
         // Draft 1.07: Branch Directors edit only their own branches, never create one or take a property out
         && (!isBD() || (resource != null && id in myBranches() && request.resource.data.propertyIds.hasAll(resource.data.get('propertyIds', []))))
-        && newKeysOnly(['name', 'state', 'active', 'propertyIds', 'driveLink', 'sheetLink', 'links',
+        && newKeysOnly(['name', 'state', 'active', 'propertyIds', 'autoRoles', 'driveLink', 'sheetLink', 'links',
              'createdAt', 'createdBy', 'createdByName', 'updatedAt', 'updatedBy', 'updatedByName'])
         && sReq(request.resource.data.name, 60)
         && lMax(request.resource.data.propertyIds, 500)
         && lMax(request.resource.data.get('links', []), 12)
+        // Draft 1.45: only Directors and Branch Directors (own branches, above) change which roles get every property
+        && lMax(request.resource.data.get('autoRoles', []), 20)
+        && (isTopDirector() || isBD() || request.resource.data.get('autoRoles', []) == (resource == null ? [] : resource.data.get('autoRoles', [])))
         && request.resource.data.updatedBy == request.auth.uid;
-      allow delete: if false;
+      // Draft 1.47: a Director deletes a branch with no properties (the page also checks that no staff are set to it)
+      allow delete: if isTopDirector() && resource.data.get('propertyIds', []).size() == 0;
     }
     // Draft 1.33: a branch's payment settings (lib/branch-pay.js): company QR, account name, cleaning prices by unit type
     match /branchPay/{id} {
       function bpEdit() { return can('driveFolders.edit') && (!isBD() || id in myBranches()); }
       allow read: if anyStaff();
       allow create, update: if bpEdit()
-        && newKeysOnly(['accountName', 'bankName', 'accountNo', 'prices', 'hasQr', 'updatedBy', 'updatedByName', 'updatedAt'])
-        && sMax(request.resource.data.accountName, 100)
-        && sMax(request.resource.data.get('bankName', ''), 60) && sMax(request.resource.data.get('accountNo', ''), 30)
+        && newKeysOnly(['accountName', 'bankName', 'accountNo', 'bankLogo', 'accounts', 'prices', 'priceGroups', 'hasQr', 'updatedBy', 'updatedByName', 'updatedAt'])
+        && sMax(request.resource.data.accountName, 100) && lMax(request.resource.data.get('accounts', []), 4)   // Draft 1.40
+        && lMax(request.resource.data.get('priceGroups', []), 20)   // Draft 1.43
+        && sMax(request.resource.data.get('bankName', ''), 60) && sMax(request.resource.data.get('accountNo', ''), 30) && sMax(request.resource.data.get('bankLogo', ''), 80000)
         && lMax(request.resource.data.prices, 60) && request.resource.data.hasQr is bool
         && request.resource.data.updatedBy == request.auth.uid && request.resource.data.updatedAt == request.time;
       allow delete: if false;
@@ -1022,7 +1061,7 @@ service cloud.firestore {
         return d.keys().hasOnly(rqKeys()) && d.status in ['pending', 'assigned', 'done', 'rejected', 'cancelled'] && hkDay(d.date)
           && nNeg(d.points) && d.points <= 1000
           && sMax(d.get('notes', ''), 500)
-          && d.get('payMethod', '') in ['', 'cash', 'qr']
+          && d.get('payMethod', '') in ['', 'cash', 'qr', 'bank']
           && d.get('amount', 0) is number && sMax(d.get('cashPhoto', ''), 300)
           && sMax(d.get('rejectReason', ''), 300)
           && sMax(d.get('doneNote', ''), 300) && hkBy(d);

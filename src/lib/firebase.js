@@ -87,7 +87,7 @@ export async function profileOf(user) {
       name: p.displayName || user.email,
       intern: p.intern === true,   // ticked on Staff accounts > HR details (5 Nov 2026): no Salary Advance page
       states: Array.isArray(p.states) ? p.states : [],   // the states they work in (12 Nov 2026); Directors see every state
-      properties: active && p.role === 'branchDirector' ? await branchProperties(user.uid, p) : Array.isArray(p.properties) ? p.properties : [],   // the properties they may see (12 Nov 2026, lib/property-scope.js); Directors see all
+      properties: active && p.role === 'branchDirector' ? await branchProperties(user.uid, p) : active && p.role !== 'director' ? await autoProperties(user.uid, p) : Array.isArray(p.properties) ? p.properties : [],   // the properties they may see (12 Nov 2026, lib/property-scope.js); Directors see all
       branches: Array.isArray(p.branches) ? p.branches.filter(Boolean) : [],   // 23 Nov 2026: Branch Management
       weakPassword: active && p.weakPassword === true,   // 26 Nov 2026: set by api/login-guard.js; must change it (pages/ChangePassword.vue)
       active
@@ -115,6 +115,27 @@ async function branchProperties(uid, p) {
     console.warn('Could not read your branches:', e.code || e.message);
     return saved;
   }
+}
+
+// 7 Dec 2026 (Khairul): staff get every property of a branch they are set to when their role is ticked on it
+// (branches/{id}.autoRoles, Branch Management > Staff) or they have "Always give all properties" for it (users/{uid}.autoBranches).
+// At sign-in the new ones are added to their own list, one save per branch with autoFrom = that branch (rules Draft 1.45).
+// Only adds. Each save is awaited because the rules read users/{uid}.properties; a refused one is left out.
+async function autoProperties(uid, p) {
+  let list = Array.isArray(p.properties) ? p.properties.filter(Boolean) : [];
+  const mine = Array.isArray(p.branches) ? p.branches.filter(Boolean) : [];
+  const snaps = await Promise.all(mine.map(id => getDoc(doc(db, 'branches', id)).catch(() => null)));
+  const testing = mine.length ? (await getDoc(doc(db, 'config', 'testingProperties')).catch(() => null))?.data()?.ids || [] : [];
+  for (const s of snaps) {
+    const b = s?.exists() ? s.data() : null;
+    if (!b || b.active === false || !((b.autoRoles || []).includes(p.role) || (p.autoBranches || []).includes(s.id))) continue;
+    const add = (b.propertyIds || []).filter(id => id && !list.includes(id) && !testing.includes(id));
+    if (!add.length) continue;
+    const next = [...list, ...add].sort();
+    try { await updateDoc(doc(db, 'users', uid), { properties: next, autoFrom: s.id }); list = next; }
+    catch (e) { console.warn('Could not add your branch properties (rules Draft 1.45 needed):', e.code || e.message); }
+  }
+  return list;
 }
 
 // 25 Nov 2026 (Khairul): Last sign-in (Staff accounts) also counts opening the PMS while still signed in, not only

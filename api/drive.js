@@ -2,6 +2,7 @@
 //   { action: 'session', kind, recordId, name, mimeType }  -> { uploadUrl, folderId, folderLink }
 //       Makes (or finds) the folder <root>/<kind>/<recordId> and opens a resumable upload. The browser then PUTs the file to uploadUrl.
 //   { action: 'file', kind, fileId }                        -> the file's bytes (max 4 MB) for the in-site viewer and downloads
+//       w: 600 or 1600 (7 Dec 2026, speed): a photo comes as Drive's resized WebP copy; without w always the original
 //   { action: 'list', kind, recordId }                      -> { folderLink, files: [{ id, name, mimeType, size, link }] }
 //   { action: 'ocr', name, data }                           -> { text } of a printed (picture-only) PDF, read by Drive (24 Nov 2026)
 // Company Drive (11 Nov 2026): DRIVE_SCRIPT_URL + DRIVE_SCRIPT_KEY. A small Apps Script under the company account
@@ -433,6 +434,21 @@ export async function serverFileCount({ kind, recordId, label = '' }) {
   return { count: files.length, folderLink: `https://drive.google.com/drive/folders/${folderId}` };
 }
 
+// 7 Dec 2026 (speed): Drive's own resized WebP copy of a photo, from its thumbnail link: { buf, type } or null (no copy yet,
+// Drive refused it), and the original is sent instead. The file in Drive is never changed. Drive never makes it bigger.
+const WIDTHS = new Set([600, 1600]);
+async function resized(tok, thumb, w) {
+  if (!thumb) return null;
+  try {
+    // the link ends in a size such as =s220; ask for the width and WebP (-rw) instead
+    const url = `${thumb.replace(/=s\d+(-[a-z0-9-]+)?$/i, '')}=w${w}-rw`;
+    const r = await fetch(url, { headers: { Authorization: `Bearer ${tok}` } });
+    const type = r.headers.get('content-type') || '';
+    if (!r.ok || !/^image\//.test(type)) { r.body?.cancel?.(); return null; }
+    return { buf: Buffer.from(await r.arrayBuffer()), type };
+  } catch { return null; }
+}
+
 export default async function handler(req, res) {
   try {
     if (req.method !== 'POST') throw new HttpError(405, 'POST only.');
@@ -578,7 +594,7 @@ export default async function handler(req, res) {
       if (!KINDS[b.kind] || !SAFE.test(b.fileId || '')) throw new HttpError(400, 'Bad request.');
       const root = rootId(acct);
       const kindId = await folder(tok, root, KINDS[b.kind]);
-      const meta = await (await g(`${API}/files/${b.fileId}?fields=name,mimeType,size,parents,appProperties&supportsAllDrives=true`, tok)).json();
+      const meta = await (await g(`${API}/files/${b.fileId}?fields=name,mimeType,size,parents,appProperties,thumbnailLink&supportsAllDrives=true`, tok)).json();
       // A complaint file must sit in that complaint's own folder ("SC-0013 (<last 5 of its id>)")
       if (acct === 'hr') {
         const p = meta.parents?.[0] && await (await g(`${API}/files/${meta.parents[0]}?fields=name&supportsAllDrives=true`, tok)).json();
@@ -587,6 +603,11 @@ export default async function handler(req, res) {
       // A file the PMS uploaded to this area (tagged, e.g. issue photos in Owner Files), or one inside <root>/<kind>/
       const ok = (acct !== 'hr' && meta.appProperties?.pms === b.kind) || (await insideKind(tok, meta.parents, kindId) && await inSub(tok, b.kind, meta.parents));
       if (!ok) throw new HttpError(403, 'That file is not in this area.');
+      // A resized copy, asked for with w (photos only; a GIF would lose its movement)
+      if (WIDTHS.has(b.w) && /^image\/(?!gif|svg)/.test(meta.mimeType || '')) {
+        const small = await resized(tok, meta.thumbnailLink, b.w);
+        if (small) { res.setHeader('Content-Type', small.type); return res.status(200).send(small.buf); }
+      }
       if (+meta.size > 4 * 1024 * 1024) throw new HttpError(413, 'Too large to preview here. Open it in Drive.');
       const data = Buffer.from(await (await g(`${API}/files/${b.fileId}?alt=media&supportsAllDrives=true`, tok)).arrayBuffer());
       res.setHeader('Content-Type', meta.mimeType || 'application/octet-stream');

@@ -96,7 +96,7 @@
           <div class="hk-rv-item"><span>From</span><b>{{ sourceText(rv.r) }}</b></div>
           <!-- 2 Dec 2026 (Khairul): QR = the Offline Payments record from the tenant's screenshot; Cash = the housekeeper's photo on Mark done -->
           <div class="hk-rv-item" v-if="rv.r.payMethod"><span>Payment</span><b>{{ payLine(rv.r) }}</b>
-            <small v-if="rv.r.payMethod === 'qr' && rv.r.offlinePaymentId"><span class="pill" :class="rv.payStatus === 'Checked' ? 'green' : 'amber'">{{ rv.payStatus === 'Checked' ? 'Paid (checked by Finance)' : rv.payStatus || 'Sent to Offline Payments' }}</span>
+            <small v-if="online(rv.r) && rv.r.offlinePaymentId"><span class="pill" :class="rv.payStatus === 'Checked' ? 'green' : 'amber'">{{ rv.payStatus === 'Checked' ? 'Paid (checked by Finance)' : rv.payStatus || 'Sent to Offline Payments' }}</span>
               <RouterLink v-if="rv.payOpen" class="hk-paylink" :to="{ path: '/Finance/offline-payments' }">Offline Payments</RouterLink></small>
             <small v-else-if="rv.r.cashPhoto"><a :href="rv.r.cashPhoto" target="_blank" rel="noopener">Cash photo</a></small>
             <small v-else-if="rv.r.status === 'done'">No cash photo</small></div>
@@ -114,8 +114,8 @@
         </div>
 
         <template v-if="OPEN.includes(rv.r.status) && !rv.rejecting">
-          <div class="notice warn" v-if="rv.r.payMethod === 'qr' && rv.payStatus && rv.payStatus !== 'Checked'">Finance has not checked this QR payment yet. You can still assign the cleaning.</div>
-          <div class="notice warn" v-if="rv.r.source === 'portal' && rv.r.payMethod === 'qr' && !rv.r.offlinePaymentId">The tenant pays by QR on the tenant portal after you assign a housekeeper.</div>
+          <div class="notice warn" v-if="online(rv.r) && rv.payStatus && rv.payStatus !== 'Checked'">Finance has not checked this {{ wayOf(rv.r) }} payment yet. You can still assign the cleaning.</div>
+          <div class="notice warn" v-if="rv.r.source === 'portal' && online(rv.r) && !rv.r.offlinePaymentId">The tenant pays by {{ wayOf(rv.r) }} on the tenant portal after you assign a housekeeper.</div>
           <div class="notice warn" v-if="rv.full">{{ rv.full }}</div>
           <!-- 2 Dec 2026 (redesign): the assign form under its own heading, two fields per row, pickers full width -->
           <h3 class="hk-rv-h">{{ rv.r.status === 'assigned' ? 'Change the cleaning' : 'Assign a housekeeper' }}</h3>
@@ -130,7 +130,7 @@
         </template>
         <div class="field" v-if="rv.rejecting"><label class="req" for="hkRvWhy">Reason (the tenant sees it)</label>
           <textarea class="input" id="hkRvWhy" v-model="rv.reason" maxlength="300" style="height:80px" placeholder="e.g. No housekeeper free that day, please pick another day"></textarea>
-          <div class="small hk-soft" v-if="paidQr(rv.r)">The tenant already paid by QR, so they will be asked to pick another day.</div></div>
+          <div class="small hk-soft" v-if="paidQr(rv.r)">The tenant already paid, so they will be asked to pick another day.</div></div>
         <div class="field" v-if="rv.doneMode"><label for="hkRvDone">Note (optional)</label>
           <input class="input" id="hkRvDone" v-model="rv.doneNote" maxlength="300" placeholder="e.g. Done by Siti, tenant not home"></div>
 
@@ -290,7 +290,10 @@ export default {
   mounted() { this.loadPayStats(); },
   methods: {
     dayLabel,
-    paidQr: r => r.payMethod === 'qr' && !!r.offlinePaymentId,
+    // 7 Dec 2026: 'bank' (bank transfer on the tenant portal) works like 'qr': paid after a housekeeper is assigned, checked on Offline Payments
+    online: r => r.payMethod === 'qr' || r.payMethod === 'bank',
+    wayOf: r => (r.payMethod === 'bank' ? 'bank transfer' : 'QR'),
+    paidQr: r => (r.payMethod === 'qr' || r.payMethod === 'bank') && !!r.offlinePaymentId,
     sourceText(r) { return r.source === 'portal' ? 'Tenant portal' : r.source === 'staff' ? 'Added by ' + (r.createdByName || 'staff') : 'Tenant link (old)'; },
     // Free places in a session: { cap, used } (roster of that day must be loaded)
     room(pid, date, slotId, skip) {
@@ -324,17 +327,18 @@ export default {
       this.loadPayStatus(r);
     },
     // 2 Dec 2026: Paid = Finance ticked the QR payment Checked on Offline Payments
-    isPaid(r) { return r.payMethod === 'qr' && !!r.offlinePaymentId && this.payStat[r.offlinePaymentId] === 'Checked'; },
-    // "QR · RM 100.00" / "Cash after cleaning · RM 100.00"
+    isPaid(r) { return this.online(r) && !!r.offlinePaymentId && this.payStat[r.offlinePaymentId] === 'Checked'; },
+    // "QR · RM 100.00" / "Bank transfer · RM 100.00" / "Cash after cleaning · RM 100.00"
     payLine(r) {
       const amt = Number.isFinite(r.amount) ? ' · RM ' + r.amount.toFixed(2) : '';
-      return (r.payMethod === 'qr' ? (this.isPaid(r) ? 'QR' : r.offlinePaymentId ? 'QR, paid (to check)' : r.status === 'assigned' ? 'QR, waiting for the tenant to pay' : 'QR, pays after you assign') : 'Cash after cleaning') + amt;
+      const w = r.payMethod === 'bank' ? 'Bank transfer' : 'QR';
+      return (this.online(r) ? (this.isPaid(r) ? w : r.offlinePaymentId && this.payStat[r.offlinePaymentId] === 'Rejected' ? w + ', receipt rejected (tenant pays again)' : r.offlinePaymentId ? w + ', paid (to check)' : r.status === 'assigned' ? w + ', waiting for the tenant to pay' : w + ', pays after you assign') : 'Cash after cleaning') + amt;
     },
     // The Offline Payments status of every QR payment not yet Checked (read again when the list changes; Checked ones stay).
     // No access to Offline Payments: nothing shows, as before.
     async loadPayStats() {
       if (this.payLoading) return;
-      const ids = [...new Set(this.requests.filter(r => r.payMethod === 'qr' && r.offlinePaymentId && this.payStat[r.offlinePaymentId] !== 'Checked').map(r => r.offlinePaymentId))].slice(0, 100);
+      const ids = [...new Set(this.requests.filter(r => this.online(r) && r.offlinePaymentId && this.payStat[r.offlinePaymentId] !== 'Checked').map(r => r.offlinePaymentId))].slice(0, 100);
       if (!ids.length) return;
       this.payLoading = true;
       const got = await Promise.all(ids.map(id => getDoc(doc(db, 'offlinePayments', id)).then(s => [id, s.exists() ? s.data().status || 'Pending' : '']).catch(() => [id, ''])));
@@ -343,7 +347,7 @@ export default {
     },
     // The QR payment's status on Offline Payments (Pending / Checked). Not everyone may read Offline Payments: then it stays blank.
     async loadPayStatus(r) {
-      if (r.payMethod !== 'qr' || !r.offlinePaymentId) return;
+      if (!this.online(r) || !r.offlinePaymentId) return;
       try {
         const s = await getDoc(doc(db, 'offlinePayments', r.offlinePaymentId));
         if (s.exists()) this.payStat = { ...this.payStat, [r.offlinePaymentId]: s.data().status || 'Pending' };
@@ -367,7 +371,7 @@ export default {
     },
     async close(status) {
       const v = this.rv; v.error = '';
-      if (status === 'cancelled' && this.paidQr(v.r) && !(await askConfirm({ title: 'Cancel a paid cleaning?', message: 'The tenant already paid by QR. Tenants cannot get a refund on the portal, so sort out the refund with Finance yourself.', confirmText: 'Cancel cleaning', danger: true }))) return;
+      if (status === 'cancelled' && this.paidQr(v.r) && !(await askConfirm({ title: 'Cancel a paid cleaning?', message: 'The tenant already paid. Tenants cannot get a refund on the portal, so sort out the refund with Finance yourself.', confirmText: 'Cancel cleaning', danger: true }))) return;
       this.busy = true;
       try { await closeRequest(v.r, status, v.reason, me); toast(status === 'rejected' ? 'Request rejected' : 'Cleaning cancelled'); this.rv = null; }
       catch (e) { v.error = e.message && !e.code ? e.message : friendlyError(e, 'update the request'); }
