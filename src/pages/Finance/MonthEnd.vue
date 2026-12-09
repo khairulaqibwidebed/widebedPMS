@@ -362,7 +362,7 @@ import { db } from '@/lib/firebase.js';
 import { clearCache } from '@/lib/cache.js';
 import { toast } from '@/lib/toast.js';
 import { completeStatement } from '@/lib/statement-approve.js';
-import { notifyRole, notifyUser } from '@/services/notificationService.js';
+import { notifyGroup, notifyUser } from '@/services/notificationService.js';
 import { otaKeyOf, DM_STARTER, paymentSummary, byUnit, nextMonth, r2, poolShares } from '@/lib/engine.js';
 import { FEE_TYPES, arrangementsOf, arrangementName } from '@/lib/fee-types.js';
 import { loadProperties, loadSetup, loadBookings, loadExpenses, audit, friendlyError, download, loadXlsxLib, statementId, monthSummary, latestVersion } from '@/lib/finance-data.js';
@@ -960,7 +960,7 @@ export default {
       audit(b, me, { action: 'statement.send', entity: `approvals/${id}`, propertyId: this.propertyId, month: this.month,
         changes: [{ field: 'status', old: old?.status || 'open', new: 'submitted' }], reason: '' });
       await b.commit();
-      notifyRole({ recipientRole: 'director', title: 'Statement waiting for approval', message: `${r.unitCode} · ${monthName(this.month)} · ${this.propertyName()}`,
+      notifyGroup({ roles: ['director'], propertyId: this.propertyId || null, title: 'Statement waiting for approval', message: `${r.unitCode} · ${monthName(this.month)} · ${this.propertyName()}`,
         type: 'statement', link: '/Finance/statement-approvals', refId: id }).catch(e => console.warn('Director notification not sent:', e));
     },
     async pullBack() {
@@ -974,7 +974,7 @@ export default {
           changes: [{ field: 'status', old: 'submitted', new: 'withdrawn' }], reason: this.pullReason.trim() });
         await b.commit();
         // The Director is told, so it doesn't just vanish from Statement Approvals (3 Nov 2026)
-        notifyRole({ recipientRole: 'director', title: 'Statement pulled back', message: `${r.unitCode} · ${monthName(this.month)} · ${this.propertyName()}: ${this.pullReason.trim()}`,
+        notifyGroup({ roles: ['director'], propertyId: this.propertyId || null, title: 'Statement pulled back', message: `${r.unitCode} · ${monthName(this.month)} · ${this.propertyName()}: ${this.pullReason.trim()}`,
           type: 'statement', link: '/Finance/statement-approvals', refId: a.id }).catch(e => console.warn('Director notification not sent:', e));
         this.pulling = false; this.pullReason = '';
         this.okMsg = `${r.unitCode} pulled back. You can edit it again.`;

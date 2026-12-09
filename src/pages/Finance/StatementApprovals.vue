@@ -151,7 +151,7 @@ import { completeStatement } from '@/lib/statement-approve.js';
 import { monthEndFromSummaries } from '@/lib/summaries.js';
 import { propertyMonth, canWriteSummaries } from '@/lib/summary-data.js';
 import { paymentSummary } from '@/lib/engine.js';
-import { notifyRole, notifyUser } from '@/services/notificationService.js';
+import { notifyGroup, notifyUser } from '@/services/notificationService.js';
 import { amt, pct, dmy, stamp, monthName, monthOffset } from '@/lib/format.js';
 import { useSession } from '@/stores/session.js';
 import { askConfirm } from '@/lib/confirm.js';
@@ -326,7 +326,7 @@ export default {
       const due = list.filter(a => Number(a.payout) > 0.004);
       if (due.length) {
         const a = due[0];
-        jobs.push(notifyRole({ recipientRole: 'finance', type: 'statement', refId: a.id, link: `/Finance/invoices?property=${a.propertyId}&month=${a.month}`,
+        jobs.push(notifyGroup({ perm: 'invoices.edit', propertyId: a.propertyId || null, type: 'statement', refId: a.id, link: `/Finance/invoices?property=${a.propertyId}&month=${a.month}`,
           title: 'Owner payment due',
           message: (due.length === 1 ? `${a.unitCode} · ${monthName(a.month)}: RM ${amt(a.payout)} to pay the owner.` : `${due.length} units · ${monthName(a.month)}: ${due.map(x => x.unitCode).join(', ')}`.slice(0, 500)) }));
       }
@@ -345,7 +345,7 @@ export default {
         // To the person who sent it (3 Nov 2026); to all of Finance only for an old record with no sender
         const back = { title: 'Statement sent back', message: `${a.unitCode} · ${monthName(a.month)}: ${reason}`,
           type: 'statement', link: `/Finance/month-end?property=${a.propertyId}&month=${a.month}`, refId: a.id };
-        (a.submittedBy ? (a.submittedBy !== me.user.uid ? notifyUser({ ...back, recipientUid: a.submittedBy }) : Promise.resolve()) : notifyRole({ ...back, recipientRole: 'finance' }))
+        (a.submittedBy ? (a.submittedBy !== me.user.uid ? notifyUser({ ...back, recipientUid: a.submittedBy }) : Promise.resolve()) : notifyGroup({ ...back, perm: 'monthEnd.edit', propertyId: a.propertyId || null }))
           .catch(e => console.warn('Accounting notification not sent:', e));
         this.waiting = this.waiting.filter(x => x.id !== a.id);
         if (this.returnedCount != null) this.returnedCount++;

@@ -1,4 +1,6 @@
 // POST /api/push   Authorization: Bearer <Firebase ID token>   body { id: <notifications document id> }
+// 9 Dec 2026: it also works out who a group notification is for (api/_audience.js) and saves that on it (recipientUids).
+// The bell shows a group notification only after this ran, so it runs on localhost too (vite.config.js).
 // Phone and desktop push (3 Nov 2026). Called by the browser right after it writes a notification
 // (services/notificationService.js). It checks the caller really sent that notification, finds the devices of the
 // person or role it is for (pushTokens, saved by lib/push.js), and sends it with Firebase Cloud Messaging (FCM v1).
@@ -8,6 +10,7 @@
 //   FIREBASE_ADMIN_JSON  the service account key (Firebase console > Project settings > Service accounts > Generate new private key)
 //   FIREBASE_API_KEY     already set for api/drive.js (checks who is calling)
 import { createSign } from 'node:crypto';
+import { audienceOf } from './_audience.js';
 
 class HttpError extends Error { constructor(status, message) { super(message); this.status = status; } }
 const b64 = v => Buffer.from(typeof v === 'string' ? v : JSON.stringify(v)).toString('base64url');
@@ -70,9 +73,29 @@ async function query(key, tok, collectionId, filters) {
 const eq = (field, value) => ({ field: { fieldPath: field }, op: 'EQUAL', value: typeof value === 'boolean' ? { booleanValue: value } : { stringValue: value } });
 const inList = (field, values) => ({ field: { fieldPath: field }, op: 'IN', value: { arrayValue: { values: values.map(v => ({ stringValue: v })) } } });
 
-// The people a notification is for: one person, or everyone active in the role
-async function recipients(key, tok, n) {
+// Every document in a collection (staff records, roles): a few hundred at most
+async function listAll(key, tok, collectionId) {
+  const r = await fetch(`${base(key)}:runQuery`, { method: 'POST', headers: { Authorization: `Bearer ${tok}`, 'Content-Type': 'application/json' },
+    body: JSON.stringify({ structuredQuery: { from: [{ collectionId }], limit: 1000 } }) });
+  if (!r.ok) throw new HttpError(502, `Firestore refused (${r.status}).`);
+  return (await r.json()).filter(x => x.document).map(x => ({ id: x.document.name.split('/').pop(), ...plain(x.document) }));
+}
+const isGroup = n => !n.recipientUid && !n.recipientRole;
+
+// The people a notification is for: one person, everyone active in the role, or (9 Dec 2026) a group notification:
+// worked out by api/_audience.js (role, page tick, property, branch) and saved on it as recipientUids, which the bell reads.
+async function recipients(key, tok, n, id, sender) {
   if (n.recipientUid) return [n.recipientUid];
+  if (isGroup(n)) {
+    if (Array.isArray(n.recipientUids) && n.recipientUids.length) return n.recipientUids;
+    const [users, roles] = await Promise.all([listAll(key, tok, 'users'), listAll(key, tok, 'roles')]);
+    const uids = audienceOf(n, users, Object.fromEntries(roles.map(r => [r.id, r])), sender);
+    const r = await fetch(`${base(key)}/notifications/${id}?updateMask.fieldPaths=recipientUids`, { method: 'PATCH',
+      headers: { Authorization: `Bearer ${tok}`, 'Content-Type': 'application/json' },
+      body: JSON.stringify({ fields: { recipientUids: { arrayValue: uids.length ? { values: uids.map(v => ({ stringValue: v })) } : {} } } }) });
+    if (!r.ok) throw new HttpError(502, `Could not save who the notification is for (${r.status}).`);
+    return uids;
+  }
   if (!n.recipientRole) return [];
   const users = await query(key, tok, 'users', [eq('role', n.recipientRole)]);
   return users.filter(u => u.active !== false).map(u => u.id);
@@ -99,7 +122,7 @@ export default async function handler(req, res) {
     if (n.createdByUid !== uid && !anonymousComplaint) throw new HttpError(403, 'Not your notification.');
     if (!n.createdAt || Date.now() - Date.parse(n.createdAt) > FRESH_MS) throw new HttpError(409, 'Too old to push.');
 
-    const people = (await recipients(key, tok, n)).filter(u => u !== uid);
+    const people = (await recipients(key, tok, n, id, uid)).filter(u => u !== uid);
     const list = people.length ? await devices(key, tok, people) : [];
     let sent = 0, removed = 0;
     await Promise.all(list.map(async d => {

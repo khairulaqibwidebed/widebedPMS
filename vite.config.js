@@ -25,7 +25,8 @@ function localDriveApi() {
         if (process.env.FIREBASE_ADMIN_JSON) { try { JSON.parse(process.env.FIREBASE_ADMIN_JSON); } catch { console.warn('[drive] FIREBASE_ADMIN_JSON is not valid JSON on one line.'); } }
       } else console.warn('[drive] vercel-drive.env.local not found next to package.json: uploads will say the Drive settings are missing.');
       // 2 Dec 2026: api/cleaning.js (the old tenant cleaning link) was removed; tenants ask on the tenant portal
-      for (const name of ['drive']) server.middlewares.use('/api/' + name, (req, res) => {
+      // 9 Dec 2026: api/push.js too, because it works out who a group notification is for (needs FIREBASE_ADMIN_JSON)
+      for (const name of ['drive', 'push']) server.middlewares.use('/api/' + name, (req, res) => {
         const chunks = [];
         req.on('data', c => chunks.push(c));
         req.on('end', async () => {

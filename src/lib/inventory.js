@@ -22,7 +22,7 @@ import { collection, doc, getDoc, getDocs, query, where, runTransaction, serverT
 // [{ at, price, source: 'receive' | 'edit' | 'upload', qty, by }] (last 120), shown as a line on the item page.
 import { db } from '@/lib/firebase.js';
 import { can } from '@/lib/access.js';
-import { notifyRole, notifyUser } from '@/services/notificationService.js';
+import { notifyGroup, notifyUser } from '@/services/notificationService.js';
 
 export const DEFAULT_STORES = [{ id: 'hq', name: 'HQ store' }];
 const KNOWN_PREFIX = { linen: 'LIN', amenities: 'AMN', cleaning: 'CLN', appliances: 'APL', tools: 'TLS', other: 'OTH', kitchen: 'KIT', furniture: 'FUR', electrical: 'ELC', stationery: 'STN' };
@@ -415,7 +415,8 @@ export async function createRequest(me, f) {
   });
   await batch.commit();
   const list = items.map(x => `${x.qty} × ${x.name}`).join(', ');
-  notifyRole({ recipientRole: 'procurement', title: `Items requested by ${w.name}`, message: `${list}. For ${forWhat}.`, type: 'inventory', link: reqLink('inventory', ref.id), refId: ref.id }).catch(() => {});
+  // 9 Dec 2026: whoever can work Inventory (Procurement by default, or the Inventory Full tick)
+  notifyGroup({ perm: 'inventory.edit', title: `Items requested by ${w.name}`, message: `${list}. For ${forWhat}.`, type: 'inventory', link: reqLink('inventory', ref.id), refId: ref.id }).catch(() => {});
   return ref.id;
 }
 
@@ -486,7 +487,7 @@ export async function confirmRequest(me, r, ok, note = '') {
     ? { status: owedOf(r) ? 'owed' : 'confirmed', confirmedAt: serverTimestamp(), updatedAt: serverTimestamp() }
     : { status: 'disputed', disputeNote: note.trim().slice(0, 300), confirmedAt: serverTimestamp(), updatedAt: serverTimestamp() });
   await batch.commit();
-  if (!ok) notifyRole({ recipientRole: 'procurement', title: `Problem with request ${r.ref}`, message: `${me.name}: ${note.trim()}`, type: 'inventory', link: reqLink('inventory', r.id), refId: r.id }).catch(() => {});
+  if (!ok) notifyGroup({ perm: 'inventory.edit', title: `Problem with request ${r.ref}`, message: `${me.name}: ${note.trim()}`, type: 'inventory', link: reqLink('inventory', r.id), refId: r.id }).catch(() => {});
 }
 
 export async function resolveDispute(me, r, note) {
@@ -527,7 +528,8 @@ export async function submitCount(me, { store, lines, note, photos = [] }) {
   });
   const n = clean.filter(l => l.diff !== 0).length;
   const msg = `${me.name} counted ${store.name}. ${n ? `${n} item${n > 1 ? 's' : ''} differ from the system count.` : 'Everything matched.'}`;
-  for (const role of ['procurement', 'director']) notifyRole({ recipientRole: role, title: `Stock count to approve · ${store.name}`, message: msg, type: 'inventory', link: '/Procurement/inventory/count', refId: ref.id }).catch(() => {});
+  // 9 Dec 2026: Inventory workers, Directors and the Branch Directors of the counter's branch, in one notification
+  notifyGroup({ perm: 'inventory.edit', roles: ['director'], branchOf: me.user.uid, title: `Stock count to approve · ${store.name}`, message: msg, type: 'inventory', link: '/Procurement/inventory/count', refId: ref.id }).catch(() => {});
   return ref.id;
 }
 export async function decideCount(me, c, approve, note = '') {

@@ -395,7 +395,7 @@ import { idPrefix } from '@/lib/lodgment.js';
 import { loadProperties, loadUnits, audit, friendlyError } from '@/lib/finance-data.js';
 import { allDone, stillMissing } from '@/lib/steps.js';
 import { STATUS, CONTACT_ALL, DIRECT_BOOKERS, MON, nowIso, isoOf, num, phoneKey, searchWords, findTenant, findTenantsByName, privateOf, guestContact } from '@/lib/offline.js';
-import { notifyRole, notifyUser } from '@/services/notificationService.js';
+import { notifyGroup, notifyUser } from '@/services/notificationService.js';
 import { can } from '@/lib/access.js';
 import { askConfirm } from '@/lib/confirm.js';
 import InvoiceDialog from '@/components/InvoiceDialog.vue';
@@ -962,10 +962,12 @@ export default {
     },
 
     // Sends to roles and people (the roles must match NOTIFY_ROLES / the Firestore rules)
-    async notify({ title, message, roles = [], uids = [], refId = null, link = '/Notifications', skipSelf = true }) {
+    // 9 Dec 2026: the roles get one group notification, only people with the property (Directors always; Branch Directors for their branch)
+    async notify({ title, message, roles = [], uids = [], refId = null, link = '/Notifications', skipSelf = true, propertyId = null }) {
       const base = { title, message, link, type: 'inquiry', refId };
       const jobs = [];
-      [...new Set(roles)].filter(Boolean).forEach(recipientRole => jobs.push(notifyRole({ ...base, recipientRole })));
+      const rs = [...new Set(roles)].filter(Boolean);
+      if (rs.length) jobs.push(notifyGroup({ ...base, roles: rs, propertyId: propertyId || null }));
       [...new Set(uids)].filter(uid => uid && (!skipSelf || uid !== me.user.uid)).forEach(recipientUid => jobs.push(notifyUser({ ...base, recipientUid })));
       if (!jobs.length) return;
       const results = await Promise.allSettled(jobs);
@@ -1175,7 +1177,7 @@ export default {
           audit(tx, me, { action: 'offlineBooking.paid', entity: `offlineBookings/${r.id}`, propertyId: b.propertyId,
             changes: [{ field: 'status', old: 'pending', new: 'active' }, ...(+b.amount > 0 ? [{ field: 'payment', old: null, new: toCents(b.amount) }] : [])] });
         });
-        this.notify({ roles: ['finance', 'director'], title: 'New offline booking', refId: r.id,
+        this.notify({ roles: ['finance', 'director'], propertyId: b.propertyId, title: 'New offline booking', refId: r.id,
           message: `${r.bookingNo || r.id} paid: ${b.name.trim()}, ${unitCode || 'unit'}, ${this.full(b.arrival)} to ${this.full(b.departure)}. Key it into eZee.`, link: '/Portfolio/bookings' });
         this.okMsg = `${r.bookingNo || r.id} is finished and no longer awaiting payment.${ld && ld.bookingId === r.id ? ` ${ld.id} is marked Paid · Booked.` : ''}`;
         this.savedLink = { property: b.propertyId, id: r.id };
@@ -1483,6 +1485,7 @@ export default {
         // Notify Finance and Directors to key the booking into eZee
         this.notify({
           roles: ['finance', 'director'],
+          propertyId: b.propertyId,
           title: 'New offline booking',
           refId: bookingId,
           message: `${ld.id} booked as ${res.bookingNo}: ${details.name}, ${unitCode || 'unit'}, ${this.full(b.arrival)} to ${this.full(b.departure)}. Key it into eZee.`,
@@ -1492,6 +1495,7 @@ export default {
         // Status moved to Booked — Operations hears about it too (Finance/Director got the eZee note above)
         this.notify({
           roles: ['operations'],
+          propertyId: b.propertyId,
           title: 'Inquiry status changed',
           refId: ld.id,
           message: `${ld.id}: ${me.name} changed the status from ${STATUS[ld.status][0]} to ${STATUS.booked[0]}.`,
@@ -1598,6 +1602,7 @@ export default {
 
         this.notify({
           roles: ['finance', 'director'],
+          propertyId: b.propertyId,
           title: 'New offline booking',
           refId: first.bookingId,
           message: multi ? `${nos}: ${details.name}, ${done.map(x => x.unitCode || 'unit').join(', ')}, ${this.full(b.arrival)} to ${this.full(b.departure)}. Key them into eZee.`
