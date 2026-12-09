@@ -87,7 +87,7 @@
             <div class="field"><label for="faSst">SST on fee %</label><input class="input" id="faSst" type="number" step="0.01" min="0" max="100" v-model="form.sst" :disabled="form.poolOnly">
               <span class="help">0 means no SST. Shows as — in the list.</span></div>
             <div class="field"><label for="faFrom" class="req">Effective from (MM/DD/YYYY)</label>
-              <input class="input" id="faFrom" type="date" :value="form.effectiveDate" :min="dateMin" :max="dateMax" @input="setDate(form, $event.target.value)">
+              <DateInput id="faFrom" :modelValue="form.effectiveDate" :min="dateMin" :max="dateMax" @update:modelValue="setDate(form, $event)" />
               <span class="help">{{ dateHint(form.effectiveFrom) }}</span></div>
             <div class="field"><label for="faWhy">Remarks</label><textarea class="input" id="faWhy" v-model="form.reason" placeholder="e.g. New owner agreement from December"></textarea></div>
             <div class="fee-delete" v-if="!form.isNew && !form.poolOnly">
@@ -134,7 +134,7 @@
           <div></div>
           <template v-if="rulesEditable">
           <div class="field"><label>Applies from</label>
-            <input class="input" type="date" :value="rates.effectiveDate" :min="dateMin" :max="dateMax" @input="setDate(rates, $event.target.value)" aria-label="Applies from">
+            <DateInput :modelValue="rates.effectiveDate" :min="dateMin" :max="dateMax" @update:modelValue="setDate(rates, $event)" aria-label="Applies from" />
             <span class="help">{{ dateHint(rates.effectiveFrom) }}</span></div>
           <div class="field"><label for="rWhy1">Reason (audit log)</label><input class="input" id="rWhy1" v-model="rates.reason" placeholder="e.g. Owner agreement changed"></div>
           </template>
@@ -165,7 +165,7 @@
       </div>
       <div class="grid-fields" style="margin-top:16px" v-if="rulesEditable">
         <div class="field"><label>Applies from</label>
-          <input class="input" type="date" :value="rates.effectiveDate" :min="dateMin" :max="dateMax" @input="setDate(rates, $event.target.value)" aria-label="Applies from">
+          <DateInput :modelValue="rates.effectiveDate" :min="dateMin" :max="dateMax" @update:modelValue="setDate(rates, $event)" aria-label="Applies from" />
             <span class="help">{{ dateHint(rates.effectiveFrom) }}</span></div>
         <div class="field"><label for="rWhy2">Reason (audit log)</label><input class="input" id="rWhy2" v-model="rates.reason" placeholder="e.g. Agoda raised commission from October"></div>
       </div>
@@ -196,13 +196,14 @@ import { askConfirm } from '@/lib/confirm.js';
 import { can } from '@/lib/access.js';
 import FeeTypePicker from '@/components/FeeTypePicker.vue';
 import { loadRates, saveRates, saveArrangement, forgetUnits } from '@/lib/portfolio-data.js';
+import DateInput from '@/components/DateInput.vue';
 
 const me = useSession();
 const pctNum = v => (v == null || v === '' ? 0 : Number(v));
 const toPct = f => +(Number(f || 0) * 100).toFixed(4);
 
 export default {
-  components: { FeeTypePicker },
+  components: { DateInput, FeeTypePicker },
   props: {
     mode: { type: String, required: true },        // 'rates' or 'ota'
     propertyId: { type: String, default: null },   // null = the shared set

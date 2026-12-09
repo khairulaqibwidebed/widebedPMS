@@ -182,8 +182,9 @@
             <div class="field" v-if="rep.type === 'yearly'"><label>Year</label>
               <OptionPicker class="fld-pick" v-model="rep.year" :options="yearOptions" label="Year" /></div>
             <template v-if="rep.type === 'custom'">
-              <FormField label="From date" type="date" v-model="rep.from" />
-              <FormField label="To date" type="date" v-model="rep.to" />
+              <!-- 8 Dec 2026 (Khairul): the app's own calendar (with month and year jump) instead of the browser's date box -->
+              <BookedDateField id="repFrom" label="From date" plain v-model="rep.from" :near="rep.to" />
+              <BookedDateField id="repTo" label="To date" plain v-model="rep.to" :near="rep.from" />
             </template>
           </div>
           <div class="modal-foot">
@@ -377,8 +378,8 @@
                         <p class="help" v-if="nbFollows(r)" style="margin:0 0 6px">{{ `Dates follow ${nbLead.unitCode} (Same bill dates for all units is on).` }}</p>
                         <div class="up-line" v-for="k in KINDS" :key="k.key">
                           <span class="up-kind">{{ k.label }}</span>
-                          <input class="input" type="date" :value="nbDate(r, k.key + 'From')" @input="r.nb[k.key + 'From'] = $event.target.value; groupPurpose()" :disabled="nbFollows(r)" :aria-label="`${k.label} from, ${r.unitCode}`">
-                          <input class="input" type="date" :value="nbDate(r, k.key + 'To')" @input="r.nb[k.key + 'To'] = $event.target.value; groupPurpose()" :disabled="nbFollows(r)" :aria-label="`${k.label} to, ${r.unitCode}`">
+                          <DateInput :modelValue="nbDate(r, k.key + 'From')" @update:modelValue="r.nb[k.key + 'From'] = $event; groupPurpose()" :disabled="nbFollows(r)" :aria-label="`${k.label} from, ${r.unitCode}`" />
+                          <DateInput :modelValue="nbDate(r, k.key + 'To')" @update:modelValue="r.nb[k.key + 'To'] = $event; groupPurpose()" :disabled="nbFollows(r)" :aria-label="`${k.label} to, ${r.unitCode}`" />
                           <input class="input up-amt" type="number" min="0" step="0.01" placeholder="0.00" v-model="r.nb[k.key]" :aria-label="`${k.label} amount (RM), ${r.unitCode}`" @input="groupPurpose()">
                         </div>
                         <div class="field"><label>Bill photo <span class="muted">(optional, goes to the bill's Drive folder, not the payment receipts)</span></label>
@@ -542,6 +543,7 @@ import Paged from '@/components/Paged.vue';
 import DriveFiles from '@/components/DriveFiles.vue';
 import { loadProperties, loadUnits, audit, friendlyError, loadXlsxLib, download, toCSV } from '@/lib/finance-data.js';
 import MonthPicker from '@/components/MonthPicker.vue';
+import BookedDateField from '@/components/BookedDateField.vue';
 import { notifyRole, notifyUser } from '@/services/notificationService.js';
 import { monthOffset, monthName } from '@/lib/format.js';
 import ComboInput from '@/components/ComboInput.vue';
@@ -557,6 +559,7 @@ import { spread, KINDS, linesText } from '@/lib/utility-bills.js';
 import { r2, money, loadBills, blankUtil, utilAlloc, utilMax, utilPool, addLines, addTotal, linesProblem, newBill, linkBills, partsOf, purposeText, datesText, billOf, refillUtil, oldestFirst, newPayLine } from '@/lib/utility-bills.js';
 import { withState } from '@/lib/states.js';
 import LiveStatus from '@/components/LiveStatus.vue';
+import DateInput from '@/components/DateInput.vue';
 
 // 25 Nov 2026: OTA (paid through the booking site), as on the booking form
 const MODES = ['OTA', 'Bank transfer', 'Cash', 'Card', 'Online banking / QR', 'Cheque', 'Other'].map(x => ({ value: x, label: x })); MODES.unshift({ value: '', label: 'Choose method' });
@@ -582,7 +585,7 @@ const blank = () => ({ gNew: { on: false }, gSameRent: true, gRent: '', gSameBil
 export default {
   popups: { ok: 'done' },   // 16 Nov 2026: its messages show as corner popups (lib/page-popups.js)
   mixins: [liveMixin],
-  components: { PropertyPicker, FormField, OptionPicker, Paged, DriveFiles, MonthPicker, LiveStatus, ComboInput, UtilityPart, PaymentLines },
+  components: { DateInput, PropertyPicker, FormField, OptionPicker, Paged, DriveFiles, MonthPicker, LiveStatus, ComboInput, UtilityPart, PaymentLines, BookedDateField },
   // 4 Dec 2026 (lib/drafts.js): after a reload or update these come back: the search and filters, a half-typed New payment
   // (same newId, so receipts already in Drive show again; bills are read again, not kept), and an open payment with its
   // edit form. If that payment was changed by someone else since, the draft is dropped with a warning.

@@ -22,8 +22,8 @@
           <OptionPicker class="fld-pick" v-model="f.unitNumber" :disabled="!f.propertyName" :options="unitOptions" label="Unit number" searchable /></div>
         <div class="field"><label>Rental status</label>
           <OptionPicker class="fld-pick" v-model="f.rentalStatus" :options="STATUSES" label="Rental status" /></div>
-        <div class="field"><label for="lgIn">Check-in date</label><input class="input" id="lgIn" type="date" v-model="f.checkIn"></div>
-        <div class="field"><label for="lgOut">Check-out date</label><input class="input" id="lgOut" type="date" v-model="f.checkOut"></div>
+        <div class="field"><label for="lgIn">Check-in date</label><DateInput id="lgIn" v-model="f.checkIn" /></div>
+        <div class="field"><label for="lgOut">Check-out date</label><DateInput id="lgOut" v-model="f.checkOut" /></div>
         <div class="field"><label for="lgRent">Rental amount (RM)</label><input class="input" id="lgRent" type="number" min="0" step="0.01" v-model="f.rentalAmount" placeholder="0.00"></div>
         <div class="field"><label for="lgDep">Deposit amount (RM)</label><input class="input" id="lgDep" type="number" min="0" step="0.01" v-model="f.depositAmount" placeholder="0.00"></div>
       </div>
@@ -33,9 +33,9 @@
       <h2>Door access and passcodes</h2>
       <div class="grid-fields">
         <div class="field"><label for="lgPass">Main door passcode <span class="muted">(optional)</span></label><input class="input" id="lgPass" v-model="f.mainPasscode" autocomplete="off"></div>
-        <div class="field"><label for="lgExp">Current expiry date <span class="muted">(optional)</span></label><input class="input" id="lgExp" type="date" v-model="f.currentExpiry"></div>
+        <div class="field"><label for="lgExp">Current expiry date <span class="muted">(optional)</span></label><DateInput id="lgExp" v-model="f.currentExpiry" /></div>
         <div class="field"><label for="lgNext">Next door passcode <span class="muted">(optional)</span></label><input class="input" id="lgNext" v-model="f.nextPasscode" autocomplete="off"></div>
-        <div class="field"><label for="lgNextExp">Next expiry date <span class="muted">(optional)</span></label><input class="input" id="lgNextExp" type="date" v-model="f.nextExpiry"></div>
+        <div class="field"><label for="lgNextExp">Next expiry date <span class="muted">(optional)</span></label><DateInput id="lgNextExp" v-model="f.nextExpiry" /></div>
       </div>
     </section>
 
@@ -51,6 +51,7 @@ import { collection, doc, runTransaction, serverTimestamp } from 'firebase/fires
 import { db } from '@/lib/firebase.js';
 import { idPrefix } from '@/lib/lodgment.js';
 import { sourcesForForms, sourceOptions, normSources } from '@/lib/booking-settings.js';
+import DateInput from '@/components/DateInput.vue';
 
 // Same lists as Willow's "Booking Details" sheet: Property Name and Unit Number must match its "Owner List" exactly.
 const opt = a => a.map(x => ({ value: x, label: x }));
@@ -62,7 +63,7 @@ const digits = v => String(v || '').replace(/\D/g, '');
 
 export default {
   popups: { ok: 'done' },   // 16 Nov 2026: its messages show as corner popups (lib/page-popups.js)
-  components: { OptionPicker },
+  components: { DateInput, OptionPicker },
   data() { return { sources: normSources(null), STATUSES, f: blank(), busy: false, error: '', done: '' }; },
   async mounted() { this.sources = await sourcesForForms(); },
   computed: {

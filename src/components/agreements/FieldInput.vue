@@ -45,7 +45,7 @@
         @input="set($event.target.value === '' ? '' : Number($event.target.value))">
     </div>
 
-    <input v-else-if="field.type === 'date'" class="input" :id="id" type="date" :value="modelValue || ''" :disabled="disabled" @input="set($event.target.value)">
+    <DateInput v-else-if="field.type === 'date'" :id="id" :modelValue="modelValue || ''" :disabled="disabled" @update:modelValue="set($event)" />
 
     <ComboInput v-else-if="field.type === 'property'" :id="id" :model-value="modelValue ?? ''" :options="propertyOptions"
       :placeholder="field.placeholder || 'Choose a property'" @update:model-value="set" />
@@ -120,6 +120,7 @@ import { listValue, fileList, MAX_FILES } from '@/lib/agreements/fields.js';
 import { normaliseImage, sniff, safeFileName, downloadBytes } from '@/lib/agreements/bytes.js';
 import { uploadBytes, loadFile } from '@/lib/agreements/drive.js';
 import { loadPropertyOptions, loadUnitOptions } from '@/lib/agreements/portfolio-options.js';
+import DateInput from '@/components/DateInput.vue';
 
 const props = defineProps({
   field: { type: Object, required: true },

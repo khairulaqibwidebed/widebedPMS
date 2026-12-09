@@ -256,7 +256,7 @@
             <td :class="{ muted: f.sys === '—' }">{{ f.sys }}</td>
             <td>
               <input v-if="f.edit === 'text'" class="input bz-in" v-model.trim="cmp.d[f.k]" :aria-label="f.label">
-              <input v-else-if="f.edit === 'date'" type="date" class="input bz-in" v-model="cmp.d[f.k]" :aria-label="f.label">
+              <DateInput v-else-if="f.edit === 'date'" class="bz-in" v-model="cmp.d[f.k]" :aria-label="f.label" />
               <select v-else-if="f.edit === 'unit'" class="input bz-in" v-model="cmp.d.unitId" :aria-label="f.label"><option v-for="u in cmp.part.ctx.units" :key="u.id" :value="u.id">{{ u.unitCode }}</option></select>
               <template v-else>{{ f.file }}</template>
               <div class="bz-was" v-if="f.edit && f.edited">{{ `File had: ${f.orig || '—'}` }}</div>
@@ -328,6 +328,7 @@ import { pdfLines, readEzeePdf, readCancelSheet } from '@/lib/ezee-files.js';
 import { monthName, amt, dmy } from '@/lib/format.js';
 import { ezeeCandidates, statesFor } from '@/lib/states.js';
 import { useSession } from '@/stores/session.js';
+import DateInput from '@/components/DateInput.vue';
 
 const me = useSession();
 const EMPTY_NEW = { ready: [], same: [], changed: [], clash: [], fill: [], cancelled: [], cant: [], other: [] };
@@ -350,7 +351,7 @@ const codeOfRes = no => (String(no || '').match(/^([A-Z]{2,4})\s?RS/) || [])[1] 
 const plural = (n, one, many) => `${n} ${n === 1 ? one : many}`;
 
 export default {
-  components: { ReservationForm: defineAsyncComponent(() => import('../Operations/booking-forms/ReservationForm.vue')) },
+  components: { DateInput, ReservationForm: defineAsyncComponent(() => import('../Operations/booking-forms/ReservationForm.vue')) },
   props: { mode: { type: String, required: true }, properties: { type: Array, default: () => [] } },
   emits: ['busy', 'stage'],
   data() {
@@ -1062,7 +1063,9 @@ export default {
 .bz-done-where { margin-top: 0.375rem; } .bz-done-links { display: flex; flex-wrap: wrap; gap: 0.5rem; margin-top: 0.5rem; }
 .bz-with { color: var(--red); font-size: 0.7812rem; margin-top: 0.125rem; }
 .bz-cmp-table td { vertical-align: top; } .bz-fl { color: var(--muted); white-space: nowrap; }
-.bz-in { min-width: 8.75rem; padding: 0.375rem 0.5rem; } .bz-was { font-size: 0.75rem; color: var(--muted); margin-top: 0.1875rem; }
+.bz-in { min-width: 8.75rem; padding: 0.375rem 0.5rem; }
+/* 8 Dec 2026: the date field is a DateInput box now; the class sits on the box inside it (room for the calendar icon) */
+.di :deep(.bz-in) { min-width: 9.5rem; padding: 0.375rem 2rem 0.375rem 0.5rem; } .bz-was { font-size: 0.75rem; color: var(--muted); margin-top: 0.1875rem; }
 .bz-clashes { display: grid; gap: 0.5rem; margin-bottom: 0.75rem; }
 .bz-clashes .bz-rec { border: 1px solid var(--border); border-radius: 0.5rem; padding: 0.625rem 0.75rem; margin: 0; } .bz-clashes .bz-rec + .bz-rec { border-top: 1px solid var(--border); padding-top: 0.625rem; }
 @media (max-width: 600px) { .bz-in { width: 100%; min-width: 0; } }

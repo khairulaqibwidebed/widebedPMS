@@ -63,8 +63,18 @@ export async function uploadForLink(kind, files, onProgress = () => {}, recordId
 // Drive file id from a link like https://drive.google.com/file/d/<id>/view
 export const driveId = url => (/\/d\/([A-Za-z0-9_-]{10,})/.exec(url || '') || [])[1] || '';
 // Saves a file from the app to the person's computer
+// 8 Dec 2026: fetched in 3.5 MB parts (Vercel caps one reply at about 4.5 MB), so files over 4 MB download too
+async function filePart(kind, fileId, recordId, part) {
+  const user = getAuth().currentUser;
+  if (!user) throw new Error('Sign in again.');
+  const r = await fetch('/api/drive', { method: 'POST', headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${await user.getIdToken()}` }, body: JSON.stringify({ action: 'file', kind, fileId, recordId, part }) });
+  if (!r.ok) { let j = {}; try { j = await r.json(); } catch { /* ignore */ } throw new Error(j.error || `Could not download the file (${r.status}).`); }
+  return { blob: await r.blob(), parts: +r.headers.get('X-File-Parts') || 1, type: r.headers.get('X-File-Type') || '' };
+}
 export async function downloadFile(kind, fileId, name, recordId = '') {
-  const u = await fileBlob(kind, fileId, recordId), a = document.createElement('a');
+  const first = await filePart(kind, fileId, recordId, 0), bits = [first.blob];
+  for (let i = 1; i < first.parts; i++) bits.push((await filePart(kind, fileId, recordId, i)).blob);
+  const u = URL.createObjectURL(new Blob(bits, { type: first.type || 'application/octet-stream' })), a = document.createElement('a');
   a.href = u; a.download = name || 'file'; document.body.appendChild(a); a.click(); a.remove();
   setTimeout(() => URL.revokeObjectURL(u), 10000);
 }

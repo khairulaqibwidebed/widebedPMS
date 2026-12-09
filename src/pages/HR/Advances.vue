@@ -202,7 +202,7 @@
                   <div class="grid2">
                     <div class="field"><label class="req">Payment type</label>
                       <OptionPicker v-model="payType" :options="Object.entries(PAY_TYPES).map(([value, label]) => ({ value, label }))" label="Payment type" placeholder="Pick one" /></div>
-                    <div class="field"><label for="pdDate" class="req">Date paid</label><input class="input" id="pdDate" type="date" v-model="paidDate"></div>
+                    <div class="field"><label for="pdDate" class="req">Date paid</label><DateInput id="pdDate" v-model="paidDate" /></div>
                   </div>
                   <div class="field"><label class="req">Payment screenshot</label>
                     <ImageDrop v-model="payImg" paste label="Payment screenshot" :disabled="busy" hint="For the record: only HR and Directors see it." @error="actErr = $event" /></div>
@@ -294,10 +294,11 @@ function deductText(s, amount) {
 }
 
 import { liveMixin } from '@/lib/use-live.js';
+import DateInput from '@/components/DateInput.vue';
 
 export default {
   mixins: [liveMixin],
-  components: { OptionPicker, Avatar, ImageDrop },
+  components: { DateInput, OptionPicker, Avatar, ImageDrop },
   props: { tab: { type: String, default: 'requests' } },
   // 4 Dec 2026 (lib/drafts.js): after a reload or update the open request comes back with what was typed (note, approved
   // amount and deduction text, reject reason, payment date and type), and so does the "Make a form" popup. Pictures picked

@@ -96,7 +96,7 @@
         <div class="wd-foot">
           <label class="wd-from">
             <span class="wd-kicker">Starts from</span>
-            <input class="input" type="date" v-model="from" @change="loadDraft()">
+            <DateInput v-model="from" @change="loadDraft()" />
           </label>
           <p class="muted wd-foot-help">Days before this date keep the old pattern, in the app and in every report. Usually a Monday.</p>
           <div class="wd-acts">
@@ -152,6 +152,7 @@ import OptionPicker from '@/components/OptionPicker.vue';
 import { useSession } from '@/stores/session.js';
 import { friendlyError } from '@/lib/finance-data.js';
 import { WEEKDAYS, DAY_LONG, DAY_LETTER, schedIdOf, versionOn, daysFor, officeDays, patternText, nextMonday, saveScheduleChange, removeScheduleChange, schedulesAccess, saveError } from './workdays.js';
+import DateInput from '@/components/DateInput.vue';
 
 const pad = n => String(n).padStart(2, '0');
 const toTime = m => `${pad(Math.floor(m / 60))}:${pad(m % 60)}`;
@@ -162,7 +163,7 @@ const wdOf = key => { const d = new Date(key + 'T00:00:00Z').getUTCDay(); return
 const addDays = (key, n) => new Date(Date.parse(key + 'T00:00:00Z') + n * 86400000).toISOString().slice(0, 10);
 
 export default {
-  components: { OptionPicker },
+  components: { DateInput, OptionPicker },
   // scheds: workdays.js loadSchedules(); holidays: { date: { name, exceptUids } }; deptLabel: role id -> name
   props: {
     cfg: { type: Object, required: true },

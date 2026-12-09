@@ -43,8 +43,8 @@
         <span class="mm-wrap"><button type="button" class="select" @click="drOpen = !drOpen" aria-haspopup="dialog" :aria-expanded="drOpen">{{ dateLabel }}</button>
           <template v-if="drOpen"><div class="mm-back" @click="drOpen = false"></div>
             <div class="mm-pop dr-pop" role="dialog" aria-label="Stay dates">
-              <label class="dr-f">Stays from<input class="input" type="date" v-model="bkFrom"></label>
-              <label class="dr-f">Stays to<input class="input" type="date" v-model="bkTo"></label>
+              <label class="dr-f">Stays from<DateInput v-model="bkFrom" /></label>
+              <label class="dr-f">Stays to<DateInput v-model="bkTo" /></label>
               <div class="mm-foot"><button type="button" class="link" @click="bkFrom = ''; bkTo = ''">Clear</button><button type="button" class="btn btn-primary" @click="drOpen = false">Done</button></div>
             </div></template></span>
         <!-- 20 Nov 2026 (Khairul): one Filters drop-down holds the list filters (lease type, eZee, awaiting payment, cancelled, terminated early) -->
@@ -191,6 +191,7 @@ import OwnerRequests from './OwnerRequests.vue';
 import { collection, limit, query, where } from 'firebase/firestore';
 import { db } from '@/lib/firebase.js';
 import { mine } from '@/lib/property-scope.js';
+import DateInput from '@/components/DateInput.vue';
 
 const me = useSession();
 // Cards or table, remembered on this browser only (table when nothing is saved)
@@ -206,7 +207,7 @@ const savedView = () => { try { return localStorage.getItem(VIEW_KEY) === 'cards
 
 export default {
   mixins: [liveMixin],
-  components: { PropertyPicker, OptionPicker, MonthPicker, RefreshButton, BookingDrawer, LiveStatus, OwnerRequests },
+  components: { DateInput, PropertyPicker, OptionPicker, MonthPicker, RefreshButton, BookingDrawer, LiveStatus, OwnerRequests },
   // 4 Dec 2026 (lib/drafts.js): after a reload or update the search, filters and the booking open in the drawer come back
   // (the drawer keeps its own edits). Property and month are already in the address.
   draft: {

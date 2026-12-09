@@ -29,7 +29,7 @@ import { DEFAULT_ARRANGEMENTS, feeType } from '@/lib/fee-types.js';
 import { createProperty, saveOwner, saveUnit, freshOwnerCode, forgetProperties, forgetUnits } from '@/lib/portfolio-data.js';
 import { newPropertyId, clashIn, stateOf, normState } from '@/lib/states.js';
 import { unitIdOf } from '@/lib/engine.js';
-import { loadBranches } from '@/lib/branches.js';
+import { loadBranches, branchNewProperties } from '@/lib/branches.js';
 
 // ---------- Branches (24 Nov 2026, Khairul) ----------
 // A listing's branch: its branchId, or (listings made before branches) the one active branch for its state, if only one.
@@ -697,7 +697,8 @@ export async function createInPortfolio(l, d, c, { properties = [], owners = [] 
       const id = await newPropertyId(name, d.state);
       await createProperty(me, id, { name, code, info: { state: d.state } });
       await forgetProperties();
-      await note('propertyId', id, `Created in Portfolio: property ${id}.`);
+      const inBranch = await branchNewProperties(me, [{ id, name, state: d.state }]);   // 8 Dec 2026: branch by state
+      await note('propertyId', id, `Created in Portfolio: property ${id}.${inBranch}`);
     }
   }
   // 2. Owner

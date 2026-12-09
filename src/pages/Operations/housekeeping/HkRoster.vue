@@ -6,35 +6,56 @@
     <template v-if="mode === 'plan'">
     <!-- 4 Dec 2026: the date row stays in both views (only its labels change), so switching Week/Month never moves the page.
          Week: Prev / This week / Next + the dates; Month: Prev / This month / Next + the month picker (was on the tab line). -->
+    <!-- 8 Dec 2026 (redesign A): one toolbar. Left: ‹ › arrows, the dates (or month picker), This week / This month.
+         Right: Week/Month, Copy last week (week only), + Add duty. Settings stays on the tab line. -->
     <div class="hk-bar">
       <div class="hk-week">
-        <button type="button" class="btn btn-sm" @click="view === 'week' ? move(-7) : moveMonth(-1)" :aria-label="view === 'week' ? 'Previous week' : 'Previous month'">‹ Prev</button>
-        <button type="button" class="btn btn-sm hk-now" @click="view === 'week' ? thisWeek() : thisMonth()"
-                :disabled="view === 'week' ? monday === mondayOf(today) : month === today.slice(0, 7)">
-          <span :class="{ out: view !== 'week' }">This week</span><span :class="{ out: view !== 'month' }">This month</span>
-        </button>
-        <button type="button" class="btn btn-sm" @click="view === 'week' ? move(7) : moveMonth(1)" :aria-label="view === 'week' ? 'Next week' : 'Next month'">Next ›</button>
+        <!-- 8 Dec 2026 (Khairul): arrows in Week only; in Month the month picker is enough -->
+        <template v-if="view === 'week'">
+          <button type="button" class="btn btn-sm hk-arrow" @click="move(-7)" aria-label="Previous week">‹</button>
+          <button type="button" class="btn btn-sm hk-arrow" @click="move(7)" aria-label="Next week">›</button>
+        </template>
         <Transition name="hk-fade" mode="out-in">
           <b class="hk-wk-label" v-if="view === 'week'" key="w">{{ weekLabel(monday) }}</b>
           <!-- Same month picker as the other pages; up to 2 years ahead for future rosters -->
           <MonthPicker v-else key="m" v-model="month" :ahead="24" />
         </Transition>
+        <button type="button" class="btn btn-sm hk-now" @click="view === 'week' ? thisWeek() : thisMonth()"
+                :disabled="view === 'week' ? monday === mondayOf(today) : month === today.slice(0, 7)">
+          <span :class="{ out: view !== 'week' }">This week</span><span :class="{ out: view !== 'month' }">This month</span>
+        </button>
       </div>
-      <Transition name="hk-fade">
-        <button type="button" class="btn btn-sm" v-if="view === 'week'" :disabled="busy" @click="copyLast()">Copy last week's roster</button>
-      </Transition>
-    </div>
-    <!-- On the tab line (Housekeeping.vue #hk-tab-tools): Week/Month and + Add duty. The same in both views, so nothing shifts.
-         4 Dec 2026: the shared sliding toggle (.seg.slide, as on Today), fixed width. -->
-    <Teleport to="#hk-tab-tools">
+      <div class="hk-tools">
+        <!-- 4 Dec 2026: the shared sliding toggle (.seg.slide, as on Today), fixed width -->
         <div class="seg slide light inline hk-vseg" role="group" aria-label="Calendar view">
           <button type="button" :class="{ on: view === 'week' }" :aria-pressed="String(view === 'week')" @click="setView('week')">Week</button>
           <button type="button" :class="{ on: view === 'month' }" :aria-pressed="String(view === 'month')" @click="setView('month')">Month</button>
         </div>
+        <Transition name="hk-fade">
+          <button type="button" class="btn btn-sm" v-if="view === 'week'" :disabled="busy" @click="copyLast()">Copy last week</button>
+        </Transition>
         <button type="button" class="btn btn-sm btn-primary" @click="openAdd([])">+ Add duty</button>
-    </Teleport>
+      </div>
+    </div>
     <div class="notice error" v-show="error">{{ error }}</div>
     <div class="notice warn" v-show="actualError">{{ actualError }}</div>
+
+    <!-- 8 Dec 2026 (redesign A): week summary and the colour key, above the table -->
+    <template v-if="view === 'week'">
+      <div class="hk-kpis">
+        <div class="hk-kpi" v-for="k in weekKpis" :key="k.label">
+          <span class="hk-kpi-l">{{ k.label }}</span>
+          <div class="hk-kpi-v"><b :class="k.tone">{{ k.value }}</b><span>{{ k.sub }}</span></div>
+        </div>
+      </div>
+      <div class="small hk-plegend">
+        <span><i class="dot ok"></i>Clocked in where planned</span>
+        <span><i class="dot late"></i>Late or not in yet</span>
+        <span><i class="dot miss"></i>Somewhere else or no clock-in</span>
+        <span v-if="cfg.slots.length"><i class="hk-shift">{{ shortShift(cfg.slots[0].id) }}</i>Half day</span>
+        <span>Click a cell to change that person's day. Click a date to open it in Today.</span>
+      </div>
+    </template>
 
     <!-- 4 Dec 2026: switching Week/Month fades the old calendar out and the new one in -->
     <Transition name="hk-view" mode="out-in">
@@ -75,28 +96,42 @@
     </div>
 
     <!-- 1 Dec 2026 (redesign): Plan = one number per person per day (properties), the names under it, clock-in under that. A date opens Today. -->
-    <div class="table-wrap" v-else key="week">
+    <!-- 8 Dec 2026 (redesign A): each cell lists the properties as coloured tags (first 2, then "+N more"), a half-day tag on
+         the property, and one short clock-in line with a dot. Off days are a faint striped cell. Today has a light tint. -->
+    <div class="table-wrap hk-gridwrap" v-else key="week">
       <table class="table hk-grid">
         <thead>
           <tr>
-            <th class="hk-name">Staff</th>
+            <th class="hk-name">Staff · {{ people.length }}</th>
             <th v-for="d in days" :key="d" :class="{ today: d === today }" :data-label="dayLabel(d)">
               <button type="button" class="hk-dayhead" @click="openDayView(d)" :title="'Open ' + dayLabel(d) + ' in Today'">{{ dayLabel(d) }}</button>
               <span class="pill red hk-todaytag" v-if="d === today">Today</span>
-              <div class="hk-dcount" v-if="jobsOn(d)">{{ jobsOn(d) + (jobsOn(d) === 1 ? ' cleaning' : ' cleanings') }}</div>
+              <div class="hk-dcount">{{ jobsOn(d) ? jobsOn(d) + (jobsOn(d) === 1 ? ' cleaning' : ' cleanings') : 'No cleanings' }}</div>
             </th>
           </tr>
         </thead>
         <tbody>
           <tr v-if="!people.length"><td :colspan="8" class="muted">No housekeepers yet. HR adds them on Settings > Staff Accounts with the Housekeeping role.</td></tr>
           <tr v-for="p in people" :key="p.uid">
-            <td class="hk-name strong">{{ p.name }}<div class="hk-tag" v-if="p.maint">Maintenance</div></td>
-            <td v-for="d in days" :key="d" class="hk-cell" :class="{ today: d === today }">
-              <button type="button" class="hk-cell-btn" @click="openEdit(p, d)" :aria-label="'Edit duty of ' + p.name + ' on ' + dayLabel(d)">
-                <span class="hk-cnt" :class="{ half: hasHalf(p.uid, d) }" v-if="planned(p.uid, d).length">{{ propCount(p.uid, d) }}</span>
-                <span class="hk-off" v-else>Off</span>
-                <span class="hk-names" v-if="planned(p.uid, d).length">{{ planNames(p.uid, d) }}</span>
-                <span class="hk-act" :class="actual(p.uid, d).state" v-if="actual(p.uid, d).text">{{ actual(p.uid, d).text }}</span>
+            <td class="hk-name">
+              <div class="hk-who">
+                <Avatar :uid="p.uid" :name="p.name" :role="p.role || (p.maint ? maintRole : 'housekeeping')" :size="32" />
+                <span class="hk-who-t"><b>{{ p.name }}</b><span>{{ (p.maint ? 'Maintenance · ' : '') + weekDaysText(p.uid) }}</span></span>
+              </div>
+            </td>
+            <td v-for="d in days" :key="d" class="hk-cell" :class="{ today: d === today, off: !planned(p.uid, d).length }" :data-label="dayLabel(d)">
+              <button type="button" class="hk-cell-btn" @click="openEdit(p, d)" :aria-label="'Edit duty of ' + p.name + ' on ' + dayLabel(d)" :title="actual(p.uid, d).text || ''">
+                <template v-if="planned(p.uid, d).length">
+                  <span class="hk-chips">
+                    <span v-for="c in cellChips(p.uid, d)" :key="c.k" class="hk-chip" :class="c.tone">{{ c.t }}<i class="hk-shift" v-if="c.shift">{{ c.shift }}</i></span>
+                  </span>
+                  <span class="hk-act" :class="clockShort(p.uid, d).state" v-if="clockShort(p.uid, d).text"><i class="dot" :class="clockShort(p.uid, d).state"></i>{{ clockShort(p.uid, d).text }}</span>
+                </template>
+                <template v-else>
+                  <span class="hk-off">Off</span>
+                  <!-- Clocked in on a day off: still shown -->
+                  <span class="hk-act" v-if="actual(p.uid, d).text">{{ clockShort(p.uid, d).text }}</span>
+                </template>
               </button>
             </td>
           </tr>
@@ -109,9 +144,12 @@
       </table>
     </div>
     </Transition>
-    <div class="small hk-legend">
+    <div class="small hk-legend" v-if="view === 'week'">
+      <span>Properties covered counts properties that have a cleaning request or staff that day.</span>
+    </div>
+    <div class="small hk-legend" v-else>
       <span><i class="dot ok"></i> On time, where planned</span><span><i class="dot late"></i> Late</span>
-      <span><i class="dot miss"></i> Not on location or no clock-in</span><span>{{ view === 'week' ? 'Click a number to change that person\'s day. Click a date to open it in Today. Covered counts properties that have a cleaning request or staff that day.' : 'Point at a day to see who is on duty. Click it to open it in Today.' }}</span>
+      <span><i class="dot miss"></i> Not on location or no clock-in</span><span>Point at a day to see who is on duty. Click it to open it in Today.</span>
     </div>
     </template>
 
@@ -131,39 +169,48 @@
           <button type="button" class="btn hk-dp-step" @click="stepDay(1)" aria-label="Next day">›</button>
           <!-- .stop: switching Month/Year removes the clicked button, which would look like a click outside -->
           <div class="hk-dp-pop" v-if="dp.open" role="dialog" aria-label="Choose a day" @click.stop>
-            <div class="seg slide hk-dp-tabs" role="tablist">
-              <button type="button" role="tab" :aria-selected="String(dp.tab === 'month')" :class="{ on: dp.tab === 'month' }" @click="dp.tab = 'month'">Month</button>
-              <button type="button" role="tab" :aria-selected="String(dp.tab === 'year')" :class="{ on: dp.tab === 'year' }" @click="dp.tab = 'year'">Year</button>
-            </div>
-            <template v-if="dp.tab === 'month'">
+            <!-- 8 Dec 2026 (Khairul): same look as the Booking Form calendar (components/BookedDateField.vue): month title with
+                 ‹ ›, Sun to Sat, six weeks (days of the next and previous month faded but still clickable), today in bold with
+                 a border, the shown day in red, Today link at the bottom. Click the title to jump by month, then by year. -->
+            <template v-if="dp.tab === 'day'">
               <div class="hk-dp-bar">
-                <button type="button" class="btn btn-sm" @click="dp.cal = shiftMonth(dp.cal, -1)" aria-label="Previous month">‹</button>
-                <button type="button" class="hk-dp-title" @click="dp.year = +dp.cal.slice(0, 4); dp.tab = 'year'">{{ monthName(dp.cal) }}</button>
-                <button type="button" class="btn btn-sm" @click="dp.cal = shiftMonth(dp.cal, 1)" aria-label="Next month">›</button>
+                <button type="button" class="hk-dp-nav" @click="dp.cal = shiftMonth(dp.cal, -1)" aria-label="Previous month">&lsaquo;</button>
+                <button type="button" class="hk-dp-title" @click="dp.year = +dp.cal.slice(0, 4); dp.tab = 'month'" title="Choose a month">{{ monthName(dp.cal) }}</button>
+                <button type="button" class="hk-dp-nav" @click="dp.cal = shiftMonth(dp.cal, 1)" aria-label="Next month">&rsaquo;</button>
               </div>
               <div class="hk-dp-grid">
-                <span class="hk-dp-w" v-for="(w, i) in ['S', 'M', 'T', 'W', 'T', 'F', 'S']" :key="i">{{ w }}</span>
-                <template v-for="d in monthGrid(dp.cal)" :key="d">
-                  <span v-if="d.slice(0, 7) !== dp.cal"></span>
-                  <button v-else type="button" class="hk-dp-d" :class="{ on: d === dayView, today: d === today }" :aria-current="d === dayView ? 'date' : null"
-                    @click="pickDp(d)">{{ +d.slice(8, 10) }}</button>
-                </template>
+                <span class="hk-dp-w" v-for="w in ['Sun', 'Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat']" :key="w">{{ w }}</span>
+                <button v-for="d in dpDays" :key="d" type="button" class="hk-dp-d" :class="{ out: d.slice(0, 7) !== dp.cal, on: d === dayView, today: d === today }"
+                  :aria-current="d === dayView ? 'date' : null" @click="pickDp(d)">{{ +d.slice(8, 10) }}</button>
               </div>
             </template>
-            <template v-else>
+            <template v-else-if="dp.tab === 'month'">
               <div class="hk-dp-bar">
-                <button type="button" class="btn btn-sm" @click="dp.year--" aria-label="Previous year">‹</button>
-                <b class="hk-dp-title">{{ dp.year }}</b>
-                <button type="button" class="btn btn-sm" @click="dp.year++" aria-label="Next year">›</button>
+                <button type="button" class="hk-dp-nav" @click="dp.year--" aria-label="Previous year">&lsaquo;</button>
+                <button type="button" class="hk-dp-title" @click="dpYears()" title="Choose a year">{{ dp.year }}</button>
+                <button type="button" class="hk-dp-nav" @click="dp.year++" aria-label="Next year">&rsaquo;</button>
               </div>
               <div class="hk-dp-months">
                 <button v-for="(m, i) in MONTHS" :key="m" type="button" class="hk-dp-m"
                   :class="{ on: dp.year + '-' + pad2(i + 1) === dayView.slice(0, 7), today: dp.year + '-' + pad2(i + 1) === today.slice(0, 7) }"
-                  @click="dp.cal = dp.year + '-' + pad2(i + 1); dp.tab = 'month'">{{ m }}</button>
+                  @click="dp.cal = dp.year + '-' + pad2(i + 1); dp.tab = 'day'">{{ m }}</button>
+              </div>
+            </template>
+            <template v-else>
+              <div class="hk-dp-bar">
+                <button type="button" class="hk-dp-nav" @click="dp.ys -= 12" aria-label="Earlier years">&lsaquo;</button>
+                <b class="hk-dp-title">{{ dp.ys + ' to ' + (dp.ys + 11) }}</b>
+                <button type="button" class="hk-dp-nav" @click="dp.ys += 12" aria-label="Later years">&rsaquo;</button>
+              </div>
+              <div class="hk-dp-months">
+                <button v-for="y in 12" :key="y" type="button" class="hk-dp-m"
+                  :class="{ on: dp.ys + y - 1 === +dayView.slice(0, 4), today: dp.ys + y - 1 === +today.slice(0, 4) }"
+                  @click="dp.year = dp.ys + y - 1; dp.tab = 'month'">{{ dp.ys + y - 1 }}</button>
               </div>
             </template>
             <div class="hk-dp-foot">
-              <button type="button" class="btn btn-sm" :disabled="dayView === today" @click="pickDp(today)">Today</button>
+              <button type="button" class="hk-dp-link" v-if="dp.tab !== 'day'" @click="dp.tab = 'day'">Back to days</button><span v-else></span>
+              <button type="button" class="hk-dp-link" @click="pickDp(today)">Today</button>
             </div>
           </div>
         </div>
@@ -398,43 +445,75 @@
         <div class="notice error" v-show="edit.error">{{ edit.error }}</div>
 
         <div class="hk-ed-body">
-          <!-- One card per property: property and shift, then whole property or the chosen units -->
-          <div class="hk-ed-card" v-for="(r, i) in edit.rows" :key="r.k">
-            <div class="hk-ed-top">
-              <OptionPicker class="hk-ed-prop" :modelValue="r.propertyId" @update:modelValue="v => { if (v !== r.propertyId) { r.propertyId = v; r.units = []; r.uq = ''; } }" :options="propOptions" label="Property" searchable />
-              <OptionPicker class="hk-ed-shift" v-model="r.shift" :options="shiftOptions" label="Shift" />
-              <button type="button" class="editlink hk-ed-rm" @click="edit.rows.splice(i, 1)" :aria-label="'Remove ' + (r.propertyId ? propName(r.propertyId) : 'row ' + (i + 1))">Remove</button>
+          <!-- 8 Dec 2026 (redesign, mockups D/E/F): one line per property: property, shift switch, units switch, bin.
+               Picked units open in a panel under the row that can be closed (Done, or the "N picked" button); closed, a
+               thin line shows the chosen unit codes. Rows saved with units open closed. -->
+          <template v-if="edit.rows.length">
+            <div class="hk-ed-sh">
+              <b>Properties</b>
+              <button type="button" class="btn btn-sm" @click="edAddRow()">+ Add property</button>
             </div>
-            <template v-if="r.propertyId">
-              <div class="hk-ed-mode" role="group" aria-label="Which units">
-                <button type="button" class="pill-btn" :class="{ on: !r.pick }" @click="r.pick = false">{{ 'Whole property (' + unitsOf(r.propertyId).length + ' units)' }}</button>
-                <button type="button" class="pill-btn" :class="{ on: r.pick }" @click="r.pick = true" :disabled="!unitsOf(r.propertyId).length">{{ 'Chosen units' + (r.pick ? ' (' + r.units.length + ')' : '') }}</button>
-              </div>
-              <div class="hk-ed-units" v-if="r.pick">
-                <div class="hk-ed-ubar">
-                  <input class="hk-ed-uq" type="search" v-model="r.uq" placeholder="Find a unit" aria-label="Find a unit">
-                  <span class="help">{{ r.units.length + ' of ' + unitsOf(r.propertyId).length + ' chosen' }}</span>
-                  <button type="button" class="btn hk-sm" @click="edPickAll(r, true)">{{ r.uq ? 'Select shown' : 'Select all' }}</button>
-                  <button type="button" class="btn hk-sm" @click="edPickAll(r, false)" :disabled="!r.units.length">{{ r.uq ? 'Clear shown' : 'Clear' }}</button>
+            <div class="hk-ed-cols" aria-hidden="true"><span>Property</span><span>Shift</span><span>Units</span><span></span></div>
+            <div class="hk-ed-list">
+              <div class="hk-ed-row" v-for="(r, i) in edit.rows" :key="r.k" :class="{ open: r.pick && r.open }">
+                <div class="hk-ed-line">
+                  <OptionPicker class="hk-ed-prop" :modelValue="r.propertyId" @update:modelValue="v => { if (v !== r.propertyId) { r.propertyId = v; r.units = []; r.uq = ''; r.pick = false; r.open = false; } }" :options="propOptions" label="Property" searchable />
+                  <div class="hk-seg" role="group" aria-label="Shift">
+                    <button type="button" v-for="o in shiftOptions" :key="o.value" :class="{ on: r.shift === o.value }" :aria-pressed="String(r.shift === o.value)" @click="r.shift = o.value">{{ o.label }}</button>
+                  </div>
+                  <div class="hk-seg units" role="group" aria-label="Which units">
+                    <button type="button" :class="{ on: !r.pick }" :aria-pressed="String(!r.pick)" :disabled="!r.propertyId" @click="r.pick = false; r.open = false">{{ edAllText(r) }}</button>
+                    <button type="button" :class="{ on: r.pick }" :aria-pressed="String(r.pick)" :aria-expanded="r.pick ? String(r.open) : undefined"
+                            :disabled="!r.propertyId || !unitsOf(r.propertyId).length" @click="edPick(r)"
+                            :title="r.pick && r.open && !r.units.length ? 'Pick at least one unit, or choose All units' : ''">
+                      {{ r.pick ? r.units.length + ' picked' : 'Pick units' }}<i class="hk-chev" v-if="r.pick" :class="{ up: r.open }" aria-hidden="true"></i>
+                    </button>
+                  </div>
+                  <button type="button" class="hk-ed-bin" @click="edit.rows.splice(i, 1)" :aria-label="'Remove ' + (r.propertyId ? propName(r.propertyId) : 'row ' + (i + 1))" title="Remove">
+                    <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><path d="M3 6h18M8 6V4h8v2M6 6l1 14h10l1-14"/></svg>
+                  </button>
                 </div>
-                <div class="hk-ed-grid">
-                  <label class="hk-ed-u" v-for="u in edUnits(r)" :key="u.id" :class="{ on: r.units.includes(u.id) }">
-                    <input type="checkbox" :value="u.id" v-model="r.units"> {{ u.unitCode }}</label>
-                  <span class="help" v-if="!edUnits(r).length">No unit matches "{{ r.uq }}".</span>
+                <!-- Open: search, count, Select all / Clear, unit ticks, Done -->
+                <div class="hk-ed-units" v-if="r.pick && r.open">
+                  <div class="hk-ed-ubar">
+                    <input class="hk-ed-uq" type="search" v-model="r.uq" placeholder="Find a unit" aria-label="Find a unit">
+                    <span class="help"><b>{{ r.units.length }}</b>{{ ' of ' + unitsOf(r.propertyId).length + ' chosen' }}</span>
+                    <button type="button" class="btn hk-sm" @click="edPickAll(r, true)">{{ r.uq ? 'Select shown' : 'Select all' }}</button>
+                    <button type="button" class="btn hk-sm" @click="edPickAll(r, false)" :disabled="!r.units.length">{{ r.uq ? 'Clear shown' : 'Clear' }}</button>
+                    <button type="button" class="btn btn-primary hk-sm hk-ed-donebtn" @click="r.open = false" :disabled="!r.units.length" :title="r.units.length ? '' : 'Pick at least one unit first'">Done <i class="hk-chev up" aria-hidden="true"></i></button>
+                  </div>
+                  <div class="hk-ed-grid">
+                    <label class="hk-ed-u" v-for="u in edUnits(r)" :key="u.id" :class="{ on: r.units.includes(u.id) }" :title="u.unitCode">
+                      <input type="checkbox" :value="u.id" v-model="r.units"><span>{{ u.unitCode }}</span></label>
+                    <span class="help" v-if="!edUnits(r).length">No unit matches "{{ r.uq }}".</span>
+                  </div>
                 </div>
+                <!-- Closed: the chosen units on one line; click to change -->
+                <button type="button" class="hk-ed-sum" v-else-if="r.pick" @click="r.open = true">
+                  <span class="hk-ed-sum-n">{{ r.units.length + (r.units.length === 1 ? ' unit' : ' units') }}</span>
+                  <span class="hk-ed-sum-t">{{ unitCodes(r).join(', ') || 'No units picked yet' }}</span>
+                  <span class="hk-ed-sum-c">Change</span>
+                </button>
               </div>
-            </template>
-          </div>
-          <div class="hk-ed-off" v-if="!edit.rows.length">Off this day. Add a property to put them on duty.</div>
-          <button type="button" class="btn hk-ed-add" @click="edAddRow()">+ Add property</button>
+            </div>
+          </template>
+          <!-- Off this day: one box that adds the first property -->
+          <button type="button" class="hk-ed-offadd" v-else @click="edAddRow()">
+            <span class="hk-ed-plus" aria-hidden="true">+</span>
+            <span><b>Add a property</b><span>Off this day. Add a property to put them on duty.</span></span>
+          </button>
 
           <div class="hk-ed-also">
             <div class="hk-ed-also-h"><b>Same duty on other days this week</b>
               <button type="button" class="editlink" @click="edit.also = edit.also.length === 6 ? [] : weekOf(mondayOf(edit.day)).filter(d => d !== edit.day)">{{ edit.also.length === 6 ? 'Clear' : 'Every day' }}</button></div>
-            <div class="hk-ticks">
-              <label class="hk-tick" v-for="d in weekOf(mondayOf(edit.day))" :key="d" v-show="d !== edit.day"><input type="checkbox" :value="d" v-model="edit.also"> {{ dayLabel(d) }}</label>
+            <div class="hk-ed-days">
+              <button type="button" v-for="d in weekOf(mondayOf(edit.day))" :key="d" class="hk-ed-day" :class="{ on: edit.also.includes(d), cur: d === edit.day }"
+                      :disabled="d === edit.day" :aria-pressed="d === edit.day ? undefined : String(edit.also.includes(d))" @click="edToggleDay(d)">
+                <b>{{ dayLabel(d).replace(/ [A-Za-z]+$/, '') }}</b>
+                <span>{{ d === edit.day ? 'Editing' : edit.also.includes(d) ? (edit.rows.length ? 'Same duty' : 'Off too') : 'Not changed' }}</span>
+              </button>
             </div>
-            <p class="help" v-if="edit.also.length">Their duty on those days is replaced with this one. Other staff are not changed.</p>
+            <p class="help" v-if="edit.also.length">{{ edit.rows.length ? 'Their duty on those days is replaced with this one. Other staff are not changed.' : 'Those days are set to off too. Other staff are not changed.' }}</p>
           </div>
         </div>
 
@@ -494,12 +573,33 @@
         </div>
         <div class="field hk-add-right"><label class="req">Dates</label>
           <div class="hk-cal">
-            <div class="hk-cal-bar">
+            <!-- 8 Dec 2026 (Khairul): click the month title to pick a month, then the year to pick a year (12 at a time) -->
+            <div class="hk-cal-bar" v-if="add.view === 'month'">
+              <button type="button" class="btn btn-sm" @click="add.year--" aria-label="Previous year">‹</button>
+              <button type="button" class="hk-dp-title" @click="add.ys = add.year - 5; add.view = 'year'" title="Choose a year">{{ add.year }}</button>
+              <button type="button" class="btn btn-sm" @click="add.year++" aria-label="Next year">›</button>
+            </div>
+            <div class="hk-cal-bar" v-else-if="add.view === 'year'">
+              <button type="button" class="btn btn-sm" @click="add.ys -= 12" aria-label="Earlier years">‹</button>
+              <b>{{ add.ys + ' to ' + (add.ys + 11) }}</b>
+              <button type="button" class="btn btn-sm" @click="add.ys += 12" aria-label="Later years">›</button>
+            </div>
+            <div class="hk-cal-bar" v-else>
               <button type="button" class="btn btn-sm" @click="add.cal = shiftMonth(add.cal, -1)" aria-label="Previous month">‹</button>
-              <b>{{ monthName(add.cal) }}</b>
+              <button type="button" class="hk-dp-title" @click="add.year = +add.cal.slice(0, 4); add.view = 'month'" title="Choose a month">{{ monthName(add.cal) }}</button>
               <button type="button" class="btn btn-sm" @click="add.cal = shiftMonth(add.cal, 1)" aria-label="Next month">›</button>
             </div>
-            <div class="hk-cal-grid">
+            <div class="hk-dp-months" v-if="add.view === 'month'">
+              <button v-for="(m, i) in MONTHS" :key="m" type="button" class="hk-dp-m"
+                :class="{ on: add.year + '-' + pad2(i + 1) === add.cal, today: add.year + '-' + pad2(i + 1) === today.slice(0, 7) }"
+                @click="add.cal = add.year + '-' + pad2(i + 1); add.view = 'day'">{{ m }}</button>
+            </div>
+            <div class="hk-dp-months" v-else-if="add.view === 'year'">
+              <button v-for="y in 12" :key="y" type="button" class="hk-dp-m"
+                :class="{ on: add.ys + y - 1 === add.year, today: add.ys + y - 1 === +today.slice(0, 4) }"
+                @click="add.year = add.ys + y - 1; add.view = 'month'">{{ add.ys + y - 1 }}</button>
+            </div>
+            <div class="hk-cal-grid" v-else>
               <span class="hk-cal-w" v-for="(w, i) in ['S', 'M', 'T', 'W', 'T', 'F', 'S']" :key="i">{{ w }}</span>
               <template v-for="d in monthGrid(add.cal)" :key="d">
                 <span v-if="d.slice(0, 7) !== add.cal"></span>
@@ -507,7 +607,10 @@
                   :aria-pressed="String(add.dates.includes(d))" @click="toggleDate(d)">{{ +d.slice(8, 10) }}</button>
               </template>
             </div>
-            <div class="hk-cal-quick">
+            <div class="hk-cal-quick" v-if="add.view !== 'day'">
+              <button type="button" class="btn btn-sm" @click="add.view = 'day'">Back to days</button>
+            </div>
+            <div class="hk-cal-quick" v-else>
               <button type="button" class="btn btn-sm" @click="pickDates('weekdays')">Mon to Fri</button>
               <button type="button" class="btn btn-sm" @click="pickDates('all')">Whole month</button>
               <button type="button" class="btn btn-sm" @click="add.dates = []" :disabled="!add.dates.length">Clear</button>
@@ -546,6 +649,8 @@ function monthGrid(ym) {
   return out;
 }
 const shiftMonth = (ym, n) => { const [y, m] = ym.split('-').map(Number), t = y * 12 + (m - 1) + n; return `${Math.floor(t / 12)}-${String(t % 12 + 1).padStart(2, '0')}`; };
+// 8 Dec 2026: a small number from a property id, for its tag colour on the Plan week table
+const hashTone = id => { let h = 0; for (const ch of String(id || '')) h = (h * 31 + ch.charCodeAt(0)) >>> 0; return h; };
 const monthName = ym => new Date(ym + '-01T00:00:00Z').toLocaleDateString('en-GB', { month: 'long', year: 'numeric', timeZone: 'UTC' });
 import OptionPicker from '@/components/OptionPicker.vue';
 import Avatar from '@/components/Avatar.vue';
@@ -563,7 +668,7 @@ export default {
     try { if (localStorage.getItem('hkRosterView') === 'month') view = 'month'; } catch { /* storage blocked */ }
     return { today, view, monday: mondayOf(today), month: today.slice(0, 7), openDay: '', dayView: '', dayTab: 'property', staffPop: null, daySel: '', dayExtra: [], dayBusy: false, dayErr: '', daySaved: '', roster: {}, actualMap: {}, error: '', actualError: '', busy: false, edit: null, add: null, maint: [], loading: false, spAll: false, dayQ: '', dayFilter: 'all', rowAll: {}, selCard: '', tileCols: 1, unitAll: false, lateAfter: ATT_DEFAULT.lateAfterMin, nowMin: nowMinMY(), maintRole: '', maintTracked: false,
       capF: { mode: '', hard: 2, offset: 0 }, capBusy: false, capErr: '',
-      dp: { open: false, tab: 'month', cal: today.slice(0, 7), year: +today.slice(0, 4) }, MONTHS: ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'] };
+      dp: { open: false, tab: 'day', cal: today.slice(0, 7), year: +today.slice(0, 4), ys: +today.slice(0, 4) - 5 }, MONTHS: ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'] };
   },
   computed: {
     // 2 Dec 2026: the selected property's session limit on the day shown, and how full each session is
@@ -582,6 +687,8 @@ export default {
     // Week: Mon to Sun. Month: whole weeks around the month (days outside it are shown empty).
     days() { return this.mode === 'plan' && this.view === 'month' ? monthGrid(this.month) : weekOf(this.monday); },
     monthLabel() { return monthName(this.month); },
+    // Today's date dropdown: always six weeks, from the Sunday on or before the 1st (as the Booking Form calendar)
+    dpDays() { const first = sundayOf(this.dp.cal + '-01'); return Array.from({ length: 42 }, (_, i) => addDays(first, i)); },
     loadKey() { return this.days[0] + '_' + this.days.length; },
     // Housekeepers always; Maintenance staff only when they have a duty in the days shown; plus anyone on the roster who
     // is no longer either (so their duty still shows)
@@ -687,7 +794,35 @@ export default {
     absent() { const d = this.dayView; return this.housekeepers.filter(p => !this.planned(p.uid, d).length).map(p => p.name); },
     dayCover() { const need = this.dayRows.filter(r => r.state !== 'idle'); return { x: need.filter(r => r.state === 'ok').length, y: need.length }; },
     // Staff with at least one property on the roster that day (clock-in only doesn't count)
-    dutyCount() { return this.dayView ? this.people.filter(p => this.planned(p.uid, this.dayView).length).length : 0; },
+    // 8 Dec 2026 (redesign A): the four cards above the week table. Today's cards only when today is in the week shown
+    // (clock-ins are loaded for the days shown only); otherwise totals for the week.
+    weekKpis() {
+      if (this.view !== 'week') return [];
+      const days = this.days, ppl = this.people, inWeek = days.includes(this.today);
+      const withDuty = ppl.filter(p => days.some(d => this.planned(p.uid, d).length)).length;
+      const dutyDays = days.reduce((n, d) => n + this.dutyOn(d), 0);
+      const out = [];
+      if (inWeek) {
+        const onToday = this.dutyOn(this.today);
+        const inToday = ppl.filter(p => (this.actualMap[`${p.uid}_${this.today}`] || []).length).length;
+        out.push({ label: 'On duty today', value: onToday, sub: 'of ' + ppl.length + ' staff', tone: '' });
+        out.push({ label: 'Clocked in today', value: inToday, sub: onToday > inToday ? (onToday - inToday) + ' on duty not in' : 'of ' + onToday + ' on duty', tone: 'green' });
+      } else {
+        out.push({ label: 'Staff with a duty', value: withDuty, sub: 'of ' + ppl.length + ' staff', tone: '' });
+        out.push({ label: 'Duty days', value: dutyDays, sub: 'this week', tone: '' });
+      }
+      let jobs = 0, gaps = 0;
+      for (const d of days) {
+        const staffed = new Set((this.roster[d] || []).map(e => e.propertyId));
+        for (const r of this.requests) if (r.date === d && ['pending', 'assigned', 'done'].includes(r.status)) { jobs++; if (r.propertyId && !staffed.has(r.propertyId)) gaps++; }
+      }
+      out.push({ label: 'Cleanings this week', value: jobs, sub: !jobs ? 'none booked' : gaps ? gaps + ' with no staff' : 'all have staff', tone: gaps ? 'red' : '' });
+      let missed = 0;
+      for (const d of days) if (d <= this.today) for (const p of ppl) if (['miss', 'diff'].includes(this.actual(p.uid, d).state)) missed++;
+      out.push({ label: 'Missed clock-ins', value: missed, sub: 'this week so far', tone: missed ? 'red' : '' });
+      return out;
+    },
+    dutyCount() { return this.dayView ?this.people.filter(p => this.planned(p.uid, this.dayView).length).length : 0; },
     // Staff popup: every unit they look after that day, one group per property (no units on the duty = every unit).
     // A unit with a tenant request assigned to them that day carries it (req) so it can be marked.
     spUnits() {
@@ -819,7 +954,9 @@ export default {
     openDayView(d) { this.openDay = ''; this.$router.push({ path: `${HK_PATH}/today`, query: { day: d } }); },
     closeDayView() { const q = { ...this.$route.query }; delete q.day; this.$router.push({ query: q }); },
     // Day picker (Today tab): opens on the shown day's month
-    toggleDp() { this.dp = { ...this.dp, open: !this.dp.open, tab: 'month', cal: this.dayView.slice(0, 7), year: +this.dayView.slice(0, 4) }; },
+    toggleDp() { this.dp = { ...this.dp, open: !this.dp.open, tab: 'day', cal: this.dayView.slice(0, 7), year: +this.dayView.slice(0, 4) }; },
+    // Year tab: 12 years with the chosen one in the middle row (e.g. 2021 to 2032 for 2026)
+    dpYears() { const y = this.dp.year || +this.dayView.slice(0, 4); this.dp.ys = y - 5; this.dp.tab = 'year'; },
     pickDp(d) { this.dp.open = false; this.goDay(d); },
     pad2: n => String(n).padStart(2, '0'),
     stepDay(n) { this.$router.replace({ query: { ...this.$route.query, day: addDays(this.dayView, n) } }); },
@@ -939,6 +1076,41 @@ export default {
       const names = [...new Set(this.planned(uid, d).map(e => this.propName(e.propertyId, e.propertyName)))];
       return names.slice(0, 3).join(', ') + (names.length > 3 ? ` +${names.length - 3}` : '');
     },
+    // 8 Dec 2026 (redesign A) helpers for the week cells
+    // Property tags for one cell: first 2 properties, then "+N more". A property where every duty that day is one half-day
+    // shift carries that shift (AM / PM). Colour comes from the property id, so a property keeps its colour all week.
+    cellChips(uid, d) {
+      const map = new Map();
+      for (const e of this.planned(uid, d)) {
+        if (!map.has(e.propertyId)) map.set(e.propertyId, { name: this.propName(e.propertyId, e.propertyName), shifts: new Set() });
+        map.get(e.propertyId).shifts.add(e.shift || 'full');
+      }
+      const all = [...map.entries()].map(([id, g]) => {
+        const s = g.shifts.size === 1 ? [...g.shifts][0] : 'full';
+        return { k: id, t: g.name, tone: 'c' + (hashTone(id) % 5), shift: s !== 'full' ? this.shortShift(s) : '' };
+      });
+      if (all.length <= 3) return all;
+      return [...all.slice(0, 2), { k: '_more', t: '+' + (all.length - 2) + ' more', tone: 'more', shift: '' }];
+    },
+    shortShift(s) { const l = this.shiftLabel(s); return l.length > 8 ? l.slice(0, 7) + '…' : l; },
+    // One short clock-in line: "In 8:04", "In 8:30 (late)", "In 8:20 · elsewhere", "No clock-in", "Not in yet" (today, before
+    // HR's late time). The full text (place names) stays in the cell's tooltip.
+    clockShort(uid, d) {
+      const a = this.actual(uid, d), list = this.actualMap[`${uid}_${d}`] || [];
+      if (a.state === 'miss') return { text: 'No clock-in', state: 'miss' };
+      if (list.length) {
+        const t = 'In ' + clock(list[0].clockIn);
+        if (a.state === 'late') return { text: t + ' (late)', state: 'late' };
+        if (a.state === 'diff') return { text: t + ' · elsewhere', state: 'diff' };
+        return { text: t, state: a.state };
+      }
+      if (d === this.today && this.planned(uid, d).length && this.tracked(uid)) return { text: 'Not in yet', state: 'late' };
+      return { text: '', state: '' };
+    },
+    weekDaysText(uid) {
+      const n = this.days.filter(d => this.planned(uid, d).length).length;
+      return n ? n + (n === 1 ? ' day' : ' days') + ' this week' : 'Off all week';
+    },
     dutyOn(d) { return this.people.filter(p => this.planned(p.uid, d).length).length; },
     coverFor(d) {
       const staffed = new Set((this.roster[d] || []).map(e => e.propertyId)), need = new Set(staffed);
@@ -991,9 +1163,15 @@ export default {
     openEdit(p, d) {
       this._edK = 0;
       this.edit = { uid: p.uid, name: p.name, role: p.role || '', day: d, also: [], error: '',
-        rows: this.planned(p.uid, d).map(e => ({ k: ++this._edK, propertyId: e.propertyId, shift: e.shift || 'full', units: [...(e.units || [])], pick: !!(e.units || []).length, uq: '' })) };
+        rows: this.planned(p.uid, d).map(e => ({ k: ++this._edK, propertyId: e.propertyId, shift: e.shift || 'full', units: [...(e.units || [])], pick: !!(e.units || []).length, open: false, uq: '' })) };
     },
-    edAddRow() { this.edit.rows.push({ k: ++this._edK, propertyId: '', shift: 'full', units: [], pick: false, uq: '' }); },
+    edAddRow() { this.edit.rows.push({ k: ++this._edK, propertyId: '', shift: 'full', units: [], pick: false, open: false, uq: '' }); },
+    // 8 Dec 2026 (popup redesign): "All 44 units" / "All 1 unit" / "All units" (no property or no units yet)
+    edAllText(r) { const n = r.propertyId ? this.unitsOf(r.propertyId).length : 0; return n ? 'All ' + n + (n === 1 ? ' unit' : ' units') : 'All units'; },
+    // "Pick units" opens the picker; once picking, the same button opens and closes it
+    // (8 Dec fix: an open picker with 0 units ticked can't be closed; tick a unit or choose "All units")
+    edPick(r) { if (!r.pick) { r.pick = true; r.open = true; } else if (r.open && !r.units.length) return; else r.open = !r.open; },
+    edToggleDay(d) { const a = this.edit.also, i = a.indexOf(d); if (i >= 0) a.splice(i, 1); else a.push(d); },
     // Units of the row's property, filtered by its search box, in unit-code order
     edUnits(r) {
       const q = (r.uq || '').trim().toLowerCase();
@@ -1027,7 +1205,8 @@ export default {
     // props: properties to start with (the day page's "+ Add staff" on a property passes that property)
     openAdd(dates, props = []) {
       const cal = dates[0]?.slice(0, 7) || (this.view === 'month' ? this.month : this.monday.slice(0, 7));
-      this.add = { uids: [], props: [...props], units: [], shift: 'full', dates: [...dates], cal, error: '' };
+      // view / year / ys: the calendar's month and year jump (8 Dec 2026)
+      this.add = { uids: [], props: [...props], units: [], shift: 'full', dates: [...dates], cal, error: '', view: 'day', year: +cal.slice(0, 4), ys: +cal.slice(0, 4) - 5 };
     },
     toggleDate(d) { const a = this.add.dates, i = a.indexOf(d); if (i >= 0) a.splice(i, 1); else a.push(d); },
     // Quick picks for the month on show (added to what is already ticked); past days are skipped
@@ -1079,9 +1258,9 @@ export default {
     },
     async saveEdit() {
       const e = this.edit; e.error = '';
-      if (e.rows.some(r => !r.propertyId)) { e.error = 'Choose a property on every card, or remove the empty one.'; return; }
+      if (e.rows.some(r => !r.propertyId)) { e.error = 'Choose a property on every row, or remove the empty one.'; return; }
       const empty = e.rows.find(r => r.pick && !r.units.length);
-      if (empty) { e.error = `Choose at least one unit for ${this.propName(empty.propertyId)}, or pick Whole property.`; return; }
+      if (empty) { empty.open = true; e.error = `Choose at least one unit for ${this.propName(empty.propertyId)}, or pick All units.`; return; }
       // Whole property = no units saved. Units stay with their property.
       const rows = e.rows.map(r => ({ uid: e.uid, name: e.name, propertyId: r.propertyId, propertyName: this.propName(r.propertyId), shift: r.shift || 'full',
         units: r.pick ? (r.units || []).filter(id => this.units.find(u => u.id === id)?.propertyId === r.propertyId) : [] }));
@@ -1117,14 +1296,52 @@ export default {
 .hk-week { display: flex; align-items: center; gap: 6px; flex-wrap: wrap; }
 .hk-wk-label { margin-left: 6px; }
 .hk-grid th, .hk-grid td { vertical-align: top; }
-.hk-grid th.today, .hk-grid td.today { background: var(--accent-soft); }
-.hk-name { position: sticky; left: 0; background: var(--surface); z-index: 1; min-width: 140px; }
+/* 8 Dec 2026 (redesign A): lighter today tint, red line on top of today's date */
+.hk-grid th.today, .hk-grid td.today { background: color-mix(in srgb, var(--accent-soft) 55%, var(--surface)); }
+.hk-grid thead th.today { box-shadow: inset 0 3px 0 var(--accent); }
+.hk-name { position: sticky; left: 0; background: var(--surface); z-index: 1; min-width: 200px; }
 thead .hk-name { background: var(--head); }
 .hk-dcount { font-size: 11.5px; color: var(--text-2); font-weight: 400; margin-top: 2px; }
-.hk-cell { padding: 4px !important; min-width: 130px; }
-.hk-cell-btn { display: flex; flex-direction: column; gap: 3px; width: 100%; min-height: 52px; padding: 6px 8px; border: 1px solid transparent; border-radius: 8px;
+.hk-cell { padding: 4px !important; min-width: 140px; }
+.hk-cell-btn { display: flex; flex-direction: column; gap: 6px; width: 100%; min-height: 60px; padding: 7px 8px; border: 1px solid transparent; border-radius: 8px;
   background: transparent; color: var(--text); font: inherit; font-size: 12.5px; text-align: left; cursor: pointer; }
 .hk-cell-btn:hover { border-color: var(--border); background: var(--surface); }
+.hk-cell.off .hk-cell-btn { background: repeating-linear-gradient(135deg, transparent 0 6px, var(--hover) 6px 12px); }
+.hk-cell.off .hk-cell-btn:hover { border-color: var(--border); }
+/* 8 Dec 2026 (redesign A): toolbar, summary cards, colour key, staff column, property tags */
+.hk-arrow { width: 2.25rem; padding-left: 0; padding-right: 0; justify-content: center; font-size: 1rem; }
+.hk-tools { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
+.hk-kpis { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 12px; margin-bottom: 12px; }
+.hk-kpi { display: flex; flex-direction: column; gap: 2px; padding: 12px 14px; border: 1px solid var(--border); border-radius: 12px; background: var(--surface); min-width: 0; }
+.hk-kpi-l { font-size: 0.8125rem; color: var(--text-2); }
+.hk-kpi-v { display: flex; align-items: baseline; gap: 8px; flex-wrap: wrap; }
+.hk-kpi-v b { font-size: 1.5rem; font-weight: 700; line-height: 1.2; }
+.hk-kpi-v b.green { color: var(--green); }
+.hk-kpi-v b.red { color: var(--red); }
+.hk-kpi-v span { font-size: 0.8125rem; color: var(--muted); }
+.hk-plegend { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 18px; margin-bottom: 10px; color: var(--text-2); }
+.hk-plegend > span { display: inline-flex; align-items: center; gap: 6px; }
+.hk-plegend .dot { margin: 0; }
+.hk-plegend .hk-shift { margin: 0; }
+.hk-who { display: flex; align-items: center; gap: 10px; }
+.hk-who-t { display: flex; flex-direction: column; min-width: 0; }
+.hk-who-t b { font-weight: 600; }
+.hk-who-t span { font-size: 0.75rem; color: var(--muted); font-weight: 400; }
+.hk-chips { display: flex; flex-wrap: wrap; gap: 4px; }
+.hk-chip { display: inline-flex; align-items: center; max-width: 100%; padding: 2px 7px; border-radius: 6px; font-size: 12px; font-weight: 500; line-height: 1.4;
+  overflow: hidden; text-overflow: ellipsis; white-space: nowrap; background: var(--hover); color: var(--text-2); }
+.hk-chip.c0 { background: var(--blue-soft); color: var(--blue); }
+.hk-chip.c1 { background: var(--green-soft); color: var(--green); }
+.hk-chip.c2 { background: var(--amber-soft); color: var(--amber); }
+.hk-chip.c3 { background: var(--accent-soft); color: var(--accent); }
+.hk-chip.more { background: transparent; color: var(--muted); padding-left: 2px; }
+.hk-shift { font-style: normal; font-size: 10px; font-weight: 700; line-height: 1.4; padding: 0 4px; margin-left: 5px; border-radius: 4px; background: var(--amber-soft); color: var(--amber); }
+.hk-chip.c2 .hk-shift { background: var(--surface); }
+.hk-act { display: inline-flex; align-items: center; }
+.hk-act .dot { width: 7px; height: 7px; margin-right: 5px; flex: none; }
+@media (max-width: 860px) {
+  .hk-kpis { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+}
 .hk-plan { font-weight: 600; }
 .hk-off { color: var(--muted); }
 .hk-act { font-size: 11.5px; color: var(--text-2); }
@@ -1294,32 +1511,85 @@ thead .hk-name { background: var(--head); }
 .hk-ed-head { display: flex; align-items: center; gap: 12px; padding-bottom: 14px; border-bottom: 1px solid var(--border); }
 .hk-ed-head h2 { margin: 0; font-size: 20px; }
 .hk-ed-body { flex: 1; min-height: 0; overflow-y: auto; padding: 16px 2px 4px; }
-.hk-ed-card { border: 1px solid var(--border); border-radius: 10px; padding: 12px 14px; margin-bottom: 10px; background: var(--surface); }
-.hk-ed-top { display: flex; align-items: center; gap: 8px; }
-.hk-ed-prop { flex: 1; min-width: 0; }
-.hk-ed-shift { flex: none; width: 10rem; }
-.hk-ed-rm { margin-left: 6px; color: var(--red); }
-.hk-ed-mode { display: flex; flex-wrap: wrap; gap: 6px; margin-top: 10px; }
-.hk-ed-units { margin-top: 10px; border-top: 1px solid var(--border); padding-top: 10px; }
+/* 8 Dec 2026 (popup redesign): one line per property in one bordered list */
+.hk-ed-sh { display: flex; align-items: center; justify-content: space-between; gap: 10px; margin-bottom: 8px; font-size: 14px; }
+/* Fixed column widths, so every row (and the headings) line up; the property box fills its column */
+.hk-ed-cols, .hk-ed-line { display: grid; grid-template-columns: minmax(0, 1fr) 11.5rem 13rem 2.25rem; gap: 10px; align-items: center; }
+.hk-ed-prop { width: 100%; }
+.hk-ed-prop :deep(.op-btn) { width: 100%; }
+.hk-seg.units button { flex: 1 1 0; min-width: 0; }
+.hk-ed-cols { padding: 0 12px 6px; font-size: 12px; color: var(--muted); }
+.hk-ed-list { border: 1px solid var(--border); border-radius: 12px; background: var(--surface); }
+.hk-ed-row + .hk-ed-row { border-top: 1px solid var(--line); }
+.hk-ed-row.open { background: var(--head); }
+.hk-ed-row:first-child { border-radius: 12px 12px 0 0; }
+.hk-ed-row:last-child { border-radius: 0 0 12px 12px; }
+.hk-ed-line { padding: 8px 12px; }
+.hk-ed-prop { min-width: 0; }
+/* Small grey switches (shift, which units); the picked one is white */
+.hk-seg { display: flex; padding: 3px; border-radius: 8px; background: var(--hover); min-width: 0; }
+.hk-seg button { flex: 1 1 auto; display: inline-flex; align-items: center; justify-content: center; gap: 4px; height: 30px; padding: 0 10px; border: 0; border-radius: 6px;
+  background: transparent; color: var(--text-2); font: inherit; font-size: 13px; white-space: nowrap; cursor: pointer; }
+.hk-seg button.on { background: var(--surface); color: var(--text); font-weight: 600; box-shadow: 0 1px 2px rgba(0, 0, 0, .08); }
+.hk-seg button:disabled { opacity: .5; cursor: default; }
+.hk-chev { display: inline-block; width: 6px; height: 6px; border-right: 2px solid currentColor; border-bottom: 2px solid currentColor; transform: translateY(-2px) rotate(45deg); transition: transform .2s ease; }
+.hk-chev.up { transform: translateY(1px) rotate(-135deg); }
+.hk-ed-bin { display: inline-flex; align-items: center; justify-content: center; width: 2.25rem; height: 2.25rem; padding: 0; border: 0; border-radius: 8px; background: transparent; color: var(--red); cursor: pointer; }
+.hk-ed-bin:hover { background: var(--red-soft); }
+/* Closed picker: chosen units on one line */
+/* The closed line and the open picker end where the Units switch ends (not under the bin), so they line up with the row */
+.hk-ed-sum { display: flex; align-items: center; gap: 8px; width: calc(100% - 24px - 2.25rem - 10px); margin: -2px calc(12px + 2.25rem + 10px) 10px 12px; padding: 6px 10px; border: 1px solid var(--border); border-radius: 8px;
+  background: var(--surface); color: var(--text-2); font: inherit; font-size: 12.5px; text-align: left; cursor: pointer; }
+.hk-ed-sum:hover { border-color: var(--accent); }
+.hk-ed-sum-n { flex: none; padding: 1px 7px; border-radius: 6px; background: var(--accent-soft); color: var(--accent); font-weight: 600; }
+.hk-ed-sum-t { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.hk-ed-sum-c { flex: none; color: var(--accent); font-weight: 600; }
+/* Off this day: one box that adds the first property */
+.hk-ed-offadd { display: flex; align-items: center; gap: 14px; width: 100%; padding: 16px 18px; border: 1.5px dashed var(--border); border-radius: 12px; background: var(--head);
+  color: var(--text); font: inherit; text-align: left; cursor: pointer; }
+.hk-ed-offadd:hover { border-color: var(--accent); }
+.hk-ed-offadd > span:last-child { display: flex; flex-direction: column; gap: 2px; }
+.hk-ed-offadd > span:last-child span { font-size: 13px; color: var(--text-2); }
+.hk-ed-plus { display: inline-flex; align-items: center; justify-content: center; flex: none; width: 40px; height: 40px; border-radius: 10px; background: var(--accent-soft); color: var(--accent); font-size: 22px; font-weight: 600; }
+/* Other days: 7 buttons, the day being edited greyed out */
+.hk-ed-days { display: grid; grid-template-columns: repeat(7, minmax(0, 1fr)); gap: 6px; }
+.hk-ed-day { display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 1px; min-width: 0; height: 52px; padding: 0 4px; border: 1px solid var(--border);
+  border-radius: 10px; background: var(--surface); color: var(--text-2); font: inherit; cursor: pointer; }
+.hk-ed-day b { font-size: 13px; color: var(--text); }
+.hk-ed-day span { font-size: 11px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; max-width: 100%; }
+.hk-ed-day:hover:not(:disabled) { border-color: var(--accent); }
+.hk-ed-day.on { border-color: var(--accent); background: var(--accent-soft); color: var(--accent); }
+.hk-ed-day.on b { color: var(--accent); }
+.hk-ed-day.cur { background: var(--hover); cursor: default; }
+.hk-ed-day.cur b, .hk-ed-day.cur span { color: var(--muted); }
+.hk-ed-units { margin: 0 calc(12px + 2.25rem + 10px) 12px 12px; padding: 12px; border: 1px solid var(--border); border-radius: 10px; background: var(--surface); }
 .hk-ed-ubar { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; margin-bottom: 8px; }
 .hk-ed-ubar .btn { flex: none; }
 .hk-ed-uq { flex: 1 1 10rem; min-width: 0; height: 2.125rem; padding: 0 10px; border: 1px solid var(--border); border-radius: 8px; font: inherit; font-size: 14px; background: var(--surface); color: var(--text); }
-.hk-ed-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(11.5rem, 1fr)); gap: 6px; max-height: 15rem; overflow-y: auto; padding: 2px; }
-.hk-ed-u { display: flex; align-items: center; justify-content: center; text-align: center; gap: 8px; min-width: 0; padding: 6px 10px; border: 1px solid var(--border); border-radius: 8px; font-size: 13px; line-height: 1.3; cursor: pointer; overflow-wrap: anywhere; font-variant-numeric: tabular-nums; }
+.hk-ed-donebtn { gap: 6px; margin-left: auto; }
+/* 8 Dec fix: small tiles, about 6 a row, tick on the left, code cut with ... if too long (full code on hover) */
+.hk-ed-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(6.25rem, 1fr)); gap: 5px; max-height: 13rem; overflow-y: auto; padding: 2px; }
+.hk-ed-u { display: flex; align-items: center; justify-content: flex-start; gap: 6px; min-width: 0; height: 2rem; padding: 0 8px; border: 1px solid var(--border); border-radius: 7px; font-size: 12.5px; cursor: pointer; font-variant-numeric: tabular-nums; }
+.hk-ed-u span { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .hk-ed-u input { flex: none; margin: 0; accent-color: var(--accent); }
 .hk-ed-u:hover { border-color: var(--accent); }
 .hk-ed-u.on { border-color: var(--accent); background: var(--accent-soft); }
-.hk-ed-off { padding: 14px; margin-bottom: 10px; border: 1px dashed var(--border); border-radius: 10px; color: var(--text-2); font-size: 14px; }
-.hk-ed-add { width: 100%; border-style: dashed; justify-content: center; }
 .hk-ed-also { margin-top: 18px; }
 .hk-ed-also-h { display: flex; align-items: baseline; gap: 10px; margin-bottom: 8px; font-size: 14px; }
 .hk-ed-also .help { margin: 8px 0 0; }
 .hk-ed-foot { position: sticky; bottom: 0; margin-top: 12px; padding: 12px 0 16px; background: var(--surface); border-top: 1px solid var(--border); }
 @media (max-width: 640px) {
-  .hk-ed-top { flex-wrap: wrap; }
-  .hk-ed-prop { flex-basis: 100%; }
-  .hk-ed-shift { flex: 1; width: auto; }
-  .hk-ed-grid { grid-template-columns: repeat(auto-fill, minmax(9.5rem, 1fr)); }
+  /* Phones: property and bin on the first line, the two switches under it */
+  .hk-ed-cols { display: none; }
+  .hk-ed-line { grid-template-columns: minmax(0, 1fr) minmax(0, 1fr) 2.25rem; }
+  .hk-ed-prop { grid-column: 1 / 3; }
+  .hk-ed-bin { grid-column: 3; grid-row: 1; }
+  .hk-seg button { padding: 0 6px; }
+  .hk-ed-days { grid-template-columns: repeat(4, minmax(0, 1fr)); }
+  /* Phones: the bin sits on the first line, so the panels use the full width */
+  .hk-ed-sum { width: calc(100% - 24px); margin-right: 12px; }
+  .hk-ed-units { margin-right: 12px; }
+  .hk-ed-grid { grid-template-columns: repeat(auto-fill, minmax(5.75rem, 1fr)); }
 }
 .hk-sp-pg { border: 1px solid var(--border); border-radius: 10px; margin-bottom: 10px; }
 .hk-sp-pg-head { display: flex; align-items: baseline; gap: 10px; flex-wrap: wrap; padding: 10px 14px; background: var(--head); border-bottom: 1px solid var(--border); border-radius: 10px 10px 0 0; }
@@ -1441,7 +1711,8 @@ thead .hk-name { background: var(--head); }
 .hk-today { display: flex; flex-direction: column; font-size: 14px; }
 .hk-t-bar { align-items: center; gap: 8px; }
 .hk-t-bar .btn { height: 2.25rem; font-size: 14px; }
-.hk-t-date { display: inline-flex; align-items: center; gap: 8px; min-width: 13rem; justify-content: center; padding: 0 0.875rem; height: 2.25rem; border: 1px solid var(--accent); border-radius: 0.625rem; background: var(--accent-soft); color: var(--accent); font: inherit; font-size: 14px; white-space: nowrap; cursor: pointer; transition: box-shadow .15s ease; }
+/* 8 Dec 2026 (Khairul): fixed width (fits "Wed 30 Dec 2026" plus the Today tag), so the arrows and search don't move between days */
+.hk-t-date { display: inline-flex; align-items: center; gap: 8px; width: 17rem; max-width: calc(100vw - 7rem); flex: none; justify-content: center; padding: 0 0.875rem; height: 2.25rem; border: 1px solid var(--accent); border-radius: 0.625rem; background: var(--accent-soft); color: var(--accent); font: inherit; font-size: 14px; white-space: nowrap; cursor: pointer; transition: box-shadow .15s ease; }
 .hk-t-date:hover { box-shadow: 0 0 0 3px var(--accent-soft); }
 /* Day picker: Month and Year tabs (2 Dec 2026) */
 .hk-dp { position: relative; display: inline-flex; align-items: center; gap: 6px; }
@@ -1451,21 +1722,24 @@ thead .hk-name { background: var(--head); }
 .hk-dp-pop { position: absolute; top: calc(100% + 6px); left: 0; z-index: 30; width: 300px; padding: 12px; border: 1px solid var(--border); border-radius: 12px; background: var(--surface, #fff);
   box-shadow: 0 10px 30px rgba(0,0,0,.12); animation: hkDpIn .15s ease; }
 @keyframes hkDpIn { from { opacity: 0; transform: translateY(-4px); } to { opacity: 1; transform: none; } }
-.hk-dp-tabs { margin-bottom: 10px; }
-.hk-t-bar .hk-dp-pop .btn { height: 2rem; font-size: 13px; }
-.hk-dp-bar { display: flex; align-items: center; justify-content: space-between; margin-bottom: 8px; }
-.hk-dp-title { border: 0; background: none; font: inherit; font-size: 14px; font-weight: 700; color: var(--text); padding: 4px 8px; border-radius: 6px; }
-button.hk-dp-title { cursor: pointer; } button.hk-dp-title:hover { background: var(--head, #f3f4f6); }
-.hk-dp-grid { display: grid; grid-template-columns: repeat(7, 1fr); gap: 2px; }
-.hk-dp-w { text-align: center; font-size: 11px; color: var(--text-2); padding: 4px 0; }
-.hk-dp-d, .hk-dp-m { border: 1px solid transparent; border-radius: 8px; background: none; font: inherit; color: var(--text); cursor: pointer; transition: background .12s ease; }
-.hk-dp-d { height: 36px; font-size: 13px; }
+/* 8 Dec 2026 (Khairul): same look as the Booking Form calendar (BookedDateField.vue) */
+.hk-dp-bar { display: flex; align-items: center; justify-content: space-between; margin-bottom: 8px; font-size: 15px; }
+.hk-dp-nav { width: 30px; height: 30px; padding: 0; border: 1px solid var(--border); border-radius: 8px; background: var(--surface); color: var(--text); font: inherit; font-size: 18px; line-height: 1; cursor: pointer; }
+.hk-dp-nav:hover { border-color: var(--accent); color: var(--accent); }
+.hk-dp-title { border: 0; background: none; font: inherit; font-size: 15px; font-weight: 700; color: var(--text); padding: 4px 8px; border-radius: 6px; }
+button.hk-dp-title { cursor: pointer; } button.hk-dp-title:hover { background: var(--accent-soft); color: var(--accent); }
+.hk-dp-grid { display: grid; grid-template-columns: repeat(7, 1fr); gap: 3px; user-select: none; }
+.hk-dp-w { text-align: center; font-size: 11px; font-weight: 600; color: var(--muted); padding: 2px 0 4px; }
+.hk-dp-d, .hk-dp-m { border: 1px solid transparent; border-radius: 8px; background: none; font: inherit; color: var(--text); cursor: pointer; }
+.hk-dp-d { height: 34px; font-size: 13px; }
 .hk-dp-months { display: grid; grid-template-columns: repeat(3, 1fr); gap: 6px; }
 .hk-dp-m { height: 44px; font-size: 14px; }
-.hk-dp-d:hover, .hk-dp-m:hover { background: var(--head, #f3f4f6); }
-.hk-dp-d.today, .hk-dp-m.today { border-color: var(--accent); }
-.hk-dp-d.on, .hk-dp-m.on { background: var(--accent); border-color: var(--accent); color: #fff; font-weight: 600; }
-.hk-dp-foot { display: flex; justify-content: flex-end; margin-top: 10px; padding-top: 10px; border-top: 1px solid var(--border); }
+.hk-dp-d:hover, .hk-dp-m:hover { background: var(--accent-soft); color: var(--accent); }
+.hk-dp-d.out { color: var(--muted); opacity: .6; }
+.hk-dp-d.today, .hk-dp-m.today { border-color: var(--border); font-weight: 700; }
+.hk-dp-d.on, .hk-dp-m.on { background: var(--accent); border-color: var(--accent); color: #fff; font-weight: 700; opacity: 1; }
+.hk-dp-foot { display: flex; align-items: center; justify-content: space-between; gap: 8px; margin-top: 10px; padding-top: 10px; border-top: 1px solid var(--line); }
+.hk-dp-link { padding: 0; border: 0; background: none; font: inherit; font-size: 13px; font-weight: 600; color: var(--accent); cursor: pointer; }
 @media (prefers-reduced-motion: reduce) { .hk-dp-pop { animation: none; } .hk-dp-caret { transition: none; } }
 .hk-t-date .pill { background: var(--surface); }
 .hk-t-bar .hk-dsearch { width: 16rem; max-width: 100%; }
@@ -1498,9 +1772,6 @@ button.hk-dp-title { cursor: pointer; } button.hk-dp-title:hover { background: v
 .hk-dayhead { padding: 0; border: 0; background: none; font: inherit; font-weight: 600; color: var(--text); cursor: pointer; }
 .hk-dayhead:hover { color: var(--accent); text-decoration: underline; }
 .hk-todaytag { margin-left: 4px; font-size: 10px; padding: 0 6px; }
-.hk-cnt { display: inline-block; min-width: 2.125rem; padding: 3px 0; border-radius: 0.5rem; border: 1px solid var(--border); background: var(--surface); font-weight: 600; text-align: center; }
-.hk-cnt.half { background: var(--amber-soft); border-color: var(--amber); color: var(--amber); }
-.hk-names { display: block; margin-top: 4px; color: var(--muted); font-size: 11.5px; line-height: 1.3; text-align: left; }
 .hk-foot { text-align: center; }
 .hk-grid tfoot td { font-weight: 600; background: var(--hover); border-top: 1px solid var(--border); }
 .hk-grid tfoot tr:first-child td { border-bottom: 1px solid var(--line); }

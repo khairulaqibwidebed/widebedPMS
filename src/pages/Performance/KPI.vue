@@ -78,7 +78,7 @@
               </div>
 
               <template v-if="!['approved', 'rejected', 'done'].includes(mySub(a.id)?.status)">
-                <div class="field"><label>Your completed date</label><input class="input" type="date" v-model="drafts[a.id].completionTimestamp"></div>
+                <div class="field"><label>Your completed date</label><DateInput v-model="drafts[a.id].completionTimestamp" /></div>
                 <div class="field"><label>Self-rating (1–5)</label>
                   <RatingPicker variant="buttons" v-model="drafts[a.id].selfRating" label="Self-rating" />
                   <span class="kpi-muted" style="font-size:12px; display:block; margin-top:6px;" v-if="suggestion(a) != null">Deadline-based suggestion: {{ suggestion(a) }} — you still choose your own rating.</span>
@@ -358,6 +358,7 @@ import { avatarSrc, initialOf, roleColor } from '@/lib/avatars.js';
 import { computeResult } from '@/lib/performance/results.js';
 import { listStaff } from '@/lib/agreements/data.js';
 import { isCohOnly } from '@/lib/performance/calc.js';
+import DateInput from '@/components/DateInput.vue';
 
 const session = useSession();
 // KPI review, rating and discussions: Directors only. can('performance.edit') doesn't grant it; firestore.rules agrees.

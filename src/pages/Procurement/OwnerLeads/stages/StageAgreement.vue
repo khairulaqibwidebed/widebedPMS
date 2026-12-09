@@ -66,7 +66,7 @@
       </div>
       <p class="help ag-miss" v-if="!d.agreement.signed && missing.length">{{ `Before Signed, add ${missing.join(', ')}.` }}</p>
       <div class="ag-more" v-if="d.agreement.signed">
-        <div class="field" style="margin:0;max-width:220px"><label for="agDate">Date signed</label><input class="input" id="agDate" type="date" v-model="d.agreement.date"></div>
+        <div class="field" style="margin:0;max-width:220px"><label for="agDate">Date signed</label><DateInput id="agDate" v-model="d.agreement.date" /></div>
         <p class="help" style="margin:8px 0 0" v-if="saved.agreement.skipped && !saved.agreement.signed">{{ `It will be recorded as signed during ${STAGES[currentKeyOf(saved)].label}.` }}</p>
       </div>
       <div class="ag-more amber" v-else-if="d.agreement.skipped">
@@ -94,9 +94,10 @@ import { STATES, stateOf, propertyLabel } from '@/lib/states.js';
 import { jointName } from '@/lib/portfolio-data.js';
 import OptionPicker from '@/components/OptionPicker.vue';
 import FormField from '@/components/FormField.vue';
+import DateInput from '@/components/DateInput.vue';
 
 export default {
-  components: { OptionPicker, FormField },
+  components: { DateInput, OptionPicker, FormField },
   props: { d: { type: Object, required: true }, c: { type: Object, required: true }, saved: { type: Object, required: true }, portfolio: { type: Object, default: null },
     properties: { type: Array, default: () => [] }, owners: { type: Array, default: () => [] }, canEdit: Boolean, canSeeContact: Boolean, canAddPortfolio: Boolean,
     busy: Boolean, dirty: Boolean, n: { type: Number, default: 1 } },

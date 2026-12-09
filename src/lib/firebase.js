@@ -121,6 +121,12 @@ async function branchProperties(uid, p) {
 // (branches/{id}.autoRoles, Branch Management > Staff) or they have "Always give all properties" for it (users/{uid}.autoBranches).
 // At sign-in the new ones are added to their own list, one save per branch with autoFrom = that branch (rules Draft 1.45).
 // Only adds. Each save is awaited because the rules read users/{uid}.properties; a refused one is left out.
+// 8 Dec 2026 (Khairul): ids whose property is gone are left out, so a deleted property's id left on a branch is never
+// handed out again (testtingg333). Only a clear "not found" drops an id; a refused read (Housekeeping, Maintenance) keeps it.
+export async function liveProperties(ids) {
+  const ok = await Promise.all((ids || []).map(id => getDoc(doc(db, 'properties', id)).then(s => s.exists(), () => true)));
+  return (ids || []).filter((_, i) => ok[i]);
+}
 async function autoProperties(uid, p) {
   let list = Array.isArray(p.properties) ? p.properties.filter(Boolean) : [];
   const mine = Array.isArray(p.branches) ? p.branches.filter(Boolean) : [];
@@ -129,7 +135,8 @@ async function autoProperties(uid, p) {
   for (const s of snaps) {
     const b = s?.exists() ? s.data() : null;
     if (!b || b.active === false || !((b.autoRoles || []).includes(p.role) || (p.autoBranches || []).includes(s.id))) continue;
-    const add = (b.propertyIds || []).filter(id => id && !list.includes(id) && !testing.includes(id));
+    let add = (b.propertyIds || []).filter(id => id && !list.includes(id) && !testing.includes(id));
+    if (add.length) add = await liveProperties(add);
     if (!add.length) continue;
     const next = [...list, ...add].sort();
     try { await updateDoc(doc(db, 'users', uid), { properties: next, autoFrom: s.id }); list = next; }

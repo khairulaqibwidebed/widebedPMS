@@ -51,7 +51,7 @@
             <input class="input" id="cAmt" type="number" min="0.01" step="0.01" v-model="f.amount" placeholder="e.g. 45.50"></div>
         </div>
         <div class="field"><label for="cDate" class="req">Date you spent it</label>
-          <input class="input" id="cDate" type="date" :max="todayIso()" v-model="f.date"></div>
+          <DateInput id="cDate" :max="todayIso()" v-model="f.date" /></div>
         <div class="field"><label for="cWhy" class="req">Description</label>
           <textarea class="input" id="cWhy" rows="3" maxlength="1000" v-model="f.description" placeholder="e.g. Grab to Cyberjaya for the Villa X handover"></textarea></div>
         <div class="field"><label class="req">Receipt(s)</label>
@@ -99,12 +99,13 @@ import { friendlyError } from '@/lib/finance-data.js';
 import { rm, dmy } from '@/lib/format.js';
 import { useSession } from '@/stores/session.js';
 import { liveMixin } from '@/lib/use-live.js';
+import DateInput from '@/components/DateInput.vue';
 
 const me = useSession();
 const blank = () => ({ type: '', amount: '', date: '', description: '', receiptsLink: '' });
 
 export default {
-  components: { DriveFiles, SalaryAdvance },
+  components: { DateInput, DriveFiles, SalaryAdvance },
   mixins: [liveMixin],
   // 4 Dec 2026: the New claim popup comes back after a reload or update (lib/drafts.js). Receipts already uploaded stay in
   // the claim's Drive folder (same newId), so the box lists them again (restored).

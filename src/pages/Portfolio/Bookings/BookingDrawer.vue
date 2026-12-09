@@ -50,8 +50,8 @@
         </template>
         <p class="help" v-else>Guest details are private: seen only with Bookings Full access.</p>
         <div class="form-sec">Stay</div>
-        <div class="field"><label>Check in</label><input class="input" id="bkIn" type="date" v-model="bk.f.arrival" :disabled="!editable"></div>
-        <div class="field"><label>Check out</label><input class="input" id="bkOut" type="date" v-model="bk.f.departure" :disabled="!editable"></div>
+        <div class="field"><label>Check in</label><DateInput id="bkIn" v-model="bk.f.arrival" :disabled="!editable" /></div>
+        <div class="field"><label>Check out</label><DateInput id="bkOut" v-model="bk.f.departure" :disabled="!editable" /></div>
         <div class="field" v-if="isLong"><label>Monthly rent (RM)</label><input class="input" type="number" step="0.01" min="0" v-model="bk.f.rent" :disabled="!editable"></div>
         <!-- 25 Nov 2026 (Khairul): one night past a whole month or year (a 31-day month) goes into the last month at the same rent -->
         <label class="xn-tgl" v-if="isLong"><span class="tgl"><input type="checkbox" role="switch" v-model="bk.f.extraNight" :disabled="!editable" aria-label="Last night is part of the month"><span class="tgl-track"></span></span>
@@ -106,9 +106,9 @@
         <template v-if="bk.hasPrivate">
           <div class="form-sec">Door passcodes</div>
           <div class="field"><label>Main door passcode</label><input class="input" v-model="bk.f.mainDoorPasscode" :disabled="!editable"></div>
-          <div class="field"><label>Expires</label><input class="input" type="date" v-model="bk.f.currentExpiryDate" :disabled="!editable"></div>
+          <div class="field"><label>Expires</label><DateInput v-model="bk.f.currentExpiryDate" :disabled="!editable" /></div>
           <div class="field"><label>Next passcode</label><input class="input" v-model="bk.f.nextDoorPasscode" :disabled="!editable"></div>
-          <div class="field"><label>Next expires</label><input class="input" type="date" v-model="bk.f.nextExpiryDate" :disabled="!editable"></div>
+          <div class="field"><label>Next expires</label><DateInput v-model="bk.f.nextExpiryDate" :disabled="!editable" /></div>
         </template>
         </div>
         <!-- 2 Dec 2026 (Khairul): tenant portal login (PMS-Assist); loads only when the tab is opened -->
@@ -238,8 +238,8 @@
               <template v-else>
                 <div class="ub-line" v-for="l in billEd.lines" :key="l.kind">
                   <span>{{ kindLabel(l.kind) }}</span>
-                  <input class="input" type="date" v-model="l.from" :aria-label="`${kindLabel(l.kind)} from`">
-                  <input class="input" type="date" v-model="l.to" :aria-label="`${kindLabel(l.kind)} to`">
+                  <DateInput v-model="l.from" :aria-label="`${kindLabel(l.kind)} from`" />
+                  <DateInput v-model="l.to" :aria-label="`${kindLabel(l.kind)} to`" />
                   <input class="input" type="number" min="0" step="0.01" placeholder="0.00" v-model="l.amount" :aria-label="`${kindLabel(l.kind)} amount (RM)`">
                 </div>
                 <div class="field"><label class="req" for="ubWhy">Reason for the change</label><input class="input" id="ubWhy" v-model="billEd.reason" placeholder="e.g. Wrong water amount"></div>
@@ -272,10 +272,10 @@
         <div class="confirm-box et-box" v-if="terminating">
           <div class="form-sec" style="margin-top:0">Early termination</div>
           <div class="et-grid">
-            <div class="field"><label for="etDate" class="req">Move-out date</label><input class="input" type="date" id="etDate" v-model="term.date" :min="nextDay(bk.arrival)" :max="prevDay(bk.departure)"></div>
+            <div class="field"><label for="etDate" class="req">Move-out date</label><DateInput id="etDate" v-model="term.date" :min="nextDay(bk.arrival)" :max="prevDay(bk.departure)" /></div>
             <div class="field"><label for="etType" class="req">Type</label>
               <select class="input" id="etType" v-model="term.type"><option value="" disabled>Choose…</option><option value="notice">With notice (tenant gave notice)</option><option value="sudden">Sudden (no notice)</option></select></div>
-            <div class="field" v-if="term.type === 'notice'"><label for="etNoticeDate" class="req">Notice given on</label><input class="input" type="date" id="etNoticeDate" v-model="term.noticeDate" :max="term.date || undefined"></div>
+            <div class="field" v-if="term.type === 'notice'"><label for="etNoticeDate" class="req">Notice given on</label><DateInput id="etNoticeDate" v-model="term.noticeDate" :max="term.date || undefined" /></div>
           </div>
           <div class="field"><label for="etWhy" class="req">Reason</label><textarea class="input" id="etWhy" rows="2" v-model="term.reason" placeholder="e.g. Tenant relocating for work"></textarea></div>
           <div class="field"><label for="etFiles">Tenant's notice (images, optional)</label>
@@ -338,6 +338,7 @@ import { uploadForLink } from '@/lib/drive.js';
 import { loadAllBookings, guestNames, forgetBookings } from '@/lib/booking-search.js';
 import { writeBatch, deleteField } from 'firebase/firestore';
 import { audit } from '@/lib/finance-data.js';
+import DateInput from '@/components/DateInput.vue';
 
 const me = useSession();
 const PRIV = ['name', 'phone', 'email', 'icPassport', 'mainDoorPasscode', 'currentExpiryDate', 'nextDoorPasscode', 'nextExpiryDate'];
@@ -362,7 +363,7 @@ export default {
     booking: { type: Object, required: true },   // the row from the bookings list
     acc: { type: Object, required: true }
   },
-  components: { InvoiceDialog, FileViewer, OptionPicker, DriveFiles, FormulaInfo, TenantPortalBox },
+  components: { DateInput, InvoiceDialog, FileViewer, OptionPicker, DriveFiles, FormulaInfo, TenantPortalBox },
   emits: ['close', 'saved', 'deleted', 'patched'],
   // 4 Dec 2026 (lib/drafts.js): after a reload or update the open tab and anything typed (details, reason, cancel, end of
   // tenancy, refund) come back. Files picked for the end of tenancy are not kept. If the booking was saved by someone else
