@@ -16,7 +16,7 @@
 import { db, ROLE_LABEL } from '@/lib/firebase.js';
 import { collection, doc, getDoc, getDocs, query, where, writeBatch, serverTimestamp } from 'firebase/firestore';
 import { audit } from '@/lib/finance-data.js';
-import { notifyUser, notifyRole } from '@/services/notificationService.js';
+import { notifyUser, notifyRole, notifyGroup } from '@/services/notificationService.js';
 import { DEFAULT_CFG, weekday, daysBetween, holidayFor } from './attendance.js';
 
 // The five the attendance app 1.5.0 knows. KEEP IN STEP WITH builtInLeaveTypes() in firestore.rules.
@@ -233,7 +233,8 @@ export async function applyLeave({ me, type, from, to, halfDay, note, days }) {
   const message = `${data.name} asked for ${typeLabel(type)} leave: ${rangeText(data)} (${daysText(days)}).${data.note ? ` Note: ${data.note}` : ''}`;
   const tell = [notifyRole({ recipientRole: 'hr', title: 'Leave request', message, type: 'attendance', link: LEAVE_LINK_HR, refId: ref.id })];
   // Nobody answers their own: when HR asks, the Directors are told too.
-  if (me.role === 'hr') tell.push(notifyRole({ recipientRole: 'director', title: 'Leave request', message, type: 'attendance', link: LEAVE_LINK_HR, refId: ref.id }));
+  // 9 Dec 2026: Directors and the Branch Directors of the person's branch
+  if (me.role === 'hr') tell.push(notifyGroup({ roles: ['director'], branchOf: me.user.uid, title: 'Leave request', message, type: 'attendance', link: LEAVE_LINK_HR, refId: ref.id }));
   await Promise.allSettled(tell);
   return ref.id;
 }
@@ -244,6 +245,10 @@ export async function withdrawLeave(req, me) {
   b.update(doc(db, 'attendanceLeave', req.id), { status: 'withdrawn', updatedAt: serverTimestamp() });
   audit(b, me, { action: 'leave.withdraw', entity: `attendanceLeave/${req.id}`, changes: [{ field: 'status', from: 'pending', to: 'withdrawn' }] });
   await b.commit();
+  // 9 Dec 2026: whoever would have answered it is told (HR; the Directors too when HR asked)
+  const message = `${req.name || meName(me)} withdrew their ${typeLabel(req.type)} leave request: ${rangeText(req)} (${daysText(req.days)}).`;
+  await Promise.allSettled([notifyRole({ recipientRole: 'hr', title: 'Leave request withdrawn', message, type: 'attendance', link: LEAVE_LINK_HR, refId: req.id }),
+    ...(me.role === 'hr' ? [notifyGroup({ roles: ['director'], branchOf: me.user.uid, title: 'Leave request withdrawn', message, type: 'attendance', link: LEAVE_LINK_HR, refId: req.id })] : [])]);
 }
 
 // ---------- HR / Directors: answer, cancel, add ----------

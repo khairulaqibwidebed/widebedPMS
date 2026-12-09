@@ -575,6 +575,8 @@ export default {
       // Marketing is told once: when the money is in and Operations Setup is done (an older Marketing task counts as told)
       const ready = x => paidOf(x) && setupDoneOf(x);
       const tellMk = ready(this.d) && !ready(this.saved) && !this.d.marketing.notifiedAt && !this.d.marketing.taskId;
+      // 9 Dec 2026 (Khairul): Marketing checklist finished with this save: Operations and Procurement are told
+      const mkDone = stageDoneOf(this.d, 'marketing') && !stageDoneOf(this.saved, 'marketing');
       const keepMk = clone(this.d.marketing);
       if (tellMk) Object.assign(this.d.marketing, { notifiedAt: nowIso(), notifiedByName: useSession().name });
       this.busy = true; this.formError = '';
@@ -599,6 +601,9 @@ export default {
         }
         if (signing) this.okMsg += await this.portfolioStep();
         if (tellMk) this.okMsg += await this.tellMarketing();
+        if (mkDone) await Promise.allSettled(['operations', 'procurement'].map(recipientRole => notifyRole({ recipientRole, type: 'listing', refId: this.l.id,
+          link: listingLink(this.l.id), title: `Marketing done: ${this.l.id}`, message: `${useSession().name || 'Marketing'} finished the marketing checklist for ${placeOf(this.d)}. It can go Live.` })))
+          .then(r => r.forEach(x => { if (x.status === 'rejected') console.error('Notification failed:', x.reason); }));
         this.busy = false;
         return true;
       } catch (e) { this.formError = errText(e, 'save the listing'); }

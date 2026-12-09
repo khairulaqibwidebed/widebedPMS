@@ -47,6 +47,14 @@ let lastOutside = null;      // the last element focused outside every popup (th
 const openers = new Map();   // popup -> what had the focus when it opened
 let open = new Set();
 
+// On a phone (touch screen), focus the popup box itself, never a field: a focused field pops the keyboard up over half the popup.
+function focusBox(root) {
+  if (!root || !matchMedia('(pointer: coarse)').matches) return false;
+  const box = root.querySelector('[role="dialog"]') || root;
+  if (!box.hasAttribute('tabindex')) box.setAttribute('tabindex', '-1');
+  box.focus({ preventScroll: true });
+  return true;
+}
 function sync() {
   const now = new Set(openDialogs());
   for (const root of now) if (!open.has(root)) {
@@ -58,12 +66,7 @@ function sync() {
     // On a phone, focus the popup box itself: focusing a field would pop the keyboard up over half the popup.
     setTimeout(() => {
       if (!shown(root) || root.contains(document.activeElement)) return;
-      if (matchMedia('(pointer: coarse)').matches) {
-        const box = root.querySelector('[role="dialog"]') || root;
-        if (!box.hasAttribute('tabindex')) box.setAttribute('tabindex', '-1');
-        box.focus({ preventScroll: true });
-        return;
-      }
+      if (focusBox(root)) return;
       const f = focusables(root), first = f.find(x => x.matches('[autofocus]')) || f.find(x => x.matches('input, select, textarea')) || f[0];
       first?.focus({ preventScroll: true });
     }, 60);
@@ -75,9 +78,38 @@ function sync() {
     const a = document.activeElement;
     const lost = !a || a === document.body || !a.isConnected || root.contains(a);
     if (lost && back?.isConnected && shown(back) && !now.size) back.focus({ preventScroll: true });
-    else if (lost && now.size) { const t = topDialog(); focusables(t)[0]?.focus({ preventScroll: true }); }
+    // 9 Dec 2026: a popup opened from another popup (Issues: More > Edit ticket) got its first field focused here when the
+    // menu closed, which opened the phone keyboard. Phones now focus the popup box instead, as on open.
+    else if (lost && now.size) { const t = topDialog(); if (!focusBox(t)) focusables(t)[0]?.focus({ preventScroll: true }); }
   }
   open = now;
+  holdBack(now.size);
+}
+
+// 9 Dec 2026 (Khairul): the phone's Back button (and the browser's) closes the top popup instead of leaving the page.
+// While any popup is open there is one extra history entry on the same address. Back removes it: we then press Escape for
+// the top popup, so it closes the way Escape does (a form with changes still asks first). A popup still open after that
+// gets a new entry. Closed with its own buttons, the entry is taken back quietly. The router never sees these steps.
+let held = false, quiet = false;
+function holdBack(n) {
+  if (n && !held) {
+    held = true;
+    history.pushState({ ...(history.state || {}), popup: 1 }, '', location.href);
+  } else if (!n && held) {
+    held = false;
+    // Only when our entry is still the current one (a link in the popup may have moved to another page already)
+    if (history.state?.popup) { quiet = true; history.back(); }
+  }
+}
+function onBack(e) {
+  if (quiet) { quiet = false; e.stopImmediatePropagation(); return; }
+  if (!held) return;
+  held = false;
+  e.stopImmediatePropagation();
+  if (!topDialog()) return;
+  window.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true }));
+  // Still open (it asked first, or it has no Escape): hold Back again
+  setTimeout(() => { if (openDialogs().length) holdBack(openDialogs().length); }, 250);
 }
 
 export function startDialogs() {
@@ -95,6 +127,8 @@ export function startDialogs() {
     else if (e.shiftKey && at === first) { e.preventDefault(); last.focus(); }
     else if (!e.shiftKey && at === last) { e.preventDefault(); first.focus(); }
   });
+  // Capture: runs before the router's own Back handler, so closing a popup never changes the page
+  window.addEventListener('popstate', onBack, true);
   let queued = false;
   // A short timer, not requestAnimationFrame: that one pauses in background tabs, and popups can open there too
   const later = () => { if (queued) return; queued = true; setTimeout(() => { queued = false; sync(); }, 16); };

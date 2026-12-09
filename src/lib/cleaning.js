@@ -28,6 +28,20 @@ import { collection, doc, getDoc, getDocs, setDoc, updateDoc, addDoc, query, whe
 import { db } from '@/lib/firebase.js';
 import { audit } from '@/lib/finance-data.js';
 import { myDay } from '@/lib/maintenance.js';
+import { notifyUser, notifyGroup } from '@/services/notificationService.js';
+import { MY_TASKS_PATH } from '@/lib/cleaning-access.js';
+
+// 9 Dec 2026 (Khairul): housekeeping notifications. Best effort: never blocks or undoes a save.
+const quietly = p => p.catch(e => console.warn('Notification not sent:', e));
+const shortDay = d => { const M = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec']; return /^\d{4}-\d{2}-\d{2}$/.test(d || '') ? `${+d.slice(8, 10)} ${M[+d.slice(5, 7) - 1]}` : d || ''; };
+// One person's duty that day, as text ("Cove Suites (Morning), Robertson (Full day)"), to compare and show
+const dutyText = (entries, uid) => entries.filter(e => e.uid === uid)
+  .map(e => `${e.propertyName || 'a property'} (${e.shift === 'full' || !e.shift ? 'Full day' : e.shift}${e.units?.length ? ', ' + e.units.length + ' unit' + (e.units.length > 1 ? 's' : '') : ''})`).sort().join(', ');
+// Who's duty changed between two lists of entries: [{ uid, before, after }]
+function dutyChanges(oldList, newList) {
+  const uids = [...new Set([...oldList, ...newList].map(e => e.uid))];
+  return uids.map(uid => ({ uid, before: dutyText(oldList, uid), after: dutyText(newList, uid) })).filter(x => x.before !== x.after);
+}
 
 export { HK_PATH, CR_PATH, MY_TASKS_PATH, canHousekeeping, isHousekeeper } from '@/lib/cleaning-access.js';
 export { myDay };
@@ -170,22 +184,47 @@ export async function loadRoster(days) {
 }
 const cleanEntry = e => ({ uid: String(e.uid), name: String(e.name || '').slice(0, 120), propertyId: String(e.propertyId), propertyName: String(e.propertyName || '').slice(0, 120), shift: String(e.shift || 'full').slice(0, 20),
   units: Array.isArray(e.units) ? [...new Set(e.units.map(String))].slice(0, 100) : [] });
-// Replace one day's list
-export async function saveRosterDay(date, entries, me) {
+// Replace one day's list. 9 Dec 2026: the staff whose duty changed (today or later) are told; tell: false = the caller does it
+// (Copy last week sends one message per person). Returns the changes [{ uid, before, after }].
+export async function saveRosterDay(date, entries, me, { tell = true } = {}) {
   const list = entries.filter(e => e.uid && e.propertyId).map(cleanEntry);
   if (list.length > 200) throw new Error('200 entries a day at most.');
+  const old = date >= myDay() ? await getDoc(doc(db, 'housekeepingRoster', date)).then(s => (s.exists() && Array.isArray(s.data().entries) ? s.data().entries : [])).catch(() => []) : null;
   await setDoc(doc(db, 'housekeepingRoster', date), { date, entries: list, updatedBy: me.user.uid, updatedByName: (me.name || '').slice(0, 120), updatedAt: serverTimestamp() });
+  const changes = old ? dutyChanges(old, list).filter(c => c.uid !== me.user.uid).map(c => ({ ...c, date })) : [];
+  if (tell) tellDuties(changes, me);
+  return changes;
+}
+// Tell each person once about their duty changes (one day: the details; several days: the days). changes = [{ uid, date, before, after }]
+export function tellDuties(changes, me) {
+  const by = {};
+  for (const c of changes) (by[c.uid] = by[c.uid] || []).push(c);
+  for (const [uid, list] of Object.entries(by)) {
+    const who = me.name || 'Operations';
+    if (list.length === 1) {
+      const c = list[0], day = shortDay(c.date);
+      quietly(notifyUser({ recipientUid: uid, type: 'cleaning', link: MY_TASKS_PATH, refId: c.date,
+        title: !c.after ? `Duty removed: ${day}` : !c.before ? `New duty: ${day}` : `Duty changed: ${day}`,
+        message: !c.after ? `${who} took you off duty on ${day} (was ${c.before}).` : `${day}: ${c.after}.${c.before ? ' Was ' + c.before + '.' : ''} Changed by ${who}.` }));
+    } else {
+      const days = [...new Set(list.map(c => c.date))].sort();
+      quietly(notifyUser({ recipientUid: uid, type: 'cleaning', link: MY_TASKS_PATH, refId: days[0],
+        title: `Duty changed on ${days.length} days`, message: `${who} changed your duty on ${days.map(shortDay).join(', ')}. Open My Cleaning Tasks for the details.`.slice(0, 600) }));
+    }
+  }
 }
 // Copy the week before into this week, only into days that are still empty. Returns how many days were filled.
 export async function copyWeek(fromMonday, toMonday, me) {
   const src = await loadRoster(weekOf(fromMonday)), dst = await loadRoster(weekOf(toMonday));
   let n = 0;
+  const all = [];
   for (let i = 0; i < 7; i++) {
     const from = addDays(fromMonday, i), to = addDays(toMonday, i);
     if ((dst[to] || []).length || !(src[from] || []).length) continue;
-    await saveRosterDay(to, src[from], me);
+    all.push(...await saveRosterDay(to, src[from], me, { tell: false }));
     n++;
   }
+  tellDuties(all, me);   // 9 Dec 2026: one message per person for the whole week
   return n;
 }
 
@@ -251,6 +290,13 @@ export async function assignRequest(r, { uid, name, date, slotId, typeId }, cfg,
     assignedBy: me.user.uid, assignedByName: (me.name || '').slice(0, 120), assignedAt: serverTimestamp(),
     date, slotId: slot.id, slotLabel: slot.label, slotTime: slot.time || '', typeId: type.id, typeLabel: type.label, points: Number(type.points) || 0, ...by(me)
   });
+  // 9 Dec 2026: the housekeeper it was taken from is told; the same housekeeper is told when the day or session moved
+  // (the new housekeeper is told by the Requests page)
+  const was = r.status === 'assigned' ? r.assignedUid : '';
+  if (was && was !== me.user.uid && was !== uid) quietly(notifyUser({ recipientUid: was, type: 'cleaning', link: MY_TASKS_PATH, refId: r.id,
+    title: `Cleaning moved: ${r.unitCode || ''}`.trim(), message: `${me.name || 'Operations'} gave the cleaning on ${shortDay(r.date)} (${r.slotLabel || ''}) to someone else. It is no longer yours.` }));
+  else if (was && was === uid && was !== me.user.uid && (date !== r.date || slot.id !== r.slotId)) quietly(notifyUser({ recipientUid: was, type: 'cleaning', link: MY_TASKS_PATH, refId: r.id,
+    title: `Cleaning moved: ${r.unitCode || ''}`.trim(), message: `${r.propertyName || ''}: now ${shortDay(date)} (${slot.label || ''}), was ${shortDay(r.date)} (${r.slotLabel || ''}).` }));
 }
 // Reject (with a reason the tenant sees) or cancel
 export async function closeRequest(r, status, reason, me) {
@@ -260,6 +306,9 @@ export async function closeRequest(r, status, reason, me) {
   await updateDoc(doc(db, 'cleaningRequests', r.id), {
     status, rejectReason: why.slice(0, 300), closedBy: me.user.uid, closedByName: (me.name || '').slice(0, 120), closedAt: serverTimestamp(), ...by(me)
   });
+  // 9 Dec 2026: the housekeeper it was given to is told
+  if (r.status === 'assigned' && r.assignedUid && r.assignedUid !== me.user.uid) quietly(notifyUser({ recipientUid: r.assignedUid, type: 'cleaning', link: MY_TASKS_PATH, refId: r.id,
+    title: `Cleaning cancelled: ${r.unitCode || ''}`.trim(), message: `${me.name || 'Operations'} cancelled the cleaning on ${shortDay(r.date)} (${r.slotLabel || ''}).${why ? ' Reason: ' + why.slice(0, 200) : ''}` }));
 }
 // Done: by the housekeeper it was assigned to, or by Operations for them. The points go to the assigned housekeeper.
 // cashPhoto (2 Dec 2026): the Drive folder of the housekeeper's photo of a cash payment (rules Draft 1.33)
@@ -269,6 +318,9 @@ export async function markDone(r, note, me, cashPhoto = '') {
     status: 'done', doneBy: me.user.uid, doneByName: (me.name || '').slice(0, 120), doneAt: serverTimestamp(), doneNote: String(note || '').trim().slice(0, 300),
     ...(cashPhoto ? { cashPhoto: String(cashPhoto).slice(0, 300) } : {}), ...by(me)
   });
+  // 9 Dec 2026: Operations with that property are told when the housekeeper marks it done
+  if (me.user.uid === r.assignedUid) quietly(notifyGroup({ roles: ['operations'], propertyId: r.propertyId || null, type: 'cleaning', link: '/Operations/housekeeping/requests', refId: r.id,
+    title: `Cleaning done: ${r.unitCode || ''}`.trim(), message: `${me.name || 'The housekeeper'} finished the cleaning at ${r.propertyName || 'the property'} (${shortDay(r.date)}, ${r.slotLabel || ''}).${cashPhoto ? ' Cash collected (photo uploaded).' : ''}` }));
 }
 
 // ---------- Sessions per property (hkCapacity) ----------

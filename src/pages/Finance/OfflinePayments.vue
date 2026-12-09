@@ -544,7 +544,7 @@ import DriveFiles from '@/components/DriveFiles.vue';
 import { loadProperties, loadUnits, audit, friendlyError, loadXlsxLib, download, toCSV } from '@/lib/finance-data.js';
 import MonthPicker from '@/components/MonthPicker.vue';
 import BookedDateField from '@/components/BookedDateField.vue';
-import { notifyRole, notifyUser } from '@/services/notificationService.js';
+import { notifyGroup, notifyUser } from '@/services/notificationService.js';
 import { monthOffset, monthName } from '@/lib/format.js';
 import ComboInput from '@/components/ComboInput.vue';
 import { payCounts, rentalParts } from '@/lib/booking-pay.js';
@@ -805,11 +805,16 @@ export default {
       this.from = `${this.month}-01`; this.to = `${this.month}-${String(new Date(y, m, 0).getDate()).padStart(2, '0')}`;
     },
     async tellOperations(p) {
-      try { await notifyRole({ recipientRole: 'operations', type: 'payment', refId: p.id, link: '/Finance/offline-payments', title: 'Offline payment with no receipt',
+      try { await notifyGroup({ roles: ['operations'], propertyId: p.propertyId || null, type: 'payment', refId: p.id, link: '/Finance/offline-payments', title: 'Offline payment with no receipt',
         message: `RM ${Number(p.amount || 0).toFixed(2)} from ${p.guest}${p.unitCode ? ' (' + p.unitCode + ')' : ''} on ${p.date} has no receipt. Please add the details.` }); } catch (e) { console.error('Operations notification failed', e); }
     },
+    // 9 Dec 2026 (Khairul): a new payment waiting to be checked: people who can edit Offline Payments and have the property
+    async tellNew(p, who) {
+      try { await notifyGroup({ perm: 'offlinePayments.edit', propertyId: p.propertyId || null, type: 'payment', refId: p.id, link: '/Finance/offline-payments', title: 'New offline payment to check',
+        message: `${who} added RM ${Number(p.amount || 0).toFixed(2)} from ${p.guest}${p.unitCode ? ' (' + p.unitCode + ')' : ''}${p.propertyName ? ', ' + p.propertyName : ''} on ${p.date}. Please check it.` }); } catch (e) { console.error('Notification failed', e); }
+    },
     async tellFinance(p, who) {
-      try { await notifyRole({ recipientRole: 'finance', type: 'payment', refId: p.id, link: '/Finance/offline-payments', title: 'Offline payment changed from Unknown to Edited',
+      try { await notifyGroup({ perm: 'offlinePayments.edit', propertyId: p.propertyId || null, type: 'payment', refId: p.id, link: '/Finance/offline-payments', title: 'Offline payment changed from Unknown to Edited',
         message: `${who} filled in the details. Status changed from Unknown to Edited. RM ${Number(p.amount || 0).toFixed(2)} payment from ${p.guest}${p.unitCode ? ' (' + p.unitCode + ')' : ''}. Please check it.` }); } catch (e) { console.error('Accounting notification failed', e); }
     },
     // Live (6 Nov 2026): new payments and status changes show without a refresh (newest 500, as before).
@@ -1102,6 +1107,11 @@ export default {
         }
         await batch.commit();
         this.open = false; toast('Changes saved');
+        // One notice per property in the group (9 Dec 2026)
+        if (f.status === 'Pending') for (const pid of [...new Set(rows.map(r => r.propertyId))]) {
+          const mine = rows.filter(r => r.propertyId === pid);
+          this.tellNew({ id: this.newId, amount: mine.reduce((t, r) => t + (Number(this.rowTotal(r)) || 0), 0), guest: f.guest.trim(), unitCode: mine.map(r => r.unitCode).filter(Boolean).join(', ').slice(0, 120), date: f.date, propertyId: pid, propertyName: this.properties.find(x => x.id === pid)?.name || '' }, me.name);
+        }
         this.done = `${rows.length} offline payment${rows.length === 1 ? '' : 's'} submitted as ${f.status} for group ${this.groupNo(f.groupId)} (${money(this.groupTotal)}).`;
         await this.load();
       } catch (e) { this.formError = e.code === 'permission-denied' ? 'Firestore refused this. Utilities or Charges need the latest security rules (Draft 1.11 or later) published, and the Offline Payments Edit tick.' : friendlyError(e, 'save the payments'); this.showError('newErr'); }
@@ -1219,7 +1229,8 @@ export default {
           ...(linked ? [['bookingNo', f.bookingNo], ['forMonth', forMonth]] : []), ...(parts ? [['parts', this.partsText({ parts })], ['utilities', alloc.map(x => `${x.billId} ${x.amount.toFixed(2)}`).join(', ')]] : [])].filter(([, v]) => v !== '').map(([field, v]) => ({ field, old: null, new: v })) });
         await batch.commit();
         this.open = false; toast('Changes saved'); this.done = 'Offline payment submitted as ' + f.status + '.';
-        if (f.status === 'Unknown') this.tellOperations({ id: ref.id, amount: total, guest: f.guest.trim(), unitCode: f.unitCode, date: f.date });
+        if (f.status === 'Unknown') this.tellOperations({ id: ref.id, amount: total, guest: f.guest.trim(), unitCode: f.unitCode, date: f.date, propertyId: f.propertyId });
+        if (f.status === 'Pending') this.tellNew({ id: ref.id, amount: total, guest: f.guest.trim(), unitCode: f.unitCode, date: f.date, propertyId: f.propertyId, propertyName: prop?.name || '' }, me.name);
         await this.load();
       } catch (e) { this.formError = e.code === 'permission-denied' ? 'Firestore refused this. The latest security rules (Draft 1.03: offline payments and utility bills) need to be published first.' : friendlyError(e, 'save the payment'); this.showError('newErr'); }
       this.busy = false;
@@ -1247,6 +1258,7 @@ export default {
           .filter(([, v]) => v !== '').map(([field, v]) => ({ field, old: null, new: v })) });
         await batch.commit();
         this.open = false; toast('Changes saved'); this.done = 'Personal payment submitted as ' + f.status + '.';
+        if (f.status === 'Pending') this.tellNew({ id: ref.id, amount, guest: f.guest.trim(), unitCode: '', date: f.date, propertyId: pid || null, propertyName: hq ? 'HQ' : (prop?.name || '') }, me.name);
         await this.load();
       } catch (e) { this.formError = friendlyError(e, 'save the payment'); this.showError('newErr'); }
       this.busy = false;

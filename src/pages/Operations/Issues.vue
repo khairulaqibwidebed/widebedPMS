@@ -80,34 +80,77 @@
     </template>
 
     <!-- ===== Ticket page ===== -->
+    <!-- 9 Dec 2026 (Khairul): ticket page redesign B ("Issue ticket page redesign" canvas). One overview card (status, facts,
+         people, the next step and a ⋯ menu), then the conversation, oldest first, with the comment box last (it sticks to
+         the bottom of the screen while the conversation is in view). Wide screens: conversation left, card right. -->
     <template v-if="ticket">
-      <div>
-        <div class="page-head">
-          <div>
-            <a class="back-link" href="#" @click.prevent="back()">← All tickets</a>
-            <h1>{{ ticket.id + ' · ' + ticket.title }}</h1>
-            <div class="sub"><span class="type-badge" :class="typeOf(ticket)"><svg viewBox="0 0 24 24" aria-hidden="true" v-html="TYPE_ICON[typeOf(ticket)]"></svg>{{ TYPE_LABEL[typeOf(ticket)] }}</span>{{ (ticket.property || 'Office') + (ticket.unit ? ' · ' + ticket.unit : '') + ' · Raised by ' + ticket.raisedBy + (showRole(ticket.raisedBy, ticket.raisedRole) ? ` (${tagLabel(ticket.raisedRole)})` : '') + ' on ' + (ticket.reportDate ? day(ticket.reportDate) : stamp(ticket.raisedAt)) }}</div>
-          </div>
-        </div>
+      <div class="tk">
+        <a class="back-link" href="#" @click.prevent="back()">← All tickets</a>
+        <div class="tk-grid">
+          <aside class="tk-side">
+            <section class="card tk-card">
+              <div class="tk-pills">
+                <span class="pill" :class="STATUS[ticket.status].cls" :title="statusHint(ticket)">{{ statusLabel(ticket) }}</span>
+                <span class="type-badge" :class="typeOf(ticket)"><svg viewBox="0 0 24 24" aria-hidden="true" v-html="TYPE_ICON[typeOf(ticket)]"></svg>{{ TYPE_LABEL[typeOf(ticket)] }}</span>
+                <span class="tk-due" :class="{ late: isLate(ticket) }" v-if="dueText(ticket)">{{ dueText(ticket) }}</span>
+              </div>
+              <div class="tk-id">{{ ticket.id }}</div>
+              <h1 class="tk-title">{{ ticket.title }}</h1>
+              <div class="tk-facts">
+                <div><span>Property</span><b>{{ ticket.property || (typeOf(ticket) === 'customer' ? '—' : 'Office') }}</b></div>
+                <div v-if="typeOf(ticket) === 'customer'"><span>Unit</span><b>{{ ticket.unit || '—' }}</b></div>
+                <div v-if="typeOf(ticket) === 'customer'"><span>Area</span><b>{{ ticket.area || '—' }}</b></div>
+                <div><span>Deadline</span><b :class="{ late: isLate(ticket) }">{{ ticket.deadline ? day(ticket.deadline) : '—' }}</b></div>
+                <div><span>Raised on</span><b>{{ day(raisedDay(ticket)) }}</b></div>
+                <div><span>Raised by</span><b class="who">{{ ticket.raisedBy }}<span class="tag role-tint" :style="roleTint(ticket.raisedRole)" v-if="showRole(ticket.raisedBy, ticket.raisedRole)">{{ tagLabel(ticket.raisedRole) }}</span></b></div>
+                <div v-if="ticket.completion?.actionDate"><span>Action date</span><b>{{ day(ticket.completion.actionDate) }}</b></div>
+              </div>
+              <div class="tk-ppl">
+                <div v-if="typeOf(ticket) === 'customer'"><span>People</span><span class="ppl"><template v-for="p in ticket.assignees" :key="p.uid"><span class="who"><Avatar :uid="p.uid" :name="p.name" role="" :size="22" />{{ p.name }}</span></template><span v-if="!ticket.assignees.length" class="muted">Nobody yet</span></span></div>
+                <div><span>Tagged</span><span class="ppl"><template v-for="g in ticket.tags" :key="g"><span class="tag">{{ tagLabel(g) }}</span></template></span></div>
+              </div>
+              <div class="tk-acts" v-if="nextStep() || menuItems().length">
+                <button type="button" class="btn tk-next" :class="nextStep()?.cls" v-if="nextStep()" :disabled="busy" @click="nextStep().run()">{{ nextStep().label }}</button>
+                <button type="button" class="btn tk-more" v-if="menuItems().length" @click="menuOpen = true" aria-haspopup="dialog" aria-label="More actions">
+                  <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" aria-hidden="true"><circle cx="5" cy="12" r="1"/><circle cx="12" cy="12" r="1"/><circle cx="19" cy="12" r="1"/></svg>
+                  <span class="tk-more-t">More</span></button>
+              </div>
+              <!-- 9 Dec 2026 (Khairul): Drive folder and Audit log are only in the More menu -->
+            </section>
+            <!-- 18 Nov 2026: what was done, its cost and the owner charge (Customer tickets completed with the new popup) -->
+            <section class="card tk-card" v-if="ticket.completion">
+              <h2 class="tk-h2">Completion</h2>
+              <div class="kv"><span>Action date</span><span>{{ day(ticket.completion.actionDate) }}</span></div>
+              <div class="kv"><span>Action / Solution</span><span class="wrap">{{ ticket.completion.solution }}</span></div>
+              <div class="kv"><span>Fixed by</span><span>{{ ticket.completion.fixedByName }}</span></div>
+              <div class="kv"><span>Cost (RM)</span><span>{{ money(ticket.completion.cost) }}</span></div>
+              <div class="kv" v-if="ticket.completion.costRemarks"><span>Cost remarks</span><span class="wrap">{{ ticket.completion.costRemarks }}</span></div>
+              <div class="kv"><span>Completed by</span><span>{{ ticket.completion.completedByName }}</span></div>
+              <div class="kv"><span>Owner charge</span><span>{{ ticket.billing?.status === 'charged' ? `RM ${money(ticket.billing.wbCharge)} · invoice ${ticket.billing.invoiceNo}` : 'Pending (Accounting)' }}</span></div>
+            </section>
+          </aside>
 
-        <div class="side-grid">
-          <div class="thread">
+          <section class="tk-convo" aria-label="Conversation">
+            <!-- 9 Dec 2026 (Khairul): the original issue first, then the conversation (box, newest comments in one card) -->
             <div class="post orig">
-              <div class="post-head"><Avatar :uid="ticket.raisedByUid" :name="ticket.raisedBy" :role="ticket.raisedRole" :size="24" /><b>{{ ticket.raisedBy }}</b><span class="tag role-tint" :style="roleTint(ticket.raisedRole)" v-if="showRole(ticket.raisedBy, ticket.raisedRole)">{{ tagLabel(ticket.raisedRole) }}</span><span class="when">{{ stamp(ticket.raisedAt) }}</span><span class="tag">Original issue</span></div>
+              <div class="tk-orig-label">What happened</div>
+              <div class="post-head"><Avatar :uid="ticket.raisedByUid" :name="ticket.raisedBy" :role="ticket.raisedRole" :size="24" /><b>{{ ticket.raisedBy }}</b><span class="tag role-tint" :style="roleTint(ticket.raisedRole)" v-if="showRole(ticket.raisedBy, ticket.raisedRole)">{{ tagLabel(ticket.raisedRole) }}</span><span class="when">{{ stamp(ticket.raisedAt) }}</span></div>
               <p>{{ ticket.body }}</p>
-              <!-- 17 Nov 2026: posted files as preview cards (photos show a thumbnail); click opens the viewer -->
               <div class="previews posted" v-show="ticket.links.length"><template v-for="l in ticket.links" :key="l.url"><button type="button" class="pv" :title="'Open ' + l.name" @click="$refs.viewer.open({ name: l.name, url: l.url, kind: 'issues' })"><span class="pv-open"><img v-if="thumbs[l.url] && thumbs[l.url] !== 'none'" :src="thumbs[l.url]" alt=""><span class="pv-ico" v-else><Icon :name="fileIcon(l.name)" /></span></span><span class="pv-name">{{ l.name }}</span></button></template></div>
             </div>
-            <!-- 17 Nov 2026: comment box under the original issue, newest comments first -->
-            <!-- 17 Nov 2026: files picked, pasted (Ctrl+V) or dropped stay on this device until Post comment, which uploads
-                 them to the ticket's Drive folder and then posts. Removing one before posting never touches Drive. -->
-            <!-- 18 Nov 2026: comments stay open on a completed ticket (follow-up only); everything else is locked -->
-            <div class="post composer" :class="{ dropping }" v-show="canComment()"
+            <div class="tk-convo-head"><h2 class="tk-h2">Conversation <span class="muted">{{ replies.length || '' }}</span></h2>
+              <!-- 9 Dec 2026 (Khairul): a clear pill; people who may change it tap it to switch -->
+              <button type="button" class="tk-owner" :class="{ off: ticket.hideFromOwner }" v-if="typeOf(ticket) === 'customer'" :disabled="busy || !canHideFromOwner()"
+                :title="canHideFromOwner() ? (ticket.hideFromOwner ? 'Tap to show this ticket on the Owner portal' : 'Tap to hide this ticket from the Owner portal') : 'Owner portal'"
+                @click="toggleOwnerView()"><svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><template v-if="!ticket.hideFromOwner"><path d="M2 12s3.6-7 10-7 10 7 10 7-3.6 7-10 7S2 12 2 12z"/><circle cx="12" cy="12" r="3"/></template><template v-else><path d="M3 3l18 18M10.6 5.1A10.4 10.4 0 0 1 12 5c6.4 0 10 7 10 7a17 17 0 0 1-3.2 4.1M6.6 6.6A17.4 17.4 0 0 0 2 12s3.6 7 10 7a9.7 9.7 0 0 0 5.4-1.6M9.9 9.9a3 3 0 0 0 4.2 4.2"/></template></svg>{{ ticket.hideFromOwner ? 'Hidden from owner' : 'Shown to owner' }}</button></div>
+            <!-- 9 Dec 2026 (Khairul): comment box at the top, newest comments first, the original issue last -->
+            <div class="locked" v-show="ticket.status === 'done'">{{ 'Completed on ' + stamp(ticket.doneAt) + ' by ' + ticket.doneBy + '. This ticket is locked: no edits or tag changes. Comments stay open for follow-up.' }}</div>
+            <div class="locked" v-show="ticket.status !== 'done' && !canComment()">View only. Your role can read this ticket but not comment on it.</div>
+            <!-- 17 Nov 2026: files picked, pasted (Ctrl+V) or dropped stay on this device until Post, which uploads them to the
+                 ticket's Drive folder and then posts. Removing one before posting never touches Drive. -->
+            <div class="tk-composer" :class="{ dropping }" v-show="canComment()"
               @dragover.prevent="dragOver($event)" @dragleave="e => { if (!e.currentTarget.contains(e.relatedTarget)) dropping = false; }" @drop.prevent="onDrop($event)">
               <div class="drop-hint" v-if="dropping">Drop to attach</div>
-              <div class="done-note" v-if="ticket.status === 'done'">Ticket completed. Comments are for follow-up only.</div>
-              <textarea class="input" placeholder="Write a comment... (paste with Ctrl+V or drop files here)" v-model="draft.text" aria-label="Comment" @paste="onPaste($event)"></textarea>
-              <!-- Previews of what will be posted: click to open, × to take it off -->
               <div class="previews" v-show="draft.files.length">
                 <template v-for="(l, i) in draft.files" :key="l.key">
                   <div class="pv" :title="l.name">
@@ -122,84 +165,28 @@
                 </template>
               </div>
               <div class="notice error" v-show="draft.error">{{ draft.error }}</div>
-              <div class="composer-row">
-                <label class="btn" :class="{ off: draft.sending !== null }">⬆ Attach file<input type="file" multiple hidden accept="image/*,application/pdf,video/*" :disabled="draft.sending !== null" @change="e => { attachFiles([...e.target.files]); e.target.value = ''; }"></label>
-                <span class="help">Attach, paste (Ctrl+V) or drop a photo, PDF or video. Saved to Drive when you post.</span>
-                <button class="btn btn-primary" @click="postComment()" :disabled="busy || (!draft.text.trim() && !draft.files.length)">{{ draft.sending !== null ? `Uploading ${draft.sending}%` : 'Post comment' }}</button>
+              <div class="tk-compose-row">
+                <label class="btn tk-ico" :class="{ off: draft.sending !== null }" title="Attach a photo, PDF or video (or paste / drop it)"><span class="sr-only">Attach file</span>
+                  <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M21 12.5l-8.5 8.5a5 5 0 01-7-7l9-9a3.3 3.3 0 014.7 4.7l-9 9a1.7 1.7 0 01-2.4-2.4l8.3-8.3"/></svg>
+                  <input type="file" multiple hidden accept="image/*,application/pdf,video/*" :disabled="draft.sending !== null" @change="e => { attachFiles([...e.target.files]); e.target.value = ''; }"></label>
+                <textarea class="input" rows="1" :placeholder="ticket.status === 'done' ? 'Follow-up comment…' : 'Write a comment…'" v-model="draft.text" aria-label="Comment" @paste="onPaste($event)" @input="growBox($event)" @keydown.enter="enterKey($event)"></textarea>
+                <button type="button" class="btn btn-primary tk-ico" @click="postComment()" :disabled="busy || (!draft.text.trim() && !draft.files.length)" :aria-label="draft.sending !== null ? `Uploading ${draft.sending}%` : 'Post comment'">
+                  <span v-if="draft.sending !== null" class="tk-pct">{{ draft.sending }}%</span>
+                  <svg v-else width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M5 12h14M13 6l6 6-6 6"/></svg></button>
               </div>
             </div>
-            <div class="locked" v-show="ticket.status === 'done'">{{ 'Completed on ' + stamp(ticket.doneAt) + ' by ' + ticket.doneBy + '. This ticket is locked: no edits or tag changes. Comments stay open for follow-up.' }}</div>
-            <div class="locked" v-show="ticket.status !== 'done' && !canComment()">View only. Your role can read this ticket but not comment on it.</div>
+            <div class="tk-thread" v-if="replies.length">
             <template v-for="c in newestFirst" :key="c.id">
-              <div class="post">
+              <div class="post tk-reply">
                 <div class="post-head"><Avatar :uid="c.fromReview ? '' : c.byUid" :name="c.by" :role="c.byRole" :size="24" /><b>{{ c.by }}</b><span class="tag role-tint" :style="roleTint(c.byRole)" v-if="showRole(c.by, c.byRole)">{{ tagLabel(c.byRole) }}</span><span class="when">{{ stamp(c.at) }}</span><span class="tag" v-if="c.fromReview">Review chat</span></div>
                 <p>{{ c.text }}</p>
                 <PhotoThumbs v-if="c.image" :images="[{ id: c.id, data: c.image }]" />
                 <div class="previews posted" v-show="c.links.length"><template v-for="l in c.links" :key="l.url"><button type="button" class="pv" :title="'Open ' + l.name" @click="$refs.viewer.open({ name: l.name, url: l.url, kind: 'issues' })"><span class="pv-open"><img v-if="thumbs[l.url] && thumbs[l.url] !== 'none'" :src="thumbs[l.url]" alt=""><span class="pv-ico" v-else><Icon :name="fileIcon(l.name)" /></span></span><span class="pv-name">{{ l.name }}</span></button></template></div>
               </div>
             </template>
-
-          </div>
-
-          <div class="stack" style="gap:16px">
-          <!-- 4 Dec 2026 (Khairul): owner visibility directly above Details (was a small link at the bottom of Details).
-               The Owner Portal shows this ticket's progress and files to the owner while the switch is on. -->
-          <button type="button" class="owner-sw" role="switch" v-if="typeOf(ticket) === 'customer'" :class="{ on: !ticket.hideFromOwner }" :aria-checked="String(!ticket.hideFromOwner)" :disabled="busy || !canHideFromOwner()" @click="toggleOwnerView()">
-            <span class="ow-text"><b>{{ ticket.hideFromOwner ? 'Hidden from owner' : 'Shown to owner' }}</b><small>Owner portal</small></span>
-            <span class="ow-track" aria-hidden="true"><i></i></span>
-          </button>
-            <div class="card">
-              <div class="card-head"><h2>Details</h2></div>
-              <!-- 18 Nov 2026 (Khairul): Actions at the top of Details; its menu opens downward -->
-            <div class="acts acts-card" v-if="(ticket.status !== 'done' && canUpdate()) || canDelete">
-              <button class="btn btn-primary" @click="menuOpen = !menuOpen" aria-haspopup="menu" :aria-expanded="String(menuOpen)">Actions
-                <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="3" stroke-linecap="round" stroke-linejoin="round"><path d="m6 9 6 6 6-6"/></svg></button>
-              <div class="acts-back" v-if="menuOpen" @click="menuOpen = false"></div>
-              <div class="acts-menu" v-if="menuOpen" role="menu">
-                <button role="menuitem" v-show="ticket.status === 'open' && canUpdate()" @click="menuOpen = false; setProgress()" :disabled="busy">Mark in progress</button>
-                <button role="menuitem" v-show="ticket.status !== 'done' && canUpdate()" @click="menuOpen = false; openEdit()" :disabled="busy">{{ typeOf(ticket) === 'customer' ? 'Edit ticket (people, area, details)' : 'Edit title & description' }}</button>
-                <button role="menuitem" v-show="ticket.status !== 'done' && canUpdate()" @click="menuOpen = false; switchType()" :disabled="busy">{{ typeOf(ticket) === 'customer' ? 'Change to Office' : 'Change to On-site' }}</button>
-                <button role="menuitem" v-show="ticket.status !== 'done' && canUpdate()" @click="menuOpen = false; openDone()">Mark completed</button>
-                <button role="menuitem" v-if="canDelete && ticket.status === 'done'" @click="menuOpen = false; reopen = { reason: '', error: '' }">Reopen ticket</button>
-                <button role="menuitem" class="danger" v-if="canDelete" @click="menuOpen = false; openDelete()">Delete ticket</button>
-              </div>
             </div>
-              <div class="kv"><span>Status</span><span><span class="pill" :class="STATUS[ticket.status].cls" :title="statusHint(ticket)">{{ statusLabel(ticket) }}</span></span></div>
-              <div class="kv"><span>Type</span><span><span class="type-badge" :class="typeOf(ticket)"><svg viewBox="0 0 24 24" aria-hidden="true" v-html="TYPE_ICON[typeOf(ticket)]"></svg>{{ TYPE_LABEL[typeOf(ticket)] }}</span></span></div>
-              <div class="kv"><span>Property</span><span>{{ ticket.property || '—' }}</span></div>
-              <div class="kv"><span>Unit</span><span>{{ ticket.unit || '—' }}</span></div>
-              <div class="kv"><span>Raised by</span><span class="who">{{ ticket.raisedBy }}<span class="tag role-tint" :style="roleTint(ticket.raisedRole)" v-if="showRole(ticket.raisedBy, ticket.raisedRole)">{{ tagLabel(ticket.raisedRole) }}</span></span></div>
-              <!-- 19 Nov 2026 (Khairul): Raised on is the ticket's Date (when it was typed in stays in the audit log); then the
-                   Action date (once completed) and the Deadline -->
-              <div class="kv"><span>Raised on</span><span>{{ day(raisedDay(ticket)) }}</span></div>
-              <div class="kv"><span>Action date</span><span>{{ ticket.completion?.actionDate ? day(ticket.completion.actionDate) : '—' }}</span></div>
-              <div class="kv"><span>Deadline</span><span :class="{ late: isLate(ticket) }">{{ ticket.deadline ? day(ticket.deadline) : '—' }}</span></div>
-              <div class="kv"><span>Tagged</span><span><template v-for="g in ticket.tags" :key="g"><span class="tag">{{ tagLabel(g) }}</span></template></span></div>
-              <!-- 18 Nov 2026 (Customer tickets): the area, the people doing the work, and the ticket's Drive folder -->
-              <template v-if="typeOf(ticket) === 'customer'">
-                <div class="kv"><span>Area</span><span>{{ ticket.area || '—' }}</span></div>
-                <div class="kv"><span>People</span><span class="ppl"><template v-for="p in ticket.assignees" :key="p.uid"><span class="who"><Avatar :uid="p.uid" :name="p.name" role="" :size="20" />{{ p.name }}</span></template><span v-if="!ticket.assignees.length">—</span></span></div>
-                <div class="kv"><span>Drive folder</span><span><a v-if="ticket.driveFolderUrl" :href="ticket.driveFolderUrl" target="_blank" rel="noopener">Open folder</a><template v-else>Made with the first file</template></span></div>
-              </template>
-              <button class="btn" style="width:100%;margin-top:8px" v-show="ticket.status !== 'done' && canUpdate()" @click="openTags()">Edit Department Tags </button>
-            <ConfirmReason v-if="reopen" style="margin-top:12px" :title="'Reopen ' + ticket.id + '?'" text="It goes back to In progress. The completion details stay in the audit log." label="Reason" placeholder="e.g. Leak came back" v-model="reopen.reason" confirm-text="Reopen" :busy="busy" @confirm="doReopen()" @cancel="reopen = null" />
-            <div class="notice error" v-if="reopen && reopen.error" style="margin-top:8px">{{ reopen.error }}</div>
-            <button class="btn" style="width:100%;margin-top:8px" @click="auditOpen = true">Audit log</button>
-            </div>
-            <!-- 18 Nov 2026: what was done, its cost and the owner charge (Customer tickets completed with the new popup).
-                 The Quote & invoice card (TicketQuote.vue) is no longer shown: Accounting charges the owner from
-                 Expenses & Reimbursements > Maintenance instead. Old issueQuotes and their expense lines are kept. -->
-            <div class="card" v-if="ticket.completion">
-              <div class="card-head"><h2>Completion</h2></div>
-              <div class="kv"><span>Action date</span><span>{{ day(ticket.completion.actionDate) }}</span></div>
-              <div class="kv"><span>Action / Solution</span><span class="wrap">{{ ticket.completion.solution }}</span></div>
-              <div class="kv"><span>Fixed by</span><span>{{ ticket.completion.fixedByName }}</span></div>
-              <div class="kv"><span>Cost (RM)</span><span>{{ money(ticket.completion.cost) }}</span></div>
-              <div class="kv" v-if="ticket.completion.costRemarks"><span>Cost remarks</span><span class="wrap">{{ ticket.completion.costRemarks }}</span></div>
-              <div class="kv"><span>Completed by</span><span>{{ ticket.completion.completedByName }}</span></div>
-              <div class="kv"><span>Owner charge</span><span>{{ ticket.billing?.status === 'charged' ? `RM ${money(ticket.billing.wbCharge)} · invoice ${ticket.billing.invoiceNo}` : 'Pending (Accounting)' }}</span></div>
-            </div>
-          </div>
+            <div class="tk-none muted" v-else>No comments yet.</div>
+          </section>
         </div>
       </div>
     </template>
@@ -275,7 +262,8 @@
               <template v-for="g in TAGS.filter(x => tagEdit.tags.includes(x))" :key="g"><span class="tag-chip">{{ tagLabel(g) }}<span class="lock" v-if="g === raiserTag()" title="The department that raised the ticket stays tagged"> (Raised)</span><button type="button" v-if="g !== raiserTag()"  @click="tagEdit.tags = tagEdit.tags.filter(x => x !== g)" :aria-label="'Remove ' + g">×</button></span></template>
               <span class="help" v-show="!tagEdit.tags.length">No roles tagged</span>
             </div>
-            <OptionPicker class="add-role" v-show="tagEdit.tags.length < TAGS.length" v-model="addPick" :options="addOptions()" label="Add a role" @change="addTag($event)" /></div>
+            <!-- 9 Dec 2026 (Khairul): one searchable drop-down that ticks and unticks roles, so it scales with custom roles -->
+            <OptionPicker class="add-role" multiple searchable picked-first v-model="tagEdit.tags" :options="tagOptions()" label="Tagged roles" placeholder="Choose roles" /></div>
           <FormField id="tWhy" label="Reason" v-model="tagEdit.reason" placeholder="e.g. Not an IT issue" />
           <div class="help">The department that raised the ticket always stays tagged.</div>
           <div class="modal-foot"><button type="button" class="btn" @click="tagEdit = null">Cancel</button><button class="btn btn-primary" :disabled="busy">Save tags</button></div>
@@ -284,7 +272,7 @@
     </div>
 
     <!-- Edit title & description (Directors and the tagged roles, rules Draft 0.47). The task system card follows. -->
-    <div class="modal-back" v-show="edit" @click.self="edit = null" v-esc="() => { edit = null }">
+    <div class="modal-back" v-show="edit" @click.self="closeEdit()" v-esc="() => closeEdit()">
       <template v-if="edit">
         <form class="modal" role="dialog" aria-label="Edit title and description" @submit.prevent="saveEdit()" style="max-width:520px">
           <h2>{{ 'Edit ' + ticket.id }}</h2>
@@ -298,6 +286,9 @@
           <div class="field" v-if="typeOf(ticket) === 'customer'"><label class="req" for="eProp">Property</label>
             <OptionPicker v-if="propertyChoices().length" class="full-pick" v-model="edit.property" :options="propertyOptions(edit.property)" label="Property" searchable />
             <input v-else class="input" id="eProp" v-model="edit.property" maxlength="80"></div>
+          <!-- 9 Dec 2026 (Khairul): the unit can be changed here too -->
+          <div class="field" v-if="typeOf(ticket) === 'customer'"><label class="req" for="eUnit">Unit</label>
+            <ComboInput id="eUnit" v-model="edit.unit" :options="editUnitOptions()" placeholder="Choose the unit" /></div>
           <div class="field"><label class="req" for="eBody">What happened</label><textarea class="input" id="eBody" style="height:120px" v-model="edit.body" maxlength="5000"></textarea></div>
           <template v-if="typeOf(ticket) === 'customer'">
             <div class="field"><label for="eArea">Area</label>
@@ -307,7 +298,7 @@
               <PeoplePicker v-model="edit.people" :people="staffFor" :known="ticket.assignees.map(p => ({ ...p, role: '' }))" placeholder="Search Maintenance staff" :empty-text="peopleNote(edit.property)" /></div>
           </template>
           <div class="help">Saved in the audit log. The ticket's card in the task system changes too.</div>
-          <div class="modal-foot"><button type="button" class="btn" @click="edit = null">Cancel</button><button class="btn btn-primary" :disabled="busy">Save</button></div>
+          <div class="modal-foot"><button type="button" class="btn" @click="closeEdit()">Cancel</button><button class="btn btn-primary" :disabled="busy">Save</button></div>
         </form>
       </template>
     </div>
@@ -365,6 +356,34 @@
       </div>
     </div>
 
+    <!-- 9 Dec 2026 (Khairul, redesign B): every other action in one menu (a bottom sheet on phones) -->
+    <div class="modal-back" v-if="menuOpen && ticket" @click.self="menuOpen = false" v-esc="() => { menuOpen = false }">
+      <div class="modal tk-menu" role="dialog" aria-modal="true" :aria-label="'Actions for ' + ticket.id" style="max-width:420px">
+        <div class="tk-menu-head"><h2>{{ ticket.id + ' · ' + ticket.title }}</h2><span class="muted">{{ statusLabel(ticket) }}</span></div>
+        <div role="menu">
+          <template v-for="m in menuItems()" :key="m.label">
+            <div class="tk-menu-sec" v-if="m.sec">{{ m.sec }}</div>
+            <button type="button" role="menuitem" class="tk-menu-item" :class="{ danger: m.danger }" :disabled="busy || m.disabled" @click="m.keepOpen ? m.run() : (menuOpen = false, m.run())">
+              <span>{{ m.label }}</span>
+              <span v-if="m.sw !== undefined" class="ow-track" :class="{ on: m.sw }" aria-hidden="true"><i></i></span>
+            </button>
+          </template>
+        </div>
+        <div class="modal-foot"><button type="button" class="btn" @click="menuOpen = false">Close</button></div>
+      </div>
+    </div>
+
+    <!-- Reopen (Directors, done tickets): was an inline box in Details -->
+    <div class="modal-back" v-if="reopen && ticket" @click.self="reopen = null" v-esc="() => { reopen = null }">
+      <form class="modal" role="dialog" aria-label="Reopen ticket" style="max-width:440px" @submit.prevent="doReopen()">
+        <h2>{{ 'Reopen ' + ticket.id + '?' }}</h2>
+        <p class="help" style="font-size:13px;margin-top:0">It goes back to In progress. The completion details stay in the audit log.</p>
+        <div class="notice error" v-show="reopen.error">{{ reopen.error }}</div>
+        <div class="field"><label class="req" for="roWhy">Reason</label><textarea class="input" id="roWhy" style="height:80px" v-model="reopen.reason" maxlength="500" placeholder="e.g. Leak came back"></textarea></div>
+        <div class="modal-foot"><button type="button" class="btn" @click="reopen = null">Cancel</button><button class="btn btn-primary" :disabled="busy">Reopen</button></div>
+      </form>
+    </div>
+
     <!-- Confirm complete -->
     <!-- In-house tickets: the simple popup. Customer tickets (18 Nov 2026): what was done, the cost and who fixed it. -->
     <div class="modal-back" v-show="confirmDone" @click.self="confirmDone = false" v-esc="() => { confirmDone = false }">
@@ -409,7 +428,8 @@ import { useSession } from '@/stores/session.js';
 import { audit, friendlyError } from '@/lib/finance-data.js';
 import { stateFor } from '@/lib/states.js';
 import { scoped, getScoped, canSee, isDirectorMe } from '@/lib/property-scope.js';
-import { notifyRole, notifyUser } from '@/services/notificationService.js';
+import { notifyGroup, notifyUser } from '@/services/notificationService.js';
+import { askConfirm } from '@/lib/confirm.js';
 import OptionPicker from '@/components/OptionPicker.vue';
 import UploadFile from '@/components/UploadFile.vue';
 import { uploadForLink, fileBlob, driveId } from '@/lib/drive.js';
@@ -440,7 +460,7 @@ const myLabel = me.name || (isDirector ? 'Director' : `${myRole} user`);
 const canWrite = !!me.role;
 
 // Roles made on the Roles page can be tagged too (by name).
-const tagsNow = () => ['Director', 'IT', 'Admin', 'HR', 'Finance', 'Operations', 'Procurement', 'Marketing', ...Object.values(CUSTOM_ROLES).filter(r => r.active).map(r => r.name)];
+const tagsNow = () => ['Director', 'Branch Director', 'IT', 'Admin', 'HR', 'Finance', 'Operations', 'Procurement', 'Marketing', 'Housekeeping', ...Object.values(CUSTOM_ROLES).filter(r => r.active).map(r => r.name)];
 let TAGS = tagsNow();   // worked out again each time the page opens, so a role made a minute ago is there
 // Customer tickets start with these roles tagged (Khairul, 18 Nov 2026); they can still be taken off before raising.
 // 18 Nov 2026: Maintenance (the custom role on Settings > Roles, matched by name) replaces Marketing. Skipped if that role doesn't exist or is off.
@@ -453,7 +473,7 @@ const FILTERS = [{ key: 'all', label: 'All statuses' }, { key: 'active', label: 
 // Each tag is answered by one sign-in role ('Admin' has no sign-in role yet, so Directors cover it).
 // Roles made on the Roles page are tagged by name and notified by their id (rules Draft 0.21).
 // Directors see every ticket but are only notified when Director (or Admin) is tagged (Khairul, 3 Nov 2026).
-const TAG_ROLE = { Director: 'director', IT: 'it', Admin: 'director', HR: 'hr', Finance: 'finance', Accounting: 'finance', Operations: 'operations', Procurement: 'procurement', Marketing: 'marketing' };
+const TAG_ROLE = { Director: 'director', 'Branch Director': 'branchDirector', Housekeeping: 'housekeeping', IT: 'it', Admin: 'director', HR: 'hr', Finance: 'finance', Accounting: 'finance', Operations: 'operations', Procurement: 'procurement', Marketing: 'marketing' };
 const roleForTag = g => TAG_ROLE[g] || Object.keys(CUSTOM_ROLES).find(id => CUSTOM_ROLES[id].name === g) || null;
 // Ticket type (6 Nov 2026): 'customer' (a guest or tenant's problem at a unit) or 'inhouse' (office, staff, company).
 // Tickets from before have no type: one with a unit counts as Customer, one without as In-house, until someone changes it.
@@ -512,7 +532,7 @@ export default {
       if (d.raise && this.canRaise) { this.openRaise(); Object.assign(this.raise, d.raise, { error: '' }); }
       if (!this.ticket || this.ticket.id !== d.ticketId) return;
       if (d.comment) Object.assign(this.draft, d.comment);
-      if (d.edit) { this.openEdit(); Object.assign(this.edit, d.edit, { error: '' }); }
+      if (d.edit) { this.openEdit(); Object.assign(this.edit, d.edit, { error: '', asking: false }); }
       else if (d.toCust) { this.openToCustomer(); Object.assign(this.toCust, d.toCust, { error: '' }); }
       else if (d.tagEdit) { this.openTags(); Object.assign(this.tagEdit, d.tagEdit, { error: '' }); }
       else if (d.done) { this.openDone(); if (this.doneForm && d.done.form) Object.assign(this.doneForm, d.done.form); }
@@ -652,8 +672,12 @@ export default {
     // Units of the chosen property (all units until one is chosen)
     unitOptions() {
       const p = this.raise?.property;
-      return this.units.filter(u => !p || sameName(u.propertyName, p)).map(u => ({ value: u.unitCode, hint: u.propertyName }));
+      return this.units.filter(u => !p || this.unitIn(u, p)).map(u => ({ value: u.unitCode, hint: this.unitProp(u) }));
     },
+    // 9 Dec 2026: a unit's property name. Staff who can't read properties (Maintenance) get it from the task-system board
+    // tied to that property, the same place their Property list comes from.
+    unitProp(u) { return u.propertyName || this.boards.find(b => b.pmsPropertyId && b.pmsPropertyId === u.propertyId)?.name || ''; },
+    unitIn(u, propertyName) { const pid = this.propertyIdOf(propertyName); return sameName(this.unitProp(u), propertyName) || (!!pid && u.propertyId === pid); },
     visible() { return this.tickets.filter(t => t.status !== 'deleted' && this.canSee(t)); },
     canUpdate() { const t = this.ticket; return t && canWrite && t.status !== 'done' && (isDirector || t.tags.includes(myRole) || this.isPerson(t)); },
     canComment() { return canWrite; },
@@ -788,16 +812,18 @@ export default {
       if (this.units.length) return;
       // The unit list is a read per unit; keep it for 10 minutes in this tab so reopening Issues doesn't download it again.
       if (unitCache && unitCache.uid === me.user.uid && Date.now() - unitCache.at < 600000) { this.units = unitCache.units; this.pmsProps = unitCache.props || []; return; }
-      // Operations, Finance and Directors can read units; other roles type the unit instead.
-      try {
-        // Only my properties and their units (lib/property-scope.js)
-        const [ps, us] = await Promise.all([getScoped(scoped(collection(db, 'properties'), '__id')), getScoped(scoped(collection(db, 'units')))]);
-        const names = Object.fromEntries(ps.docs.map(d => [d.id, d.data().name]));
-        this.pmsProps = ps.docs.map(d => ({ id: d.id, name: d.data().name || '' })).filter(p => p.name).sort((a, b) => a.name.localeCompare(b.name));
-        this.units = us.docs.map(d => ({ id: d.id, ...d.data(), propertyName: names[d.data().propertyId] || '' }))
-          .filter(u => u.active !== false && u.unitCode).sort((a, b) => a.unitCode.localeCompare(b.unitCode));
-        unitCache = { at: Date.now(), uid: me.user.uid, units: this.units, props: this.pmsProps };
-      } catch { this.units = []; }
+      // Only my properties and their units (lib/property-scope.js). 9 Dec 2026: read separately, because Maintenance may read
+      // units of their own properties (Aircon Service rule) but not properties: a refused properties read no longer empties
+      // the unit list (their property names come from the task-system boards, unitProp). Roles that can read neither type the unit.
+      const [pr, ur] = await Promise.allSettled([getScoped(scoped(collection(db, 'properties'), '__id')), getScoped(scoped(collection(db, 'units')))]);
+      if (pr.status === 'rejected') console.warn('Issues: property list not readable for this account:', pr.reason?.code || pr.reason?.message || pr.reason);
+      if (ur.status === 'rejected') console.warn('Issues: unit list not readable for this account (type the unit instead):', ur.reason?.code || ur.reason?.message || ur.reason);
+      const ps = pr.status === 'fulfilled' ? pr.value.docs : [], us = ur.status === 'fulfilled' ? ur.value.docs : [];
+      const names = Object.fromEntries(ps.map(d => [d.id, d.data().name]));
+      this.pmsProps = ps.map(d => ({ id: d.id, name: d.data().name || '' })).filter(p => p.name).sort((a, b) => a.name.localeCompare(b.name));
+      this.units = us.map(d => ({ id: d.id, ...d.data(), propertyName: names[d.data().propertyId] || '' }))
+        .filter(u => u.active !== false && u.unitCode).sort((a, b) => a.unitCode.localeCompare(b.unitCode));
+      if (ur.status === 'fulfilled') unitCache = { at: Date.now(), uid: me.user.uid, units: this.units, props: this.pmsProps };
     },
 
     // The Property list (12 Nov 2026): every PMS property, plus any Maintenance board in the task system that is not a PMS
@@ -863,7 +889,7 @@ export default {
       if (!r.tags.length && !TAGS.includes(myRole)) return r.error = 'Tag at least one role to handle it.';
       if (r.linkUrl.trim()) { this.addLink(r); if (r.error) return; }
       const code = r.type === 'inhouse' ? '' : r.unit.trim().toUpperCase(), unit = this.units.find(u => u.unitCode.toUpperCase() === code) || null;
-      if (unit && !sameName(unit.propertyName, r.property)) return r.error = `${unit.unitCode} is in ${unit.propertyName}, not ${r.property.trim()}.`;
+      if (unit && !this.unitIn(unit, r.property)) return r.error = `${unit.unitCode} is in ${this.unitProp(unit) || 'another property'}, not ${r.property.trim()}.`;
       // Customer: the chosen property; In-house: none (it stays in the PMS)
       const propertyName = r.type === 'customer' ? r.property.trim().slice(0, 80) : '';
       const propertyId = propertyName ? unit?.propertyId || this.propertyIdOf(propertyName) : null;
@@ -904,7 +930,7 @@ export default {
           return id;
         });
         this.raise = null; this.okMsg = `${id} raised and tagged ${tags.map(tagLabel).join(', ')}.`;
-        this.notify({ id, tags, raisedRole: myRole, raisedByUid: me.user.uid },
+        this.notify({ id, tags, raisedRole: myRole, raisedByUid: me.user.uid, propertyId },
           { title: `New issue ${id}`, message: `${myLabel} raised "${r.title.trim()}", tagged ${tags.map(tagLabel).join(', ')}.` });
         this.tellPeople({ id }, assignees.map(p => p.uid), `You were tagged on ${id}`, `${myLabel} tagged you on "${r.title.trim()}" (${propertyName}${code ? ' · ' + code : ''}).`);
 
@@ -1005,7 +1031,11 @@ export default {
     },
     toCustUnitOptions() {
       const p = this.toCust?.property;
-      return this.units.filter(u => !p || sameName(u.propertyName, p)).map(u => ({ value: u.unitCode, hint: u.propertyName }));
+      return this.units.filter(u => !p || this.unitIn(u, p)).map(u => ({ value: u.unitCode, hint: this.unitProp(u) }));
+    },
+    editUnitOptions() {
+      const p = this.edit?.property;
+      return this.units.filter(u => !p || this.unitIn(u, p)).map(u => ({ value: u.unitCode, hint: this.unitProp(u) }));
     },
     toCustTags() { const t = this.ticket; return TAGS.filter(g => t.tags.includes(g) || customerTags().includes(g)); },
     async loadOps(propertyName) {
@@ -1025,7 +1055,7 @@ export default {
       if (!propertyName) return c.error = 'Choose the property.';
       if (!code) return c.error = 'Choose the unit.';
       const unit = this.units.find(u => u.unitCode.toUpperCase() === code) || null;
-      if (unit && !sameName(unit.propertyName, propertyName)) return c.error = `${unit.unitCode} is in ${unit.propertyName}, not ${propertyName}.`;
+      if (unit && !this.unitIn(unit, propertyName)) return c.error = `${unit.unitCode} is in ${this.unitProp(unit) || 'another property'}, not ${propertyName}.`;
       if (!c.maint.length) return c.error = 'Pick the Maintenance person who does the work.';
       if (!c.ops.length) return c.error = 'Pick the Operations person in charge.';
       if (!maintenanceTag()) return c.error = 'There is no active Maintenance role (Settings > Roles), so the ticket can\'t be tagged to Maintenance.';
@@ -1049,7 +1079,7 @@ export default {
         Object.assign(t, fields);
         this.toCust = null; this.okMsg = `${t.id} is now an On-site ticket for ${fields.unit}.`;
         this.toTms(t);   // its task system card is made
-        if (newTags.length) this.notify(t, { title: `${t.id} tagged to ${newTags.join(', ')}`, message: `${myLabel} changed "${t.title}" to an On-site ticket (${propertyName} · ${fields.unit}).`, tags: newTags, includeRaiser: false });
+        if (newTags.length) this.notify({ ...t, propertyId }, { title: `${t.id} tagged to ${newTags.join(', ')}`, message: `${myLabel} changed "${t.title}" to an On-site ticket (${propertyName} · ${fields.unit}).`, tags: newTags, includeRaiser: false });
         this.tellPeople(t, added, `You were tagged on ${t.id}`, `${myLabel} tagged you on "${t.title}" (${propertyName} · ${fields.unit}).`);
       } catch (e) { c.error = friendlyError(e, 'change the ticket to On-site'); }
       this.busy = false;
@@ -1057,6 +1087,54 @@ export default {
     addOptionsR() { return [{ value: '', label: '+ Add a role…' }, ...TAGS.filter(x => !this.raise.tags.includes(x)).map(g => ({ value: g, label: tagLabel(g) }))]; },
     addTagR(v) { if (v && !this.raise.tags.includes(v)) this.raise.tags.push(v); this.addPickR = ''; },
     addOptions() { return [{ value: '', label: '+ Add a role…' }, ...TAGS.filter(x => !this.tagEdit.tags.includes(x)).map(g => ({ value: g, label: tagLabel(g) }))]; },
+    tagOptions() { const r = this.raiserTag(); return TAGS.map(g => ({ value: g, label: tagLabel(g) + (g === r ? ' (raised it)' : ''), disabled: g === r })); },
+    // 9 Dec 2026 (redesign B): the one big button on the ticket card, and the ⋯ menu
+    nextStep() {
+      const t = this.ticket;
+      if (!t) return null;
+      if (t.status === 'open' && this.canUpdate()) return { label: 'Mark in progress', cls: 'btn-primary', run: () => this.setProgress() };
+      if (t.status === 'progress' && this.canUpdate()) return { label: 'Mark completed', cls: 'btn-primary', run: () => this.openDone() };   // 9 Dec 2026 (Khairul): theme colour, was green
+      if (t.status === 'done' && this.canDelete) return { label: 'Reopen ticket', cls: '', run: () => { this.reopen = { reason: '', error: '' }; } };
+      return null;
+    },
+    menuItems() {
+      const t = this.ticket, out = [];
+      if (!t) return out;
+      const live = t.status !== 'done' && this.canUpdate(), customer = typeOf(t) === 'customer';
+      if (live) {
+        if (t.status === 'open') out.push({ sec: 'Ticket', label: 'Mark completed', run: () => this.openDone() });
+        out.push({ sec: t.status === 'open' ? '' : 'Ticket', label: customer ? 'Edit ticket' : 'Edit title & description', run: () => this.openEdit() });
+        out.push({ label: 'Edit department tags', run: () => this.openTags() });
+        out.push({ label: customer ? 'Change to Office' : 'Change to On-site', run: () => this.switchType() });
+      }
+      const rec = [];
+      if (customer) rec.push({ label: t.hideFromOwner ? 'Hidden from owner' : 'Shown to owner', sw: !t.hideFromOwner, disabled: !this.canHideFromOwner(), keepOpen: true, run: () => this.toggleOwnerView() });
+      if (t.driveFolderUrl) rec.push({ label: 'Open Drive folder', run: () => window.open(t.driveFolderUrl, '_blank', 'noopener') });
+      rec.push({ label: 'Audit log', run: () => { this.auditOpen = true; } });
+      if (rec.length) rec[0].sec = 'Owner and records';
+      out.push(...rec);
+      if (this.canDelete) out.push({ label: 'Delete ticket', danger: true, run: () => this.openDelete() });
+      return out;
+    },
+    dueText(t) {
+      if (!t?.deadline || ['done', 'deleted'].includes(t.status)) return '';
+      const d = Math.round((new Date(t.deadline + 'T00:00:00') - new Date(myDay() + 'T00:00:00')) / 86400000);
+      return d < 0 ? `Late by ${-d} day${d === -1 ? '' : 's'}` : d === 0 ? 'Due today' : `${d} day${d === 1 ? '' : 's'} left`;
+    },
+    // The comment box grows with its text (up to about 6 lines)
+    // 9 Dec 2026 (Khairul): Enter posts the comment; Ctrl+Enter (or Shift+Enter) starts a new line
+    enterKey(e) {
+      if (e.isComposing) return;
+      e.preventDefault();
+      if (e.ctrlKey || e.shiftKey || e.metaKey) {
+        const el = e.target, a = el.selectionStart, b = el.selectionEnd;
+        this.draft.text = this.draft.text.slice(0, a) + '\n' + this.draft.text.slice(b);
+        this.$nextTick(() => { el.selectionStart = el.selectionEnd = a + 1; this.growBox({ target: el }); });
+        return;
+      }
+      if (!this.busy && this.draft.sending === null && (this.draft.text.trim() || this.draft.files.length)) this.postComment();
+    },
+    growBox(e) { const el = e.target; el.style.height = 'auto'; el.style.height = Math.min(el.scrollHeight, 160) + 'px'; },
     addTag(v) { if (v && !this.tagEdit.tags.includes(v)) this.tagEdit.tags.push(v); this.addPick = ''; },
     // The department that raised the ticket stays tagged for good.
     raiserTag() { return this.ticket && this.ticket.tags.includes(this.ticket.raisedRole) ? this.ticket.raisedRole : null; },
@@ -1135,7 +1213,8 @@ export default {
         this.toTms(t);
         this.notify(t, { title: `${t.id} completed`, message: `${myLabel} marked "${t.title}" completed.` });
         // Accounting is told, so they charge the owner (Expenses & Reimbursements > Maintenance)
-        if (completion) notifyRole({ recipientRole: 'finance', type: 'issue', refId: t.id, link: '/Finance/expenses?tab=maintenance',
+        // 9 Dec 2026: to people who can edit Expenses and have the property (Finance by default)
+        if (completion) notifyGroup({ perm: 'expenses.edit', propertyId: t.propertyId || null, type: 'issue', refId: t.id, link: '/Finance/expenses?tab=maintenance',
           title: `${t.id} completed · cost RM ${completion.cost.toFixed(2)} · needs WB Charge`,
           message: `${t.unit || ''} ${t.property ? '(' + t.property + ')' : ''}: ${completion.solution.slice(0, 120)}. Fixed by ${completion.fixedByName}.` })
           .catch(e => console.error('Notification failed:', e));
@@ -1240,17 +1319,37 @@ export default {
     },
     openEdit() {
       const t = this.ticket, other = t.area && !AREAS.includes(t.area);
-      this.edit = { title: t.title, body: t.body || '', property: t.property || '', error: '', reportDate: t.reportDate || (t.raisedAt || '').slice(0, 10), deadline: t.deadline || '',
+      this.edit = { title: t.title, body: t.body || '', property: t.property || '', unit: t.unit || '', error: '', reportDate: t.reportDate || (t.raisedAt || '').slice(0, 10), deadline: t.deadline || '',
         area: other ? 'Other' : (t.area || ''), areaOther: other ? t.area : '', people: [...(t.assigneeUids || [])] };
-      this.$nextTick(() => this.$refs.eTitle?.focus());
+      this.edit.start = this.editSnap(this.edit);   // 9 Dec 2026: to know whether anything was changed (closeEdit)
+      // 9 Dec 2026 (Khairul): no box is picked on open, so the phone keyboard stays closed until you tap a field
       this.staffFor = [];
       Promise.all([this.units4raise(), this.loadBoards()]).then(() => { if (this.edit && typeOf(t) === 'customer') this.loadStaff(this.edit.property); });
+    },
+    // 9 Dec 2026 (Khairul): what the Edit ticket form holds, to compare with when it opened
+    editSnap(e) { return JSON.stringify([e.title, e.body, e.property, e.unit, e.reportDate, e.deadline, e.area, e.areaOther, [...(e.people || [])].sort()]); },
+    // Cancel, the backdrop and Esc: asks before throwing away changes
+    async closeEdit() {
+      const e = this.edit;
+      if (!e || this.busy || e.asking) return;
+      if (this.editSnap(e) !== e.start) {
+        e.asking = true;
+        const ok = await askConfirm({ title: 'Discard your changes?', message: `The changes you made to ${this.ticket?.id || 'this ticket'} will be lost.`, confirmText: 'Discard', danger: true });
+        if (this.edit !== e) return;
+        e.asking = false;
+        if (!ok) return;
+      }
+      this.edit = null;
     },
     async saveEdit() {
       const e = this.edit, t = this.ticket, title = e.title.trim(), body = e.body.trim(), customer = typeOf(t) === 'customer';
       const property = customer ? e.property.trim().slice(0, 80) : (t.property || '');   // In-house: unchanged
       if (!title) return e.error = 'Give the ticket a title.';
       if (customer && !property) return e.error = 'Choose the property.';
+      const code = customer ? String(e.unit || '').trim().toUpperCase().slice(0, 60) : '';
+      if (customer && !code) return e.error = 'Choose the unit.';
+      const unitRec = code ? this.units.find(u => u.unitCode.toUpperCase() === code) || null : null;
+      if (unitRec && !this.unitIn(unitRec, property)) return e.error = `${unitRec.unitCode} is in ${this.unitProp(unitRec) || 'another property'}, not ${property}.`;
       if (!body) return e.error = 'Describe what happened.';
       if (!/^\d{4}-\d{2}-\d{2}$/.test(e.reportDate || '')) return e.error = 'Choose the date.';
       if (e.reportDate > myDay()) return e.error = 'The date cannot be in the future.';
@@ -1267,6 +1366,11 @@ export default {
         const propertyId = this.propertyIdOf(property), state = propertyId ? await stateFor(propertyId) : '';
         Object.assign(fields, { property, propertyId, ...(state ? { state } : {}) });
         lines.push(`changed the property (was ${t.property || 'none'})`); changes.push({ field: 'property', old: t.property || null, new: property });
+      }
+      // 9 Dec 2026: the unit (its code, and the unit record when it is on the list)
+      if (customer && code !== String(t.unit || '').toUpperCase()) {
+        Object.assign(fields, { unit: unitRec?.unitCode || code, unitId: unitRec?.id || null });
+        lines.push(`changed the unit to ${fields.unit}${t.unit ? ` (was ${t.unit})` : ''}`); changes.push({ field: 'unit', old: t.unit || null, new: fields.unit });
       }
       // 18 Nov 2026 (Customer): area and people (audit "tagged / removed <name>"; newly tagged people are told)
       let added = [];
@@ -1285,6 +1389,13 @@ export default {
         }
       }
       if (!lines.length) return this.edit = null;
+      // 9 Dec 2026 (Khairul): confirm first, listing what will change
+      if (e.asking) return;
+      e.asking = true;
+      const ok = await askConfirm({ title: `Save changes to ${t.id}?`, lines: lines.map(l => l.charAt(0).toUpperCase() + l.slice(1)), confirmText: 'Save' });
+      if (this.edit !== e) return;
+      e.asking = false;
+      if (!ok) return;
       this.busy = true; e.error = '';
       try {
         await this.change(fields, lines, 'issue.edit', changes);
@@ -1297,14 +1408,15 @@ export default {
     },
 
     // Notifications are best effort: a failed one is logged and never blocks or undoes the ticket action.
-    // Only the tagged roles are told (the Director too only when tagged). Roles get one shared notification each (read state is per person); the person who raised the ticket
-    // gets their own, unless they already receive the role one. You never see notifications you caused.
+    // Only the tagged roles are told (the Director too only when tagged). 9 Dec 2026: one group notification for the tagged
+    // roles, and on an On-site ticket only the people who have its property (Directors always; Branch Directors for their
+    // branch). The person who raised the ticket gets their own, unless their role is tagged. You never see notifications you caused.
     async notify(t, { title, message, tags = t.tags, includeRaiser = true }) {
       const link = `/Operations/issues?id=${t.id}`;
       const roles = [...new Set(tags.map(roleForTag).filter(Boolean))];
       const raiserRole = roleForTag(t.raisedRole);
       const base = { title, message, type: 'issue', refId: t.id, link };
-      const jobs = roles.map(recipientRole => notifyRole({ ...base, recipientRole }));
+      const jobs = roles.length ? [notifyGroup({ ...base, roles, propertyId: t.propertyId || null })] : [];
       if (includeRaiser && t.raisedByUid && t.raisedByUid !== me.user.uid && !roles.includes(raiserRole))
         jobs.push(notifyUser({ ...base, recipientUid: t.raisedByUid }));
       (await Promise.allSettled(jobs)).forEach(r => { if (r.status === 'rejected') console.error('Notification failed:', r.reason); });
@@ -1484,4 +1596,92 @@ export default {
 .owner-sw.on .ow-track i { transform: translateX(1.125rem); }
 @media (prefers-reduced-motion: reduce) { .ow-track, .ow-track i { transition: none; } }
 .kv .late { color: var(--danger, #c0392b); font-weight: 600; }
+/* 9 Dec 2026 (Khairul): ticket page redesign B. Phones: overview card, then the conversation. From 1001px: conversation
+   on the left, the card on the right (it stays in view while the conversation scrolls). */
+.sr-only { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap; }
+.muted { color: var(--muted); }
+.tk { max-width: 72rem; }
+.tk-grid { display: grid; gap: 1rem; grid-template-columns: minmax(0, 1fr); grid-template-areas: "side" "convo"; }
+.tk-side { grid-area: side; display: grid; gap: 1rem; align-content: start; }
+.tk-convo { grid-area: convo; display: grid; gap: 0.75rem; align-content: start; }
+@media (min-width: 1001px) {
+  .tk-grid { grid-template-columns: minmax(0, 1fr) 22rem; grid-template-areas: "convo side"; align-items: start; }
+  .tk-side { position: sticky; top: 1rem; }
+}
+.tk-card { padding: 1.125rem; display: grid; gap: 0.75rem; }
+.tk-pills { display: flex; flex-wrap: wrap; align-items: center; gap: 0.375rem; }
+.tk-pills .pill { margin: 0; }
+.tk-due { margin-left: auto; font-size: 0.75rem; font-weight: 600; color: var(--amber, #A66300); }
+.tk-due.late, .tk-facts .late { color: var(--danger, #c0392b); }
+.tk-id { font-size: 0.75rem; font-weight: 600; color: var(--muted); margin-bottom: -0.5rem; }
+.tk-title { margin: 0; font-family: var(--font-display, inherit); font-size: 1.375rem; line-height: 1.25; font-weight: 700; overflow-wrap: anywhere; }
+.tk-facts { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 0.75rem 1rem; padding-top: 0.75rem; border-top: 1px solid var(--line); }
+.tk-facts > div, .tk-ppl > div { display: grid; gap: 0.125rem; min-width: 0; align-content: start; }
+.tk-facts .who { display: flex; flex-wrap: wrap; align-items: center; gap: 0.25rem 0.375rem; }
+.tk-facts span, .tk-ppl > div > span:first-child { font-size: 0.6875rem; font-weight: 500; color: var(--muted); }
+.tk-facts b { font-size: 0.875rem; font-weight: 600; overflow-wrap: anywhere; }
+.tk-facts .who .tag { font-size: 0.6875rem; }
+.tk-ppl { display: grid; gap: 0.625rem; padding-top: 0.75rem; border-top: 1px solid var(--line); }
+.tk-ppl .ppl { display: flex; flex-wrap: wrap; gap: 0.375rem 0.625rem; align-items: center; font-size: 0.8125rem; }
+.tk-ppl .tag { margin: 0; color: var(--accent); }
+.tk-acts { display: flex; gap: 0.5rem; }
+.tk-acts .btn { height: 2.875rem; font-size: 0.9375rem; font-weight: 600; }
+.tk-next { flex: 1; justify-content: center; }
+.tk-done { background: var(--green, #17705F); border-color: var(--green, #17705F); color: #fff; }
+.tk-done:hover:not(:disabled) { filter: brightness(1.08); }
+.tk-more { display: inline-flex; align-items: center; justify-content: center; gap: 0.375rem; padding: 0 0.875rem; }
+.tk-acts .tk-more:only-child { flex: 1; }
+.tk-more-t { font-size: 0.875rem; }
+.tk-links { display: flex; flex-wrap: wrap; justify-content: center; gap: 0.25rem 1.25rem; font-size: 0.8125rem; font-weight: 600; }
+.tk-links a { color: var(--accent); text-decoration: none; }
+.tk-links a:hover { text-decoration: underline; }
+.tk-h2 { margin: 0; font-size: 0.9375rem; font-weight: 700; }
+.tk-orig-label { font-size: 0.6875rem; font-weight: 700; letter-spacing: .05em; text-transform: uppercase; color: var(--accent); margin-bottom: 0.5rem; }
+.tk-convo-head { margin-top: 0.5rem; }
+.tk-owner { display: inline-flex; align-items: center; gap: 0.375rem; height: 1.875rem; padding: 0 0.75rem; border-radius: 62.4375rem; border: 1px solid color-mix(in srgb, var(--green) 30%, transparent);
+  background: var(--green-soft); color: var(--green); font: inherit; font-size: 0.8125rem; font-weight: 600; cursor: pointer; white-space: nowrap; }
+.tk-owner.off { background: var(--chip); color: var(--text-2); border-color: var(--border); }
+.tk-owner:hover:not(:disabled) { filter: brightness(.96); }
+.tk-owner:disabled { cursor: default; opacity: 1; }
+/* Comments in one card, split by lines (they were separate cards) */
+.tk-thread { background: var(--surface); border: 1px solid var(--border); border-radius: var(--radius); }
+.tk-thread .tk-reply { border: 0; border-radius: 0; background: none; padding: 0.875rem 1rem; }
+.tk-thread .tk-reply + .tk-reply { border-top: 1px solid var(--line); }
+.tk-thread .tk-reply .post-head { margin-bottom: 0.25rem; }
+.tk-thread .tk-reply > :not(.post-head) { margin-left: 2.125rem; }
+.tk-none { font-size: 0.8125rem; padding: 0.25rem; }
+.tk-convo-head { display: flex; align-items: center; justify-content: space-between; gap: 0.75rem; font-size: 0.75rem; padding: 0 0.25rem; }
+/* The comment box: first in the conversation (9 Dec 2026) */
+.tk-composer { position: relative; background: var(--surface); border: 1px solid var(--border); border-radius: var(--radius); padding: 0.5rem; }
+.tk-composer.dropping { outline: 2px dashed var(--accent); outline-offset: -2px; background: var(--accent-soft); }
+.tk-composer .previews { margin: 0 0 0.5rem; }
+.tk-compose-row { display: flex; align-items: flex-end; gap: 0.5rem; }
+.tk-compose-row textarea { flex: 1; min-height: 2.75rem; height: 2.75rem; max-height: 10rem; resize: none; padding: 0.625rem 0.75rem; line-height: 1.4; }
+.tk-ico { flex: none; width: 2.75rem; height: 2.75rem; padding: 0; display: inline-flex; align-items: center; justify-content: center; }
+.tk-ico.off { opacity: .5; pointer-events: none; }
+.tk-pct { font-size: 0.6875rem; font-weight: 700; }
+@media (max-width: 600px) {
+  .tk-title { font-size: 1.25rem; }
+}
+/* The ⋯ menu */
+.tk-menu-head { display: grid; gap: 0.125rem; margin-bottom: 0.5rem; }
+.tk-menu-head h2 { margin: 0; font-size: 1rem; overflow-wrap: anywhere; }
+.tk-menu-head .muted { font-size: 0.8125rem; }
+.tk-menu-sec { margin: 0.75rem 0 0.125rem; font-size: 0.6875rem; font-weight: 700; letter-spacing: .05em; text-transform: uppercase; color: var(--muted); }
+.tk-menu-item { display: flex; align-items: center; gap: 0.75rem; width: 100%; min-height: 3rem; padding: 0 0.25rem; border: 0; border-bottom: 1px solid var(--line); background: none;
+  font: inherit; font-size: 0.9375rem; color: var(--text); text-align: left; cursor: pointer; }
+.tk-menu-item span:first-child { flex: 1; }
+.tk-menu-item:hover:not(:disabled) { color: var(--accent); }
+.tk-menu-item.danger { color: var(--danger, #c0392b); border-bottom: 0; }
+.tk-menu-item:disabled { opacity: .55; cursor: default; }
+.tk-menu-item .ow-track.on { background: var(--accent); }
+.tk-menu-item .ow-track.on i { transform: translateX(1.125rem); }
+/* Phones: this page's popups are bottom sheets (app.css makes popups full-screen pages) */
+@media (max-width: 600px) {
+  .modal-back { align-items: flex-end; }
+  .modal-back > .modal { min-height: 0; max-height: 92vh; max-height: 92dvh; overflow-y: auto; border-radius: 1.25rem 1.25rem 0 0; padding-top: 1.75rem; position: relative; animation: tk-sheet .24s cubic-bezier(.2, .8, .2, 1); }
+  .modal-back > .modal::before { content: ""; position: absolute; top: 0.5rem; left: 50%; width: 2.5rem; height: 0.25rem; margin-left: -1.25rem; border-radius: 0.125rem; background: var(--border); }
+}
+@keyframes tk-sheet { from { transform: translateY(100%); } to { transform: none; } }
+@media (prefers-reduced-motion: reduce) { .modal-back > .modal { animation: none; } }
 </style>

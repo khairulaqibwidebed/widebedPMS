@@ -50,3 +50,27 @@ Documents added to staff complaints go to **HR's own Google account**, not the c
 3. Firestore rules Draft 0.49 (complaints/{id}/docs) must be published. Director complaint files go in the same Drive, folder *Director Complaints*.
 Folders are named by the complaint ref only (e.g. `SC-0013 (ab12c)`), never the sender. Only HR and the complaint's sender can
 open the files in the PMS; nothing is removed.
+
+## Emails for job applications
+Two different emails, from two different Google accounts. Both use the new `Code.gs` and `appsscript.json` in this folder (the manifest
+gains the `script.send_mail` permission), so update both scripts, run **authorize** once in each (it asks for the new permission),
+and deploy a new version: Deploy > Manage deployments > Edit > Version: **New version** (the URL stays the same). Then redeploy on Vercel.
+
+**1. A note to HR when someone applies (from the company account, support@widebed.com, to hr@widebed.com).** Only the reference, the
+position and a link into the PMS: no name, phone, IC or files, so no applicant data travels by email. Sent by the company script
+(`DRIVE_SCRIPT_URL` and `DRIVE_SCRIPT_KEY`; if only HR's script is connected, HR's sends it).
+- Company script > Project Settings > Script properties: add `NOTIFY_TO` = `hr@widebed.com` (more addresses separated by commas).
+- The addresses live in the script, not in the PMS, so the key alone can never send mail to anyone else.
+- Optional on Vercel: `APPLY_SITE_URL` = the address used in the link (default `https://widebed-pms.vercel.app`).
+
+**2. A rejection email to the applicant (from HR's account, hr@widebed.com).** Sent when HR rejects an application and ticks
+"Send the applicant a rejection email" in the Reject popup. HR changes the subject and message in the PMS: HR > Applications >
+Email settings (saved in `applicationSettings/rejectEmail`, rules Draft 1.53). It is sent by HR's script (`DRIVE_HR_SCRIPT_URL` and
+`DRIVE_HR_SCRIPT_KEY`), with no extra property to set.
+- The server sends it only to the address on that application, only while the application is rejected, and once for each rejection.
+- HR's script refuses to send more than 60 applicant emails a day.
+- The reason HR picks for the rejection is never put in the email.
+
+If a script is not updated or `NOTIFY_TO` is empty, the application is still saved and HR still gets the bell notification; for the
+note to HR the failure only shows in the Vercel log, and for the rejection email the page says the email was not sent.
+Limits: about 100 emails a day on a normal Gmail account and 1,500 on Workspace.

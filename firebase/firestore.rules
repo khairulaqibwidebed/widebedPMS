@@ -1,4 +1,12 @@
 rules_version = '2';
+// Draft 1.53, 9 Dec 2026 (Khairul): applicationSettings/rejectEmail (the rejection email's subject, message and on/off): HR and Directors read and write.
+// Draft 1.52, 9 Dec 2026 (Khairul): applications may also have the status offered (statuses: new, shortlisted, interview, offered, hired, rejected).
+// Draft 1.51, 9 Dec 2026 (Khairul): applicationForms/{id} (the editable application form): HR and Directors read; server writes only.
+// Draft 1.50, 9 Dec 2026 (Khairul): employment applications. applications/{id}: HR and Directors read, and change only status,
+//   notes and history. Created by the server only (api/apply.js); never deleted from the browser.
+// Draft 1.49, 9 Dec 2026 (Khairul): Issues > Edit ticket may change the unit (unit, unitId) of an open or in-progress ticket.
+// Draft 1.48, 9 Dec 2026 (Khairul): group notifications (recipientUids, toRoles, toPerm, propertyId, branchOf; read and
+//   marked read by the people in recipientUids, which only the server writes). Needs the new notifications index too.
 // Draft 1.47, 7 Dec 2026 (Khairul): Directors may delete an empty branch.
 // Draft 1.46, 7 Dec 2026 (Khairul): config/testingProperties { ids }: testing properties are never added automatically.
 // Draft 1.45, 7 Dec 2026 (Khairul): branches/{id}.autoRoles (Directors set it): staff of those roles set to the branch may add its
@@ -1314,7 +1322,7 @@ service cloud.firestore {
       // Draft 0.47: title, description, property and the task system column (tmsStatus), from the Issues page or the task system (TMS), with or without a…
       allow update: if resource.data.status in ['open', 'progress']
         && changed().hasOnly(['status', 'doneAt', 'doneBy', 'doneByUid', 'title', 'body', 'property', 'propertyId', 'state', 'tmsStatus', 'audit', 'updatedAt',
-          'assigneeUids', 'assignees', 'area', 'driveFolderUrl', 'driveFolderId', 'reportDate', 'deadline'])   // Draft 0.88: reportDate; 0.89: deadline
+          'assigneeUids', 'assignees', 'area', 'driveFolderUrl', 'driveFolderId', 'reportDate', 'deadline', 'unit', 'unitId'])   // Draft 0.88: reportDate; 0.89: deadline; 1.49: unit
         && nd().status in ['open', 'progress', 'done']
         && (nd().status != 'done' || nd().get('doneByUid', '') == request.auth.uid)
         && nd().get('title', '') is string
@@ -1326,6 +1334,7 @@ service cloud.firestore {
         && sMax(nd().get('area', ''), 60)
         && sMax(nd().get('reportDate', ''), 10)
         && sMax(nd().get('deadline', ''), 10)
+        && sMax(nd().get('unit', ''), 60)
         && anyStaff() && worksIssue(resource.data);
       // Draft 0.82: Change to Customer (In-house ticket, open or in progress): type, property, unit, tags, people and area in one write.
       allow update: if resource.data.status in ['open', 'progress']
@@ -1441,10 +1450,13 @@ service cloud.firestore {
           && after.toSet().difference(before.toSet()).hasOnly([request.auth.uid])
           && before.toSet().difference(after.toSet()).hasOnly([request.auth.uid]);
       }
-      allow read: if anyStaff() && (resource.data.recipientUid == request.auth.uid || resource.data.recipientRole == role());
+      // Draft 1.48: a group notification lists its people in recipientUids (only the server writes them, api/push.js)
+      function inGroup() { return request.auth.uid in resource.data.get('recipientUids', []); }
+      allow read: if anyStaff() && (resource.data.recipientUid == request.auth.uid || resource.data.recipientRole == role() || inGroup());
       allow create: if anyStaff()
         && newKeysOnly(['recipientUid', 'recipientRole', 'title', 'message', 'type', 'link', 'refId',
-          'readBy', 'starredBy', 'createdByUid', 'createdByName', 'createdAt'])
+          'readBy', 'starredBy', 'createdByUid', 'createdByName', 'createdAt',
+          'recipientUids', 'toRoles', 'toPerm', 'propertyId', 'branchOf'])
         && (
           request.resource.data.createdByUid == request.auth.uid
           // Anonymous complaint alert: no sender recorded, HR only, complaint type only
@@ -1462,9 +1474,18 @@ service cloud.firestore {
           || (request.resource.data.recipientUid == null
             && (request.resource.data.recipientRole in ['director', 'branchDirector', 'finance', 'it', 'hr', 'operations', 'procurement', 'marketing', 'housekeeping']
               // Draft 0.21: a role made on the Roles page (e.g. Maintenance)
-              || (request.resource.data.recipientRole is string && exists(roleDoc(request.resource.data.recipientRole))))));
+              || (request.resource.data.recipientRole is string && exists(roleDoc(request.resource.data.recipientRole)))))
+          // Draft 1.48: a group notification (services/notificationService.js notifyGroup); its people are added by the server
+          || (request.resource.data.recipientUid == null && request.resource.data.recipientRole == null
+            && request.resource.data.createdByUid == request.auth.uid
+            && request.resource.data.recipientUids == []
+            && request.resource.data.toRoles is list && request.resource.data.toRoles.size() <= 12
+            && (request.resource.data.get('toPerm', null) == null || sReq(request.resource.data.toPerm, 60))
+            && (request.resource.data.toRoles.size() > 0 || request.resource.data.get('toPerm', null) != null)
+            && (request.resource.data.get('propertyId', null) == null || sReq(request.resource.data.propertyId, 120))
+            && (request.resource.data.get('branchOf', null) == null || sReq(request.resource.data.branchOf, 128))));
       // Read, unread, star and hide (Draft 0.22): the recipient adds or removes only their own uid in readBy / starredBy / hiddenBy.
-      allow update: if anyStaff() && (resource.data.recipientUid == request.auth.uid || resource.data.recipientRole == role())
+      allow update: if anyStaff() && (resource.data.recipientUid == request.auth.uid || resource.data.recipientRole == role() || inGroup())
         && changed().hasOnly(['readBy', 'starredBy', 'hiddenBy'])
         && onlyMine(resource.data.readBy, request.resource.data.readBy)
         && onlyMine(resource.data.get('starredBy', []), request.resource.data.get('starredBy', []))
@@ -2822,6 +2843,30 @@ service cloud.firestore {
               || (hrOrDir() && leaveAfter().uid != request.auth.uid && leaveAfter().status in ['pending', 'approved']));
         allow update, delete: if false;
       }
+    }
+
+    // ---------------- Employment applications (Draft 1.50) ----------------
+    match /applications/{id} {
+      allow read: if hrOrDir();
+      allow update: if hrOrDir() && changed().hasOnly(['status', 'notes', 'history', 'updatedAt', 'updatedBy', 'updatedByName'])
+        && request.resource.data.status in ['new', 'shortlisted', 'interview', 'offered', 'hired', 'rejected']
+        && sMax(request.resource.data.notes, 4000);
+      allow create, delete: if false;
+    }
+    // Draft 1.53: the wording of the rejection email HR can send to an applicant (HR > Applications > Email settings).
+    match /applicationSettings/{id} {
+      allow read: if hrOrDir();
+      allow create, update: if hrOrDir() && id == 'rejectEmail'
+        && request.resource.data.keys().hasOnly(['subject', 'body', 'enabled', 'updatedAt', 'updatedBy', 'updatedByName'])
+        && request.resource.data.enabled is bool
+        && sMax(request.resource.data.subject, 150) && sMax(request.resource.data.body, 3000);
+      allow delete: if false;
+    }
+    // Draft 1.51: the application form's questions. applicationForms/current and the saved versions 1, 2, 3...
+    // are written by the server only (api/apply.js saveForm); HR and Directors read them to open old applications.
+    match /applicationForms/{id} {
+      allow read: if hrOrDir();
+      allow write: if false;
     }
 
     // ---------------- Leave days per person (Draft 1.15) ----------------

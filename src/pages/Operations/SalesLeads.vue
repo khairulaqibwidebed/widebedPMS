@@ -292,7 +292,7 @@ import { stateChoices, statesOf, stateOf } from '@/lib/states.js';
 import { scoped, countScoped, canSee } from '@/lib/property-scope.js';
 import { STATUS, CONTACT_ALL, MON, nowIso, isoOf, num, phoneKey, searchWords, findTenant, privateOf, guestContact } from '@/lib/offline.js';
 // Direct service connection matching Issues.vue
-import { notifyRole, notifyUser } from '@/services/notificationService.js';
+import { notifyGroup, notifyUser } from '@/services/notificationService.js';
 import { depositOf } from '@/lib/booking-invoice.js';
 import { leaseLabel, bookingNights } from '@/lib/lease-term.js';
 // Who can be assigned a tenant lead: null = every active staff member (20 Nov 2026, for ease of use); base setting ['operations']
@@ -393,15 +393,13 @@ export default {
     inquiryRoles() { return ['finance', 'director', 'branchDirector', 'operations']; },
 
     // Shared notification helper structured cleanly like Issues.vue
-    async notify({ title, message, roles = [], uids = [], refId = null, link = '/Notifications', skipSelf = true }) {
+    // 9 Dec 2026: the roles get one group notification; with a property, only people who have it (Directors always)
+    async notify({ title, message, roles = [], uids = [], refId = null, link = '/Notifications', skipSelf = true, propertyId = null }) {
       const base = { title, message, link, type: 'inquiry', refId };
       const jobs = [];
 
-      // Deduplicate roles and send
       const targetRoles = [...new Set(roles)].filter(Boolean);
-      targetRoles.forEach(recipientRole => {
-        jobs.push(notifyRole({ ...base, recipientRole }));
-      });
+      if (targetRoles.length) jobs.push(notifyGroup({ ...base, roles: targetRoles, propertyId: propertyId || null }));
 
       // Deduplicate UIDs and prevent self-notifications when specified
       const targetUids = [...new Set(uids)].filter(uid => uid && (!skipSelf || uid !== me.user.uid));
@@ -613,6 +611,7 @@ export default {
         // Case B: New inquiry — alert Finance, Directors and Operations
         this.notify({
           roles: this.inquiryRoles(),
+          propertyId: f.propertyId || null,
           title: `New inquiry ${id}`,
           refId: id,
           message: `${me.name} logged ${id} · ${f.lookingFor.trim()} (${STATUS[f.status][0]})${who ? `, assigned to ${who.name}` : ', unassigned'}.`,
@@ -667,6 +666,7 @@ export default {
         if (statusChanged) {
           this.notify({
             roles: this.inquiryRoles(),
+            propertyId: ld.propertyId || null,
             title: 'Inquiry status changed',
             refId: ld.id,
             message: `${ld.id} · ${ld.lookingFor}: ${me.name} changed the status from ${STATUS[oldStatus][0]} to ${STATUS[u.status][0]}.`,

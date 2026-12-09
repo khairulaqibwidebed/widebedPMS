@@ -26,14 +26,22 @@ const area = ref("all")
 const actionError = ref("")
 const okMsg = ref("")
 
-// Area of a notification, from its type
+// Area of a notification, from its type (the tag on each row and the Area filter). It says what the notification is
+// about, not who sent it. 9 Dec 2026 (Khairul): access is its own My access area (was HR); cleaning, inventory, leave,
+// performance and owner bookings got their own areas (they were all "Other"). A new type lands in Other until added here.
 const AREAS = [
   { key: "issues", label: "Issues", types: ["issue"] },
+  { key: "housekeeping", label: "Housekeeping", types: ["cleaning"] },
   { key: "finance", label: "Accounting", types: ["statement", "payment", "expense", "claim"] },
+  { key: "bookings", label: "Bookings", types: ["ownerBooking"] },
   { key: "leads", label: "Leads", types: ["inquiry"] },
   { key: "listings", label: "Listings", types: ["listing"] },
   { key: "agreements", label: "Agreements", types: ["agreement"] },
-  { key: "hr", label: "HR", types: ["complaint", "access", "announcement", "advance"] },
+  { key: "inventory", label: "Inventory", types: ["inventory"] },
+  { key: "leave", label: "Leave", types: ["attendance"] },
+  { key: "performance", label: "Performance", types: ["kpi", "performance", "coh"] },
+  { key: "hr", label: "HR", types: ["complaint", "announcement", "advance", "application"] },
+  { key: "account", label: "My access", types: ["access"] },
   { key: "updates", label: "Updates", types: ["update"] },
 ]
 const areaOf = (n) => AREAS.find((a) => a.types.includes(n.type))?.key || "other"
@@ -172,7 +180,11 @@ async function clearRead() {
   transition: background var(--fast, .15s), box-shadow var(--fast, .15s); }
 .nf-row + .nf-row { border-top: 1px solid var(--line, var(--border)); }
 /* Each area has its theme colour, used on its tag only */
-.a-issues { --tone: var(--amber); --tone-soft: var(--amber-soft); }
+.a-issues, .a-inventory { --tone: var(--amber); --tone-soft: var(--amber-soft); }
+.a-housekeeping, .a-bookings { --tone: var(--navy); --tone-soft: var(--navy-soft); }
+.a-performance { --tone: var(--blue); --tone-soft: var(--blue-soft); }
+.a-leave { --tone: var(--green); --tone-soft: var(--green-soft); }
+.a-account { --tone: var(--text-2); --tone-soft: var(--chip); }
 .a-finance { --tone: var(--green); --tone-soft: var(--green-soft); }
 .a-leads { --tone: var(--blue); --tone-soft: var(--blue-soft); }
 .a-listings { --tone: var(--navy); --tone-soft: var(--navy-soft); }

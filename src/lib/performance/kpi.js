@@ -16,10 +16,11 @@
 import { collection, doc, getDoc, getDocs, setDoc, updateDoc, query, where, serverTimestamp, addDoc, arrayUnion } from 'firebase/firestore';
 import { db } from '@/lib/firebase.js';
 import { useSession } from '@/stores/session.js';
-import { notifyUser, notifyRole } from '@/services/notificationService.js';
+import { notifyUser, notifyGroup } from '@/services/notificationService.js';
 
-async function notifyReviewers(title, message, link, refId) {
-  try { await notifyRole({ recipientRole: 'director', title, message, type: 'kpi', link, refId }); } catch (e) { console.warn('notify', e); }
+// 9 Dec 2026: Directors and the Branch Directors of the employee's branch (branchOf = the employee's uid)
+async function notifyReviewers(title, message, link, refId, branchOf = null) {
+  try { await notifyGroup({ roles: ['director'], branchOf, title, message, type: 'kpi', link, refId }); } catch (e) { console.warn('notify', e); }
 }
 
 export { totalWeightage, suggestDeadlineRating, DEFAULT_DEADLINE_THRESHOLDS, customThresholds, kpiScoreFor } from './calc.js';
@@ -92,7 +93,7 @@ export async function submitSelfAssessment(assignment, { selfRating, selfComment
     submittedAt: serverTimestamp(), reviewedAt: null, history
   }, { merge: true });
   audit('performance.kpi.submission.submit', `kpiSubmissions/${assignment.id}`, `${assignment.title}: self-rated ${selfRating}`);
-  await notifyReviewers('KPI submission received', `${s.name} submitted "${assignment.title}" (self-rated ${selfRating}/5).`, '/Performance/kpi', assignment.id);
+  await notifyReviewers('KPI submission received', `${s.name} submitted "${assignment.title}" (self-rated ${selfRating}/5).`, '/Performance/kpi', assignment.id, assignment.employeeId || s.user?.uid || null);
 }
 
 // Director review: provide rating and comments, then decide action.

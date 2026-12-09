@@ -22,6 +22,7 @@
 import { doc, getDoc, writeBatch, updateDoc, runTransaction, arrayUnion, serverTimestamp, deleteField, Timestamp } from 'firebase/firestore';
 import { db } from '@/lib/firebase.js';
 import { useSession } from '@/stores/session.js';
+import { notifyRole } from '@/services/notificationService.js';
 import { audit, friendlyError } from '@/lib/finance-data.js';
 import { link, syncTask, moveOwnerLead, commentOwnerLead, deleteOwnerLead } from '@/lib/tms.js';
 import { loadSharedVersions, sharedList } from '@/lib/shared-rates.js';
@@ -828,7 +829,7 @@ export async function createListing(fields, contact, task, webLeadId = null) {
   const h = entry(task ? `Started from the task system task "${task.title}".` : webLeadId ? 'Started from a website chat lead.' : 'Started the listing.');
   const defs = await loadLeadDefaults(true);   // Owner Leads > Defaults
   const branchId = await newLeadBranch(fields.state, me);   // 24 Nov 2026
-  return runTransaction(db, async tx => {
+  const made = await runTransaction(db, async tx => {
     const cRef = doc(db, 'counters', 'newOwnerListings');
     const cs = await tx.get(cRef);
     const n = cs.exists() ? cs.data().next || 1 : 1, id = num('NL', n), ref = doc(db, 'newOwnerListings', id);
@@ -853,6 +854,12 @@ export async function createListing(fields, contact, task, webLeadId = null) {
         ...(webLeadId ? [{ field: 'websiteLeadId', old: null, new: webLeadId }] : [])] });
     return id;
   });
+  // 9 Dec 2026 (Khairul): Procurement hears about every new owner lead (best effort; the person who started it is never told)
+  const where = [fields.property, fields.unit].map(x => String(x || '').trim()).filter(Boolean).join(' ') || fields.state;
+  notifyRole({ recipientRole: 'procurement', type: 'listing', refId: made, link: `/Procurement/listing-flow/${made}`, title: `New owner lead ${made}`,
+    message: `${me.name || 'Someone'} started ${made} for ${where}${fields.ownerName ? ' (' + String(fields.ownerName).trim() + ')' : ''}.` })
+    .catch(e => console.warn('Notification not sent:', e));
+  return made;
 }
 
 // Start listing from a TMS task: the listing, then the link back. If the TMS can't be reached, the listing shows

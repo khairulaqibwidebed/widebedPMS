@@ -55,7 +55,7 @@ import { doc as docRef, writeBatch, serverTimestamp, deleteField } from 'firebas
 import { db } from '@/lib/firebase.js';
 import { audit, friendlyError } from '@/lib/finance-data.js';
 import { listFiles } from '@/lib/drive.js';
-import { notifyRole, notifyUser } from '@/services/notificationService.js';
+import { notifyGroup, notifyUser } from '@/services/notificationService.js';
 import { amt, dmy, monthName } from '@/lib/format.js';
 import { useSession } from '@/stores/session.js';
 import FormField from '@/components/FormField.vue';
@@ -102,7 +102,7 @@ export default {
           reason: `Paid ${dmy(f.date)}${ref ? ' · ' + ref : ''}` });
         await b.commit();
         if (me.role !== 'director')
-          notifyRole({ recipientRole: 'director', title: 'Owner paid', message: `${this.doc.unitCode} · ${monthName(this.doc.month)} · RM ${amt(amount)}`,
+          notifyGroup({ roles: ['director'], propertyId: this.st.propertyId || this.doc.propertyId || null, title: 'Owner paid', message: `${this.doc.unitCode} · ${monthName(this.doc.month)} · RM ${amt(amount)}`,
             type: 'statement', link: '/Finance/invoices', refId: this.doc.id }).catch(e => console.warn('Director notification not sent:', e));
         this.$emit('saved', `${this.doc.unitCode} marked Paid.`);
       } catch (e) { this.error = friendlyError(e, 'mark the payment'); }

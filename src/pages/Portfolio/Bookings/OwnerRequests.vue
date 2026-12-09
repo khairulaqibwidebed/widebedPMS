@@ -34,6 +34,7 @@ import { audit, friendlyError } from '@/lib/finance-data.js';
 import { askConfirm } from '@/lib/confirm.js';
 import { dmy } from '@/lib/format.js';
 import { useSession } from '@/stores/session.js';
+import { notifyGroup } from '@/services/notificationService.js';
 import ConfirmReason from '@/components/ConfirmReason.vue';
 
 const msOf = t => !t ? 0 : typeof t.toMillis === 'function' ? t.toMillis() : typeof t.seconds === 'number' ? t.seconds * 1000 : Number(new Date(t)) || 0;
@@ -54,6 +55,11 @@ export default {
         audit(b, me, { action: `ownerBooking.${status}`, entity: `ownerBookingRequests/${r.id}`, propertyId: r.propertyId || null,
           changes: [{ field: 'status', old: 'pending', new: status }, { field: 'stay', old: '', new: `${r.unitCode} ${r.arrival} to ${r.departure}` }], reason });
         await b.commit();
+        // 9 Dec 2026: the others who got the request (Directors and Operations with this property) hear the answer
+        notifyGroup({ roles: ['director', 'operations'], propertyId: r.propertyId || null, type: 'ownerBooking', link: '/Portfolio/bookings', refId: r.id,
+          title: status === 'confirmed' ? 'Owner booking request confirmed' : 'Owner booking request declined',
+          message: `${me.name || 'Someone'} ${status === 'confirmed' ? 'confirmed' : 'declined'} ${r.unitCode || 'the unit'}, ${dmy(r.arrival)} to ${dmy(r.departure)}.${status === 'declined' && reason.trim() ? ' Reason: ' + reason.trim().slice(0, 200) : ''}${status === 'confirmed' ? ' Key it into eZee.' : ''}` })
+          .catch(e => console.warn('Notification not sent:', e));
         this.$emit('close');
       } catch (e) { this.error = friendlyError(e, 'save the answer'); } finally { this.busy = false; }
     },

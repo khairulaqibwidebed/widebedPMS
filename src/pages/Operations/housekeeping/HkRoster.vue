@@ -637,7 +637,7 @@ import { clock, loadConfig as loadAttendanceCfg, DEFAULT_CFG as ATT_DEFAULT } fr
 
 // Minutes since midnight now, Malaysia time
 const nowMinMY = () => { const [h, m] = new Intl.DateTimeFormat('en-GB', { timeZone: 'Asia/Kuala_Lumpur', hour: '2-digit', minute: '2-digit', hourCycle: 'h23' }).format(new Date()).split(':').map(Number); return h * 60 + m; };
-import { loadRoster, saveRosterDay, copyWeek, loadActual, loadRoleStaff, propertyOfPlace, HK_PATH, myDay, mondayOf, weekOf, addDays, isoDow, dayLabel, weekLabel, capOf, slotCap, usedFor, ruleText, setDayCapacity } from '@/lib/cleaning.js';
+import { loadRoster, saveRosterDay, tellDuties, copyWeek, loadActual, loadRoleStaff, propertyOfPlace, HK_PATH, myDay, mondayOf, weekOf, addDays, isoDow, dayLabel, weekLabel, capOf, slotCap, usedFor, ruleText, setDayCapacity } from '@/lib/cleaning.js';
 import { maintenanceRoleId } from '@/lib/maintenance.js';
 
 // 1 Dec 2026: month calendars start on Sunday (week view stays Monday to Sunday)
@@ -1231,6 +1231,7 @@ export default {
         // Read the days again first, so changes someone else just made are kept
         const fresh = await loadRoster(dates);
         let added = 0;
+        const told = [];
         // Units picked, per property (none for a property = the whole property)
         const unitsOf = pid => a.units.filter(id => this.units.find(u => u.id === id)?.propertyId === pid);
         for (const d of dates) {
@@ -1248,8 +1249,9 @@ export default {
             list.push({ uid, name: nameOf(uid), propertyId: pid, propertyName: this.propName(pid), shift: a.shift, units });
             changed++;
           }
-          if (changed) { await saveRosterDay(d, list, me); added += changed; }
+          if (changed) { told.push(...await saveRosterDay(d, list, me, { tell: false })); added += changed; }
         }
+        tellDuties(told, me);   // 9 Dec 2026: one message per person
         this.add = null;
         toast(added ? `${added} ${added === 1 ? 'duty' : 'duties'} added` : 'Already on the roster, nothing added');
         await this.load();
@@ -1269,7 +1271,9 @@ export default {
         // Read the days again first, so a change someone else just made to other people is kept
         const targets = [e.day, ...e.also];
         const fresh = await loadRoster(targets);
-        for (const d of targets) await saveRosterDay(d, [...(fresh[d] || []).filter(x => x.uid !== e.uid), ...rows], me);
+        const told = [];
+        for (const d of targets) told.push(...await saveRosterDay(d, [...(fresh[d] || []).filter(x => x.uid !== e.uid), ...rows], me, { tell: false }));
+        tellDuties(told, me);   // 9 Dec 2026: one message per person
         this.edit = null;
         toast('Duty saved');
         await this.load();

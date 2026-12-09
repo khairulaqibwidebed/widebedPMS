@@ -145,6 +145,11 @@ const routes = [
   page('/HR/announcements', () => import('./pages/HR/Announcements.vue'), 'Announcements', ALL),
   // Staff Attendance (11 Nov 2026): everyone's clock-ins from the attendance app, holidays, office settings. Directors and HR only.
   page('/HR/attendance', () => import('./pages/HR/Attendance.vue'), 'Attendance', DH, { viewKey: 'attendance' }),   // switching tabs does not reload the page (3 Dec 2026)
+  // Employment applications (9 Dec 2026): the public form needs no sign-in; the HR page is Directors and HR only, never tickable.
+  { path: '/apply', component: () => import('./pages/HR/ApplyForm.vue'), meta: { public: true, title: 'Job application' } },
+  page('/HR/applications', () => import('./pages/HR/Applications.vue'), 'Applications', DH),
+  page('/HR/applications/email', () => import('./pages/HR/ApplicationEmail.vue'), 'Applications', DH),
+  page('/HR/applications/form', () => import('./pages/HR/FormBuilder.vue'), 'Applications', DH),   // keeps "Applications" lit in the sidebar
   // Leave and MC (26 Nov 2026, rules Drafts 1.14 to 1.16): one page for everyone. Staff see only My leave; HR, Directors and
   // Branch Directors also get Requests, Add leave, Leave days and Leave types (the page decides). The attendance app's PMS
   // link (AppConstants.pmsAttendanceLink) is /HR/leave. /HR/my-leave (the first address) opens the My leave tab.

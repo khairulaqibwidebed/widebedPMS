@@ -236,6 +236,13 @@
             <!-- The properties they may see (12 Nov 2026, data access by property) -->
             <StaffPropertiesField v-if="panel.role !== 'director' && panel.role !== AI_ROLE" v-model="panel.properties" v-model:branch-ids="panel.branches" @update:auto-ids="panel.autoBranches = $event" :auto-ids="panel.role === 'branchDirector' ? null : panel.autoBranches || []" :testing-ids="testingIds" :branches="branches" :properties="allProperties" :disabled="cantEdit" />
             <p class="help" v-else-if="panel.role === 'director'">A Director sees every property.</p>
+            <!-- 9 Dec 2026 (Khairul): a Director's branch is a label only (Branch Management > Staff, and which Branch Directors hear about
+                 their claims, leave and the like). It never limits what they see or which notifications they get. -->
+            <div class="field" v-if="panel.role === 'director'">
+              <label>Branch (optional)</label>
+              <OptionPicker class="fit-picker" multiple :model-value="panel.branches" @update:model-value="panel.branches = $event" :options="branches.map(b => ({ value: b.id, label: b.name }))" label="Branch" :display="panel.branches.length ? branches.filter(b => panel.branches.includes(b.id)).map(b => b.name).join(', ') : 'No branch'" :disabled="cantEdit" />
+              <span class="help">A label only: they still see every property and get every Director notification.</span>
+            </div>
             <p class="help" v-if="panel.role === 'branchDirector'">A Branch Director sees every property in their branches (1 to 3 branches), and properties follow the branch: one moved into the branch shows for them at their next sign-in or reload.</p>
 
             <!-- Page access: one tick per page, starting from the role's usual pages -->
@@ -578,7 +585,7 @@ export default {
       const noTicks = p.role === 'director' || p.role === 'branchDirector' || p.role === AI_ROLE;   // Directors and Branch Directors: everything; AI Agent: locked
       const perms = noTicks ? [] : cleanPerms(p.perms);
       const custom = !noTicks && !samePerms(perms, presetOf(p.role));
-      const branches = p.role === 'director' ? [] : [...new Set(p.branches || [])].sort();
+      const branches = [...new Set(p.branches || [])].sort();   // 9 Dec 2026: Directors may have branches too (a label only)
       // Branch Directors (24 Nov 2026): their properties are their branches' properties (rules allow 3 branches at most)
       const properties = p.role === 'director' ? [] : p.role === 'branchDirector'
         ? [...new Set(this.branches.filter(b => branches.includes(b.id) && b.active).flatMap(b => b.propertyIds))].sort()
@@ -633,25 +640,25 @@ export default {
           if (name !== (o.displayName || '')) changes.push({ field: 'displayName', old: o.displayName || '', new: name });
           if (p.role !== o.role) changes.push({ field: 'role', old: o.role || null, new: p.role });
           if (!samePerms(perms, oldPerms)) changes.push({ field: 'perms', old: oldPerms, new: perms });
-          if (p.role !== 'director' && !sameList(branches, branchesOf(o))) changes.push({ field: 'branches', old: branchesOf(o), new: branches });
+          if (!sameList(branches, branchesOf(o))) changes.push({ field: 'branches', old: branchesOf(o), new: branches });
           if (p.role !== 'director' && !sameList(properties, propsOf(o))) changes.push({ field: 'properties', old: propsOf(o), new: properties });
           if (!sameList(autoBranches, o.autoBranches || [])) changes.push({ field: 'autoBranches', old: o.autoBranches || [], new: autoBranches });
           if (p.active !== (o.active !== false)) changes.push({ field: 'active', old: o.active !== false, new: p.active });
           if (!changes.length) { p.busy = false; this.panelOpen = false; return; }
           if (!p.reason.trim()) { p.busy = false; p.tab = 'account'; return p.error = 'Add a short reason. It goes in the audit log.'; }
           batch.update(doc(db, 'users', p.id), {
-            displayName: name, role: p.role, active: p.active, perms: custom ? perms : deleteField(), ...(p.role === 'director' ? {} : { properties, branches }), autoBranches,
+            displayName: name, role: p.role, active: p.active, perms: custom ? perms : deleteField(), ...(p.role === 'director' ? { branches } : { properties, branches }), autoBranches,
             updatedAt: serverTimestamp(), updatedBy: me.user.uid, updatedByName: me.name
           });
           audit(batch, 'staff.update', p.id, changes, p.reason.trim());
           await batch.commit();
           this.okMsg = `${name} updated. Changes apply the next time they open a page.`;
           // The person hears that their role or page access changed (3 Nov 2026). Not for switched-off accounts or yourself.
-          const roleChanged = p.role !== o.role, accessChanged = changes.some(c => c.field === 'perms' || c.field === 'properties');
+          const roleChanged = p.role !== o.role, accessChanged = changes.some(c => ['perms', 'properties', 'branches'].includes(c.field));
           if ((roleChanged || accessChanged) && p.active && p.id !== me.user.uid)
             notifyUser({ recipientUid: p.id, type: 'access', link: '/', refId: p.id,
               title: roleChanged ? `Your role is now ${ROLE_LABEL[p.role] || p.role}` : 'Your page access changed',
-              message: `${me.name} changed your ${roleChanged && accessChanged ? 'role and pages' : roleChanged ? 'role' : 'pages'}. Reason: ${p.reason.trim()}. Reload a page to see the change.` })
+              message: `${me.name} changed your ${roleChanged && accessChanged ? 'role and access' : roleChanged ? 'role' : 'page, property or branch access'}. Reason: ${p.reason.trim()}. Reload a page to see the change.` })
               .catch(e => console.warn('Notification not sent:', e));
         }
         p.busy = false;

@@ -133,7 +133,7 @@ import { can } from '@/lib/access.js';
 import { amt, dmy, monthName, monthOffset, dayOffset } from '@/lib/format.js';
 import { useSession } from '@/stores/session.js';
 import { withState } from '@/lib/states.js';
-import { notifyRole, notifyUser } from '@/services/notificationService.js';
+import { notifyGroup, notifyUser } from '@/services/notificationService.js';
 import FormField from '@/components/FormField.vue';
 import OptionPicker from '@/components/OptionPicker.vue';
 import UploadFile from '@/components/UploadFile.vue';
@@ -205,7 +205,8 @@ export default {
     },
     tell(role, title, message) {
       if (role === this.me.role) return;
-      notifyRole({ recipientRole: role, type: 'issue', refId: this.ticket.id, link: `/Operations/issues?id=${this.ticket.id}`, title, message })
+      // 9 Dec 2026: only people of that role who have the ticket's property (Directors always; Branch Directors for their branch)
+      notifyGroup({ roles: [role], propertyId: this.ticket.propertyId || null, type: 'issue', refId: this.ticket.id, link: `/Operations/issues?id=${this.ticket.id}`, title, message })
         .catch(e => console.error('Notification failed:', e));
     },
 

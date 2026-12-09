@@ -64,10 +64,29 @@ export async function forgetDevice() {
 }
 
 // After a notification is written: ask api/push.js to deliver it. Best effort, never blocks or throws.
-export function sendPush(notificationId) {
+// group: true (9 Dec 2026) = a group notification: the call also decides who gets it, so it runs on localhost too and is retried once.
+export function sendPush(notificationId, group = false) {
+  if (group) return deliverGroup(notificationId);
   if (!import.meta.env.PROD || !auth.currentUser) return;
   auth.currentUser.getIdToken().then(t => fetch('/api/push', { method: 'POST',
     headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${t}` }, body: JSON.stringify({ id: notificationId }) }))
     .then(r => { if (r && !r.ok && r.status !== 409) r.json().then(j => console.warn('Push not sent:', j.error)).catch(() => {}); })
     .catch(e => console.warn('Push not sent:', e.message));
+}
+
+// A group notification (services/notificationService.js notifyGroup): api/push.js works out who it is for and saves it on
+// the notification. Until that has run nobody sees it, so this tries twice and says so in the console if both fail.
+async function deliverGroup(notificationId) {
+  for (let i = 0; i < 2; i++) {
+    try {
+      if (!auth.currentUser) return;
+      const t = await auth.currentUser.getIdToken();
+      const r = await fetch('/api/push', { method: 'POST', headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${t}` }, body: JSON.stringify({ id: notificationId }) });
+      if (r.ok) return;
+      const j = await r.json().catch(() => ({}));
+      console.warn('Notification not delivered:', j.error || r.status);
+      if (r.status < 500) return;
+    } catch (e) { console.warn('Notification not delivered:', e.message); }
+    await new Promise(ok => setTimeout(ok, 2000));
+  }
 }

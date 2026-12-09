@@ -39,10 +39,10 @@ export function subscribeToNotifications(role, callback, onError = console.error
         return
       }
 
-      const buckets = { uid: [], role: [] }
+      const buckets = { uid: [], role: [], group: [] }
 
       const publish = () => {
-        const notifications = [...buckets.uid, ...buckets.role]
+        const notifications = [...buckets.uid, ...buckets.role, ...buckets.group]
           .filter((n) => n.createdByUid !== user.uid && !(n.hiddenBy || []).includes(user.uid))
           .map((n) => ({ ...n, read: (n.readBy || []).includes(user.uid), starred: (n.starredBy || []).includes(user.uid) }))
           .sort((a, b) => millis(b.createdAt) - millis(a.createdAt))
@@ -51,18 +51,25 @@ export function subscribeToNotifications(role, callback, onError = console.error
 
       const since = Timestamp.fromMillis(Date.now() - KEEP_DAYS * 24 * 60 * 60 * 1000)
       // On lib/use-live.js since 6 Nov 2026 (same queries, also stops on sign-out)
-      const listen = (key, field, value) =>
+      const listen = (key, field, value, op = "==", fail = onError) =>
         liveListen(
-          query(notificationsRef, where(field, "==", value), where("createdAt", ">=", since), orderBy("createdAt", "desc"), limit(30)),
+          query(notificationsRef, where(field, op, value), where("createdAt", ">=", since), orderBy("createdAt", "desc"), limit(30)),
           (rows) => {
             buckets[key] = rows
             publish()
           },
-          { onError }
+          { onError: fail }
         )
 
       stops.push(listen("uid", "recipientUid", user.uid))
       if (role) stops.push(listen("role", "recipientRole", role))
+      // 9 Dec 2026: group notifications list their people in recipientUids (worked out by api/push.js)
+      // A failure here (index still building, older rules) only logs: personal and role notifications keep working
+      stops.push(listen("group", "recipientUids", user.uid, "array-contains", (e) => {
+        console.warn("Group notifications not loading:", e?.code || "", e?.message || e)
+        buckets.group = []
+        publish()
+      }))
     },
     onError
   )
@@ -96,6 +103,43 @@ async function send({ recipientUid = null, recipientRole = null, title, message 
     createdAt: serverTimestamp(),
   })
   sendPush(ref.id)   // phones and closed apps (lib/push.js, api/push.js); best effort
+  return ref
+}
+
+/**
+ * Group notification (9 Dec 2026, Khairul): goes to the people who should act on it, not to a whole role.
+ *   roles       e.g. ['operations']; 'director' = Directors, plus Branch Directors for their own branch only
+ *   perm        a page tick, e.g. 'offlinePayments.edit': anyone whose role or ticks give it (Directors only through roles)
+ *   propertyId  the property it is about: everyone except Directors must have it
+ *   branchOf    uid of the staff member it is about, for things with no property (claims, KPI, leave)
+ * api/push.js works out the people (api/_audience.js) and saves them as recipientUids; the bell shows it after that.
+ */
+export async function notifyGroup({ roles = [], perm = null, propertyId = null, branchOf = null, title, message = "", type = "general", link = "/Notifications", refId = null }) {
+  const user = auth.currentUser
+  if (!user) throw new Error("You must sign in first.")
+  const toRoles = [...new Set((roles || []).filter(Boolean))]
+  if (!toRoles.length && !perm) throw new Error("Choose who the notification is for.")
+  if (!title?.trim()) throw new Error("Notification title is required.")
+  const ref = await addDoc(notificationsRef, {
+    recipientUid: null,
+    recipientRole: null,
+    recipientUids: [],
+    toRoles,
+    toPerm: perm || null,
+    propertyId: propertyId || null,
+    branchOf: branchOf || null,
+    title: title.trim().slice(0, 200),
+    message: message.trim().slice(0, 600),
+    type,
+    link,
+    refId,
+    readBy: [],
+    starredBy: [],
+    createdByUid: user.uid,
+    createdByName: user.displayName || "",
+    createdAt: serverTimestamp(),
+  })
+  sendPush(ref.id, true)
   return ref
 }
 

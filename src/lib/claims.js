@@ -13,7 +13,7 @@ import { db } from '@/lib/firebase.js';
 import { collection, doc, getDoc, query, where, writeBatch, runTransaction, serverTimestamp, Timestamp } from 'firebase/firestore';
 import { audit } from '@/lib/finance-data.js';
 import { listen } from '@/lib/use-live.js';
-import { notifyRole, notifyUser } from '@/services/notificationService';
+import { notifyGroup, notifyUser } from '@/services/notificationService';
 
 export const TYPES = { transport: 'Transport / parking', medical: 'Medical', meals: 'Meals', entertainment: 'Client entertainment', supplies: 'Office supplies', other: 'Other' };
 export const PAY_METHODS = { bank: 'Bank transfer', tng: "Touch 'n Go", cash: 'Cash' };
@@ -36,8 +36,10 @@ const byNewest = (a, b) => ms(b.createdAt) - ms(a.createdAt) || String(b.ref).lo
 export const todayIso = () => { const d = new Date(); return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`; };
 
 const financeLink = id => `/Finance/claims?id=${id}`, myLink = id => `/Claims?id=${id}`;
+// 9 Dec 2026: 'director' = Directors and the Branch Directors of the claimant's branch; 'finance' = whoever can check and pay
+// claims (the Staff Claims Full tick, Finance by default)
 const tellRole = (role, c, title, message = 'Open the claim for the details.') =>
-  tell(notifyRole({ recipientRole: role, type: 'claim', refId: c.id, link: financeLink(c.id), title, message }));
+  tell(notifyGroup({ ...(role === 'director' ? { roles: ['director'], branchOf: c.uid || null } : { perm: 'claims.edit' }), type: 'claim', refId: c.id, link: financeLink(c.id), title, message }));
 const tellStaff = (c, title, message = 'Open My claims for the details.') =>
   tell(notifyUser({ recipientUid: c.uid, type: 'claim', refId: c.id, link: myLink(c.id), title, message }));
 
@@ -83,7 +85,7 @@ export async function createClaim(me, id, { type, amount, date, description, rec
     audit(tx, me, { action: 'claim.create', entity: `claims/${id}`, changes: [{ field: 'ref', old: null, new: no }] });
     return no;
   });
-  const c = { id };
+  const c = { id, uid: me.user.uid };
   if (status === 'submitted') tellRole('director', c, `New claim ${no}`, `${me.name || 'A staff member'} sent a claim. Open it to approve.`);
   else tellRole('finance', c, `New claim ${no}`, `${me.name || 'A staff member'} sent a claim. Open it to check.`);
   return no;
@@ -100,6 +102,8 @@ function move(me, c, to, action, extra, note = '') {
 export async function withdrawClaim(me, c) {
   if (!['submitted', 'checking'].includes(c.status)) throw new Error('This claim can no longer be withdrawn.');
   await move(me, c, 'withdrawn', 'withdrawn', { withdrawnAt: serverTimestamp() }).commit();
+  // 9 Dec 2026: whoever was going to act on it next is told
+  tellRole(c.status === 'submitted' ? 'director' : 'finance', c, `Claim ${c.ref} was withdrawn`, `${me.name || 'The staff member'} withdrew it. Nothing more to do.`);
 }
 
 // ---- Director

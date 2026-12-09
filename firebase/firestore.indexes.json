@@ -231,6 +231,20 @@
       "queryScope": "COLLECTION",
       "fields": [
         {
+          "fieldPath": "recipientUids",
+          "arrayConfig": "CONTAINS"
+        },
+        {
+          "fieldPath": "createdAt",
+          "order": "DESCENDING"
+        }
+      ]
+    },
+    {
+      "collectionGroup": "notifications",
+      "queryScope": "COLLECTION",
+      "fields": [
+        {
           "fieldPath": "recipientRole",
           "order": "ASCENDING"
         },

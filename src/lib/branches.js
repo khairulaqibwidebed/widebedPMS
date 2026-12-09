@@ -9,6 +9,10 @@ import { db, liveProperties } from '@/lib/firebase.js';
 import { normState } from '@/lib/states.js';
 import { audit } from '@/lib/finance-data.js';
 import { can } from '@/lib/access.js';
+import { notifyUser } from '@/services/notificationService.js';
+// 9 Dec 2026 (Khairul): the person is told when a branch change gives or takes properties (best effort)
+const tellAccess = (me, uid, title, ids) => notifyUser({ recipientUid: uid, type: 'access', link: '/', refId: uid, title,
+  message: `${ids.join(', ')}`.slice(0, 400) + `. Changed by ${me.name || 'a Director'}. Reload a page to see it.` }).catch(e => console.warn('Notification not sent:', e));
 
 export const MAX_LINKS = 12;
 export const canEditBranches = me => can(me, 'driveFolders.edit');
@@ -121,6 +125,7 @@ export async function giveAccess(me, to) {
       audit(batch, me, { action: 'staff.update', entity: `users/${d.id}`, changes: [{ field: 'properties', old: has, new: next }], reason: 'Branch gives every property' });
       await batch.commit();
       out.given++;
+      if (d.id !== me.user.uid) tellAccess(me, d.id, add.length === 1 ? 'You were given a property' : `You were given ${add.length} properties`, add);
     } catch (e) { console.warn('Could not add properties to a staff account:', e.code || e.message); out.failed++; }
   }
   return out;
@@ -147,6 +152,7 @@ async function takeAccess(me, leaving, to) {
       audit(batch, me, { action: 'staff.update', entity: `users/${d.id}`, changes: [{ field: 'properties', old: has, new: left }], reason: 'Property moved out of its branch' });
       await batch.commit();
       out.removed++;
+      if (d.id !== me.user.uid) tellAccess(me, d.id, gone.length === 1 ? 'A property was taken off your access' : `${gone.length} properties were taken off your access`, gone);
     } catch (e) { console.warn('Could not remove a property from a staff account:', e.code || e.message); out.failed++; }
   }
   return out;

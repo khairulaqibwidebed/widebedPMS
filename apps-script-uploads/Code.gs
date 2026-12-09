@@ -8,6 +8,8 @@
 // Script properties (Project Settings > Script properties):
 //   ROOT_FOLDER_ID = the "Widebed PMS Files" folder in the company Drive (not the Agreements folder)
 //   PMS_KEY        = a long random password; the same value goes in Vercel as DRIVE_SCRIPT_KEY
+//   NOTIFY_TO      = (HR's copy only, optional) the addresses that get the "new job application" email, separated by commas.
+//                    The addresses live here, not in the PMS, so the key alone can never send mail to anyone else.
 
 function doPost(e) {
   var out;
@@ -16,10 +18,37 @@ function doPost(e) {
     var props = PropertiesService.getScriptProperties();
     var key = props.getProperty('PMS_KEY');
     if (!key || key.length < 20 || body.key !== key) throw new Error('Not allowed.');
-    if (body.action !== 'token') throw new Error('Unknown action.');
-    var root = props.getProperty('ROOT_FOLDER_ID') || '';
-    if (!root) throw new Error('ROOT_FOLDER_ID is not set in the script properties.');
-    out = { ok: true, token: ScriptApp.getOAuthToken(), rootFolderId: root, expiresIn: 2700 };
+    if (body.action === 'mail') {
+      // One email to the NOTIFY_TO addresses: a subject and some plain text, nothing else. Sent from this Google account.
+      var to = props.getProperty('NOTIFY_TO') || '';
+      if (!to) throw new Error('NOTIFY_TO is not set in the script properties.');
+      var subject = String(body.subject || '').replace(/[\r\n]+/g, ' ').slice(0, 150);
+      var text = String(body.text || '').slice(0, 2000);
+      if (!subject || !text) throw new Error('Nothing to send.');
+      MailApp.sendEmail({ to: to, subject: subject, body: text, name: 'Widebed PMS' });
+      out = { ok: true };
+    } else if (body.action === 'applicantMail') {
+      // One email to ONE applicant, from this account (HR's). The PMS only asks for it when HR rejects an application and ticks the box.
+      var addr = String(body.to || '').trim();
+      if (!/^[^\s@,;]+@[^\s@,;]+\.[^\s@,;]+$/.test(addr)) throw new Error('That is not one email address.');
+      var subj = String(body.subject || '').replace(/[\r\n]+/g, ' ').slice(0, 150);
+      var msg = String(body.text || '').slice(0, 3000);
+      if (!subj || !msg) throw new Error('Nothing to send.');
+      // A daily cap, so a leaked key cannot be used to send a flood of mail from this account
+      var day = Utilities.formatDate(new Date(), 'Asia/Kuala_Lumpur', 'yyyyMMdd');
+      var rec = JSON.parse(props.getProperty('APPLICANT_MAIL') || '{}');
+      var used = rec.day === day ? Number(rec.n) || 0 : 0;
+      if (used >= 60) throw new Error('The limit of 60 applicant emails a day is used up.');
+      MailApp.sendEmail({ to: addr, subject: subj, body: msg, name: 'Widebed HR' });
+      props.setProperty('APPLICANT_MAIL', JSON.stringify({ day: day, n: used + 1 }));
+      out = { ok: true };
+    } else if (body.action === 'token') {
+      var root = props.getProperty('ROOT_FOLDER_ID') || '';
+      if (!root) throw new Error('ROOT_FOLDER_ID is not set in the script properties.');
+      out = { ok: true, token: ScriptApp.getOAuthToken(), rootFolderId: root, expiresIn: 2700 };
+    } else {
+      throw new Error('Unknown action.');
+    }
   } catch (err) {
     out = { ok: false, error: String((err && err.message) || err) };
   }
@@ -31,4 +60,6 @@ function doPost(e) {
 function authorize() {
   var root = PropertiesService.getScriptProperties().getProperty('ROOT_FOLDER_ID');
   Logger.log(root ? 'Uploads folder: ' + DriveApp.getFolderById(root).getName() : 'ROOT_FOLDER_ID is not set yet.');
+  // Reading the mail quota makes Google ask for the permission to send email too (used by the HR copy for new applications)
+  Logger.log('Emails left today: ' + MailApp.getRemainingDailyQuota());
 }
