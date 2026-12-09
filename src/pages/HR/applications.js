@@ -54,6 +54,8 @@ export async function saveEmailSettings(me, data) {
 }
 // Emails the applicant of a rejected application (the server checks everything again)
 export const sendRejectEmail = id => call({ id }, 'rejectEmail');
+// What passes and what does not for the two email scripts (the server tries each one and says which step fails)
+export const checkEmailConnections = () => call({}, 'checkEmail');
 
 // The form HR edits: { version, form }
 export async function loadCurrentForm() {

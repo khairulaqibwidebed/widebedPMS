@@ -51,6 +51,26 @@
       </section>
 
       <section class="card ae-card">
+        <div class="ae-head">
+          <div>
+            <h3>Check the connections</h3>
+            <p class="help">Tries the two Google scripts that send these emails and shows what works and what does not. It sends no email and shows no password. Use it when an email did not arrive.</p>
+          </div>
+          <button class="btn" type="button" :disabled="checking" @click="runCheck">{{ checking ? 'Checking…' : 'Check now' }}</button>
+        </div>
+        <div class="notice error" v-if="checkErr" role="alert">{{ checkErr }}</div>
+        <div class="ae-group" v-for="g in groups" :key="g.name">
+          <b>{{ g.name }}</b>
+          <ul class="ae-checks">
+            <li v-for="(c, i) in g.checks" :key="i" :class="c.ok ? 'ok' : 'bad'">
+              <span class="ae-mark" aria-hidden="true">{{ c.ok ? '✓' : '✕' }}</span>
+              <span><b>{{ c.label }}</b><small v-if="c.detail">{{ c.detail }}</small></span>
+            </li>
+          </ul>
+        </div>
+      </section>
+
+      <section class="card ae-card">
         <h3>New application email to HR</h3>
         <p class="help">When someone applies, the PMS emails HR a short note with the reference, the position and a link. It leaves out the applicant's details on purpose, so no personal data travels by email. The wording is fixed. The addresses that receive it are set by IT in the company Apps Script (the <code>NOTIFY_TO</code> setting).</p>
       </section>
@@ -61,7 +81,7 @@
 <script>
 // HR > Applications > Email messages (9 Dec 2026, Khairul): the rejection email's subject and message.
 // Saved in applicationSettings/rejectEmail (rules Draft 1.53); the server (api/apply.js, action rejectEmail) reads it when HR rejects.
-import { loadEmailSettings, saveEmailSettings } from './applications.js';
+import { loadEmailSettings, saveEmailSettings, checkEmailConnections } from './applications.js';
 import { DEFAULT_REJECT, MAIL_LIMITS, PLACEHOLDERS, rejectMail } from '@/lib/application-email.js';
 import { friendlyError } from '@/lib/finance-data.js';
 import { askConfirm } from '@/lib/confirm.js';
@@ -71,7 +91,7 @@ import { useSession } from '@/stores/session.js';
 const me = useSession();
 
 export default {
-  data() { return { loading: true, err: '', saving: false, saved: false, d: { enabled: true, subject: '', body: '' }, snap: '', limits: MAIL_LIMITS, placeholders: PLACEHOLDERS }; },
+  data() { return { checking: false, checkErr: '', groups: [], loading: true, err: '', saving: false, saved: false, d: { enabled: true, subject: '', body: '' }, snap: '', limits: MAIL_LIMITS, placeholders: PLACEHOLDERS }; },
   computed: {
     dirty() { return JSON.stringify(this.d) !== this.snap; },
     preview() { return rejectMail(this.d, { name: 'Ahmad bin Abdullah', position: 'Site Supervisor' }); }
@@ -90,6 +110,12 @@ export default {
     if (this.dirty && !await askConfirm({ title: 'Leave without saving?', message: 'Your changes to the email are not saved.', confirmText: 'Leave', danger: true })) return false;
   },
   methods: {
+    async runCheck() {
+      this.checking = true; this.checkErr = ''; this.groups = [];
+      try { this.groups = (await checkEmailConnections()).groups; }
+      catch (e) { this.checkErr = e.message || 'The check could not run.'; }
+      this.checking = false;
+    },
     set(d) { this.d = { ...d }; this.snap = JSON.stringify(this.d); },
     // Puts {name} or {position} where the cursor is in the message
     insert(tag) {
@@ -120,6 +146,14 @@ export default {
 <style scoped>
 .ae-btns { display: flex; gap: 0.5rem; flex-wrap: wrap; }
 .ae-card { margin-bottom: 1rem; }
+.ae-group { margin-top: 0.75rem; }
+.ae-checks { list-style: none; margin: 0.375rem 0 0; padding: 0; display: grid; gap: 0.375rem; }
+.ae-checks li { display: flex; gap: 0.625rem; align-items: flex-start; font-size: 0.875rem; }
+.ae-checks small { display: block; color: var(--muted); font-size: 0.78rem; line-height: 1.45; overflow-wrap: anywhere; }
+.ae-mark { flex: none; width: 1.25rem; height: 1.25rem; border-radius: 50%; display: grid; place-items: center; font-size: 0.7188rem; font-weight: 700; color: #fff; margin-top: 1px; }
+.ae-checks li.ok .ae-mark { background: var(--green, #17705f); }
+.ae-checks li.bad .ae-mark { background: var(--danger, #dc2626); }
+.ae-checks li.bad > span:last-child > b { color: var(--danger, #dc2626); }
 .ae-card h3 { margin: 0 0 0.25rem; font-size: 1rem; }
 .ae-head { display: flex; justify-content: space-between; align-items: flex-start; gap: 1rem; margin-bottom: 1rem; }
 .ae-head p { margin: 0.25rem 0 0; max-width: 42rem; }

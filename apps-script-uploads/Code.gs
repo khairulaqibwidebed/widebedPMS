@@ -17,7 +17,10 @@ function doPost(e) {
     var body = JSON.parse((e && e.postData && e.postData.contents) || '{}');
     var props = PropertiesService.getScriptProperties();
     var key = props.getProperty('PMS_KEY');
-    if (!key || key.length < 20 || body.key !== key) throw new Error('Not allowed.');
+    if (!key || key.length < 20 || body.key !== key) {
+      console.log('Key refused. Stored key: ' + (key ? key.length + ' characters' : 'none') + '. Key sent: ' + String(body.key || '').length + ' characters. Same apart from spaces: ' + (!!key && String(body.key || '').trim() === key.trim()));
+      throw new Error('Not allowed.');
+    }
     if (body.action === 'mail') {
       // One email to the NOTIFY_TO addresses: a subject and some plain text, nothing else. Sent from this Google account.
       var to = props.getProperty('NOTIFY_TO') || '';
@@ -27,6 +30,12 @@ function doPost(e) {
       if (!subject || !text) throw new Error('Nothing to send.');
       MailApp.sendEmail({ to: to, subject: subject, body: text, name: 'Widebed PMS' });
       out = { ok: true };
+    } else if (body.action === 'ping') {
+      // Used by HR > Applications > Email settings > "Check the connections". Only answers when the key is right; shows no secret.
+      var info = { ok: true, version: 'mail-2', project: ScriptApp.getScriptId().slice(0, 6) + '...', notifyTo: !!props.getProperty('NOTIFY_TO'), driveFolder: !!props.getProperty('ROOT_FOLDER_ID') };
+      try { info.account = Session.getEffectiveUser().getEmail(); } catch (accErr) { info.account = ''; }
+      try { info.mailLeft = MailApp.getRemainingDailyQuota(); } catch (mailErr) { info.mailError = String((mailErr && mailErr.message) || mailErr).slice(0, 160); }
+      out = info;
     } else if (body.action === 'applicantMail') {
       // One email to ONE applicant, from this account (HR's). The PMS only asks for it when HR rejects an application and ticks the box.
       var addr = String(body.to || '').trim();
