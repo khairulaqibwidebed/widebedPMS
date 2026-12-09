@@ -148,6 +148,7 @@ const routes = [
   // Employment applications (9 Dec 2026): the public form needs no sign-in; the HR page is Directors and HR only, never tickable.
   { path: '/apply', component: () => import('./pages/HR/ApplyForm.vue'), meta: { public: true, title: 'Job application' } },
   page('/HR/applications', () => import('./pages/HR/Applications.vue'), 'Applications', DH),
+  page('/HR/applications/email', () => import('./pages/HR/ApplicationEmail.vue'), 'Applications', DH),
   page('/HR/applications/form', () => import('./pages/HR/FormBuilder.vue'), 'Applications', DH),   // keeps "Applications" lit in the sidebar
   // Leave and MC (26 Nov 2026, rules Drafts 1.14 to 1.16): one page for everyone. Staff see only My leave; HR, Directors and
   // Branch Directors also get Requests, Add leave, Leave days and Leave types (the page decides). The attendance app's PMS

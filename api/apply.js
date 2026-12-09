@@ -6,6 +6,7 @@
 //       step 'check' { filloutIds } | 'rows' { rows } -> { items: [{ filloutId, id, pending: [file numbers] }] }
 //       step 'file' { id, index }   copies one old Fillout file into the applicant's folder in HR's Drive
 //   { action: 'form' }                public -> { version, form }   the questions to show
+//   { action: 'rejectEmail', id }     HR or Director (Bearer token): emails the applicant of a rejected application (from hr@widebed.com)
 //   { action: 'saveForm', form }      HR or Director (Bearer token) -> { version, form }   saves a new version of the questions
 // applications/{id} is written only here, with the service account (FIREBASE_ADMIN_JSON, as api/push.js).
 // Files go to HR's own Google Drive: Job Applications / AP-0001 / Resume | Payslip.
@@ -14,6 +15,7 @@ import { audienceOf } from './_audience.js';
 import { applicationDrive } from './drive.js';
 import { FILE_KINDS, FILE_MAX, FILE_MB, FILE_EXT } from '../src/lib/application-fields.js';
 import { cleanAnswers, problems, cleanForm, fileKinds, DEFAULT_FORM } from '../src/lib/application-form.js';
+import { rejectMail, validEmail } from '../src/lib/application-email.js';
 
 class HttpError extends Error { constructor(status, message) { super(message); this.status = status; } }
 const b64 = v => Buffer.from(typeof v === 'string' ? v : JSON.stringify(v)).toString('base64url');
@@ -169,6 +171,63 @@ async function saveForm(req, b) {
   return { version, form };
 }
 
+// An email to HR for each new application. The company Apps Script (support@widebed.com, DRIVE_SCRIPT_*) sends it, to the addresses in
+// its NOTIFY_TO property; if only HR's script is connected (DRIVE_HR_SCRIPT_*), that one sends it. Only the reference, the position
+// and a link: no applicant details travel by email.
+async function mailHr(id, record) {
+  const company = !!(process.env.DRIVE_SCRIPT_URL && process.env.DRIVE_SCRIPT_KEY);
+  const url = company ? process.env.DRIVE_SCRIPT_URL : process.env.DRIVE_HR_SCRIPT_URL, key = company ? process.env.DRIVE_SCRIPT_KEY : process.env.DRIVE_HR_SCRIPT_KEY;
+  if (!url || !key) return;
+  const base = String(process.env.APPLY_SITE_URL || 'https://widebed-pms.vercel.app').replace(/\/+$/, '');
+  const pos = String(record.position || '').replace(/[\r\n]+/g, ' ').trim().slice(0, 80);
+  const subject = `New job application ${record.ref}${pos ? ` for ${pos}` : ''}`;
+  const text = ['A new job application has come in.', '', `Reference: ${record.ref}`, pos ? `Position: ${pos}` : null, '',
+    'Open it in the PMS (sign in first):', `${base}/HR/applications?id=${id}`, '', 'This email leaves out the applicant details on purpose.'].filter(l => l !== null).join('\n');
+  const stop = new AbortController(), timer = setTimeout(() => stop.abort(), 8000);   // the applicant is never kept waiting for long
+  try {
+    const r = await fetch(url, { method: 'POST', headers: { 'Content-Type': 'text/plain' }, body: JSON.stringify({ action: 'mail', key, subject, text }), signal: stop.signal });
+    const j = await r.json();
+    if (!j.ok) throw new Error(j.error || 'the script refused');
+  } finally { clearTimeout(timer); }
+}
+
+// Asks HR's Apps Script (hr@widebed.com) to send one email to one applicant
+async function hrScriptMail(payload) {
+  const url = process.env.DRIVE_HR_SCRIPT_URL, key = process.env.DRIVE_HR_SCRIPT_KEY;
+  if (!url || !key) throw new HttpError(500, "HR's Google script is not connected (DRIVE_HR_SCRIPT_URL).");
+  const stop = new AbortController(), timer = setTimeout(() => stop.abort(), 12000);
+  try {
+    const r = await fetch(url, { method: 'POST', headers: { 'Content-Type': 'text/plain' }, body: JSON.stringify({ action: 'applicantMail', key, ...payload }), signal: stop.signal });
+    const j = await r.json().catch(() => ({}));
+    if (!j.ok) throw new HttpError(502, `The email was not sent: ${j.error || 'the script did not answer'}`);
+  } catch (e) {
+    if (e instanceof HttpError) throw e;
+    throw new HttpError(502, 'The email was not sent: could not reach the HR script.');
+  } finally { clearTimeout(timer); }
+}
+
+// HR or a Director: the rejection email to the applicant. It goes only to the address on that application, only while it is rejected,
+// and once for each rejection (a second press does nothing).
+async function rejectEmail(req, b) {
+  const db = await store();
+  const uid = await checkHr(req, db);
+  const id = String(b.id || '');
+  if (!/^[A-Za-z0-9_-]{6,60}$/.test(id)) throw new HttpError(400, 'Bad request.');
+  const a = await db.get(`applications/${id}`);
+  if (!a) throw new HttpError(404, 'Application not found.');
+  if (a.status !== 'rejected') throw new HttpError(409, 'This application is not rejected.');
+  const last = [...(a.history || [])].reverse().find(x => x.status === 'rejected');
+  const when = last?.at instanceof Date ? last.at.getTime() : 0;
+  if (a.rejectEmailAt instanceof Date && a.rejectEmailAt.getTime() >= when) return { sent: false, already: true };
+  if (!validEmail(a.email)) throw new HttpError(400, 'This applicant did not give a valid email address.');
+  const s = await db.get('applicationSettings/rejectEmail');
+  if (s && s.enabled === false) throw new HttpError(409, 'The rejection email is switched off in the email settings.');
+  const m = rejectMail(s, a);
+  await hrScriptMail({ to: String(a.email).trim(), subject: m.subject, text: m.text });
+  await db.transaction(async (read, write) => write(`applications/${id}`, { rejectEmailAt: new Date(), rejectEmailBy: uid }, ['rejectEmailAt', 'rejectEmailBy']));
+  return { sent: true };
+}
+
 async function submit(req, b) {
   // The trap box is hidden from people; a robot that fills it gets a normal answer and nothing is saved
   if (String(b.trap || '').trim()) return { id: newId(), ref: 'AP-0000' };
@@ -185,6 +244,7 @@ async function submit(req, b) {
   const record = await createApplication(db, id, { ...answers, status: 'new', source: 'form', formVersion: at.version, files: [], uploadStarts: 0,
     notes: '', history: [], receivedAt: now, updatedAt: now });
   await tellHr(db, id, record).catch(e => console.error('[apply] notification', e.message));
+  await mailHr(id, record).catch(e => console.error('[apply] email', e.message));   // a failed email never fails the application
   return { id, ref: record.ref };
 }
 
@@ -309,7 +369,7 @@ export default async function handler(req, res) {
     const raw = typeof req.body === 'string' ? req.body : JSON.stringify(req.body || {});
     if (raw.length > 400000) throw new HttpError(413, 'That is too much text.');
     const b = JSON.parse(raw || '{}');
-    const run = { submit, upload, import: importOld, form: showForm, saveForm }[b.action];
+    const run = { submit, upload, import: importOld, form: showForm, saveForm, rejectEmail }[b.action];
     if (!run) throw new HttpError(400, 'Unknown action.');
     res.status(200).json(await run(req, b));
   } catch (e) {

@@ -1,7 +1,7 @@
 // Data for HR > Applications (9 Dec 2026). applications/{id} is created by api/apply.js only; HR and Directors change
 // status, notes and history here (rules Draft 1.50). Audit entries hold the ref and status only, never the applicant.
 import { db, auth } from '@/lib/firebase.js';
-import { collection, doc, getDoc, query, orderBy, limit, writeBatch, serverTimestamp, Timestamp } from 'firebase/firestore';
+import { collection, doc, getDoc, setDoc, query, orderBy, limit, writeBatch, serverTimestamp, Timestamp } from 'firebase/firestore';
 import { DEFAULT_FORM, cleanForm } from '@/lib/application-form.js';
 import { listen } from '@/lib/use-live.js';
 import { audit } from '@/lib/finance-data.js';
@@ -40,6 +40,21 @@ export async function loadForm(version) {
   formCache.set(v, form);
   return form;
 }
+// The rejection email's wording and on/off switch (null until HR saves it once; the standard wording is used then)
+export async function loadEmailSettings() {
+  const d = await getDoc(doc(db, 'applicationSettings', 'rejectEmail'));
+  return d.exists() ? d.data() : null;
+}
+// The audit entry says the email wording changed, never what it says
+export async function saveEmailSettings(me, data) {
+  const b = writeBatch(db);
+  b.set(doc(db, 'applicationSettings', 'rejectEmail'), { enabled: data.enabled === true, subject: data.subject, body: data.body, ...stamp(me) });
+  audit(b, me, { action: 'application.emailSettings', entity: 'applicationSettings/rejectEmail', changes: [{ field: 'rejectEmail', old: null, new: 'changed' }] });
+  await b.commit();
+}
+// Emails the applicant of a rejected application (the server checks everything again)
+export const sendRejectEmail = id => call({ id }, 'rejectEmail');
+
 // The form HR edits: { version, form }
 export async function loadCurrentForm() {
   const d = await getDoc(doc(db, 'applicationForms', 'current'));

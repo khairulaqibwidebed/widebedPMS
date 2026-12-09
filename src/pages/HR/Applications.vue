@@ -3,8 +3,14 @@
     <div class="page-head">
       <div><h1>Applications</h1><div class="sub">Job applications from the public form and from Fillout. Only HR and Directors see them.</div></div>
       <div class="ap-head-btns">
-        <button class="btn" type="button" @click="$router.push('/HR/applications/form')">Edit the form</button>
-        <button class="btn" type="button" @click="copyLink">Copy form link</button>
+        <div class="ap-menu" v-click-outside="closeMenu">
+          <button class="btn" type="button" aria-haspopup="menu" :aria-expanded="String(menu)" @click="menu = !menu">Manage <span aria-hidden="true" class="ap-caret">▾</span></button>
+          <ul class="ap-menu-pop" v-if="menu" role="menu">
+            <li role="none"><button type="button" role="menuitem" @click="goTo('/HR/applications/form')">Edit the form</button></li>
+            <li role="none"><button type="button" role="menuitem" @click="goTo('/HR/applications/email')">Email settings</button></li>
+            <li role="none"><button type="button" role="menuitem" @click="menu = false; copyLink()">Copy form link</button></li>
+          </ul>
+        </div>
         <button class="btn btn-primary" type="button" @click="openImport">Import from Fillout</button>
       </div>
     </div>
@@ -69,6 +75,7 @@
                 <b>{{ s.label }}</b>
                 <small v-if="s.sub">{{ s.sub }}</small>
                 <small class="sa-reason" v-if="s.reason">{{ s.reason }}</small>
+                <small v-if="s.mailed">Email sent to the applicant</small>
               </button>
             </li>
           </ol>
@@ -160,6 +167,16 @@
         <div class="field"><label for="rj-note">{{ rej.reason === 'Other' ? 'Note (needed)' : 'Note (optional)' }}</label>
           <textarea id="rj-note" class="input ap-notes" v-model="rej.note" maxlength="300" placeholder="Anything HR should remember" @input="rej.err = ''"></textarea>
         </div>
+        <div class="ap-mailopt" v-if="canEmail">
+          <label class="ap-chk"><input type="checkbox" v-model="rej.email"> <span>Send the applicant a rejection email</span></label>
+          <p class="help">{{ `It goes to ${sel.email} from the HR account. The reason above is not in it.` }}</p>
+          <details v-if="rej.email">
+            <summary>See the message</summary>
+            <div class="ap-mailprev"><b>{{ mailPreview.subject }}</b><pre>{{ mailPreview.text }}</pre><router-link to="/HR/applications/email">Change the message</router-link></div>
+          </details>
+        </div>
+        <p class="help" v-else-if="sel && sel.email">The rejection email is switched off in Email settings.</p>
+        <p class="help" v-else>This applicant gave no email address, so no email can be sent.</p>
         <div class="notice error" v-if="rej.err" role="alert">{{ rej.err }}</div>
         <div class="modal-foot">
           <button type="button" class="btn" @click="rej = null">Cancel</button>
@@ -196,7 +213,8 @@ import OptionPicker from '@/components/OptionPicker.vue';
 import Paged from '@/components/Paged.vue';
 import SkeletonRows from '@/components/SkeletonRows.vue';
 import FileViewer from '@/components/FileViewer.vue';
-import { watchApplications, setStatus, saveNotes, checkImported, runImport, loadForm } from './applications.js';
+import { watchApplications, setStatus, saveNotes, checkImported, runImport, loadForm, loadEmailSettings, sendRejectEmail } from './applications.js';
+import { rejectMail, validEmail } from '@/lib/application-email.js';
 import { STATUSES, FILE_KINDS, phoneKey, emailKey } from '@/lib/application-fields.js';
 import { DEFAULT_FORM, questions, isShown } from '@/lib/application-form.js';
 import { readFillout, repeatedIcs } from '@/lib/application-import.js';
@@ -215,7 +233,7 @@ export default {
   components: { OptionPicker, Paged, SkeletonRows, FileViewer },
   data() {
     return { list: [], loading: true, loadErr: '', q: '', status: 'all', position: 'all', month: 'all', selId: '', notes: '', busy: false, actErr: '',
-      forms: {}, openSec: {}, rej: null, rejReasons: ['Not suitable for the role', 'Does not meet the requirements', 'Salary expectation too high', 'Cannot start in time', 'No answer from the applicant', 'The applicant withdrew', 'The position is filled', 'Other'].map(v => ({ value: v, label: v })), imp: null, statuses: STATUSES, kinds: FILE_KINDS, form: DEFAULT_FORM };
+      menu: false, forms: {}, openSec: {}, emailSettings: null, rej: null, rejReasons: ['Not suitable for the role', 'Does not meet the requirements', 'Salary expectation too high', 'Cannot start in time', 'No answer from the applicant', 'The applicant withdrew', 'The position is filled', 'Other'].map(v => ({ value: v, label: v })), imp: null, statuses: STATUSES, kinds: FILE_KINDS, form: DEFAULT_FORM };
   },
   computed: {
     sel() { return this.list.find(a => a.id === this.selId) || null; },
@@ -258,11 +276,14 @@ export default {
         return { key: k, label: STATUSES[k][0], sub, state };
       });
       if (rejected) {
-        const stop = { key: 'rejected', label: 'Rejected', sub: [day(rej?.at), rej?.byName].filter(Boolean).join(' · '), reason: [rej?.reason, rej?.reasonNote].filter(Boolean).join(': '), state: 'stop' };
+        const stop = { key: 'rejected', label: 'Rejected', sub: [day(rej?.at), rej?.byName].filter(Boolean).join(' · '), reason: [rej?.reason, rej?.reasonNote].filter(Boolean).join(': '), mailed: a.rejectEmailAt instanceof Object && !!toDate(a.rejectEmailAt), state: 'stop' };
         if (stood + 1 < out.length) out.splice(stood + 1, 1, stop); else out.push(stop);
       }
       return out;
     },
+    // Can this application be sent a rejection email: it has an address and the email is not switched off
+    canEmail() { return !!this.sel && validEmail(this.sel.email) && this.emailSettings?.enabled !== false; },
+    mailPreview() { return this.sel ? rejectMail(this.emailSettings, this.sel) : { subject: '', text: '' }; },
     initials() { return String(this.sel?.name || this.sel?.ref || '').split(/\s+/).filter(Boolean).slice(0, 2).map(w => w[0]).join('').toUpperCase(); },
     // The answers as foldable sections, then the stage history as the last one
     allSections() {
@@ -305,6 +326,7 @@ export default {
     }
   },
   mounted() {
+    loadEmailSettings().then(v => { this.emailSettings = v; }).catch(() => {});   // only used for the preview; the server reads it itself
     let first = true;
     this.liveUse('list', watchApplications(rows => {
       this.list = rows; this.loading = false; this.loadForms(rows);
@@ -375,13 +397,19 @@ export default {
       return this.pickStatus(key);
     },
     // Reject opens a small form: a reason from the list, and a note (needed when the reason is Other)
-    reject() { if (this.sel) this.rej = { reason: '', note: '', err: '' }; },
+    // The email is ticked for applications from the form; imported ones start unticked, so old applicants do not get a surprise
+    reject() { if (this.sel) this.rej = { reason: '', note: '', err: '', email: this.canEmail && this.sel.source === 'form' }; },
     async confirmReject() {
       const r = this.rej;
       if (!r.reason) { r.err = 'Pick a reason.'; return; }
       if (r.reason === 'Other' && !r.note.trim()) { r.err = 'Write the reason in the note.'; return; }
       this.rej = null;
-      return this.pickStatus('rejected', { reason: r.reason, reasonNote: r.note.trim() });
+      const a = this.sel;
+      const ok = await this.pickStatus('rejected', { reason: r.reason, reasonNote: r.note.trim() });
+      if (ok && r.email && a) {
+        try { await sendRejectEmail(a.id); toast.ok('Rejection email sent'); }
+        catch (e) { this.actErr = `${a.ref} is rejected, but the email was not sent: ${e.message}`; }
+      }
     },
     // Back to the step it was at before it was rejected
     reopen() {
@@ -393,9 +421,11 @@ export default {
       const a = this.sel;
       if (!a || value === a.status) return;
       this.busy = true; this.actErr = '';
-      try { await setStatus(me, a, value, extra); toast.ok(`${a.ref} is now ${STATUSES[value][0]}`); }
+      let ok = false;
+      try { await setStatus(me, a, value, extra); toast.ok(`${a.ref} is now ${STATUSES[value][0]}`); ok = true; }
       catch (e) { this.actErr = friendlyError(e, 'change the stage'); }
       this.busy = false;
+      return ok;
     },
     async keepNotes() {
       this.busy = true; this.actErr = '';
@@ -404,6 +434,8 @@ export default {
       this.busy = false;
     },
     view(f) { this.$refs.viewer.open({ id: f.id, name: f.name, kind: 'applications', download: true }); },
+    closeMenu() { this.menu = false; },
+    goTo(path) { this.menu = false; this.$router.push(path); },
     async copyLink() {
       const url = location.origin + '/apply';
       try { await navigator.clipboard.writeText(url); toast.ok('Form link copied'); } catch { toast.info(url); }
@@ -447,9 +479,20 @@ export default {
 .search-box { position: relative; flex: 1 1 16rem; max-width: 26rem; }
 .search-box svg { position: absolute; left: 0.75rem; top: 50%; transform: translateY(-50%); color: var(--muted); pointer-events: none; }
 .search-box .input { width: 100%; padding-left: 2.25rem; }
-.ap-head-btns { display: flex; gap: 0.5rem; flex-wrap: wrap; }
+.ap-head-btns { display: flex; gap: 0.5rem; flex-wrap: wrap; align-items: center; }
+.ap-menu { position: relative; }
+.ap-caret { font-size: 0.75rem; margin-left: 0.125rem; }
+.ap-menu-pop { position: absolute; right: 0; top: calc(100% + 6px); z-index: 20; min-width: 12.5rem; margin: 0; padding: 0.375rem; list-style: none; background: var(--surface); border: 1px solid var(--border); border-radius: 0.75rem; box-shadow: 0 12px 32px -12px rgba(20, 26, 36, 0.28); }
+.ap-menu-pop button { width: 100%; text-align: left; border: 0; background: transparent; font: inherit; font-size: 0.875rem; font-weight: 500; color: var(--text); padding: 0.5625rem 0.75rem; border-radius: 0.5rem; cursor: pointer; }
+.ap-menu-pop button:hover, .ap-menu-pop button:focus-visible { background: var(--accent-soft); color: var(--accent); outline: none; }
 /* A flex parent shrinks a modal to its smallest content, so the width is set outright */
 .ap-rej { max-width: 28rem; }
+.ap-mailopt { margin: 0.25rem 0 0.75rem; padding: 0.625rem 0.75rem; border: 1px solid var(--border); border-radius: 0.75rem; }
+.ap-chk { display: flex; gap: 0.5rem; align-items: center; font-size: 0.875rem; font-weight: 600; }
+.ap-mailopt .help { margin: 0.25rem 0 0; }
+.ap-mailopt summary { cursor: pointer; font-size: 0.8125rem; color: var(--accent); font-weight: 600; margin-top: 0.375rem; }
+.ap-mailprev { margin-top: 0.5rem; padding: 0.625rem 0.75rem; background: var(--bg); border-radius: 0.625rem; font-size: 0.8125rem; max-height: 14rem; overflow: auto; }
+.ap-mailprev pre { margin: 0.375rem 0; white-space: pre-wrap; overflow-wrap: anywhere; font: inherit; line-height: 1.5; }
 /* the reason drop-down fills the popup, and its list is as wide as the box */
 .ap-rej :deep(.op) { display: block; }
 .ap-rej :deep(.op-btn) { width: 100%; }

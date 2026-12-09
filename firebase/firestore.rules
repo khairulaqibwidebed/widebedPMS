@@ -1,4 +1,5 @@
 rules_version = '2';
+// Draft 1.53, 9 Dec 2026 (Khairul): applicationSettings/rejectEmail (the rejection email's subject, message and on/off): HR and Directors read and write.
 // Draft 1.52, 9 Dec 2026 (Khairul): applications may also have the status offered (statuses: new, shortlisted, interview, offered, hired, rejected).
 // Draft 1.51, 9 Dec 2026 (Khairul): applicationForms/{id} (the editable application form): HR and Directors read; server writes only.
 // Draft 1.50, 9 Dec 2026 (Khairul): employment applications. applications/{id}: HR and Directors read, and change only status,
@@ -2851,6 +2852,15 @@ service cloud.firestore {
         && request.resource.data.status in ['new', 'shortlisted', 'interview', 'offered', 'hired', 'rejected']
         && sMax(request.resource.data.notes, 4000);
       allow create, delete: if false;
+    }
+    // Draft 1.53: the wording of the rejection email HR can send to an applicant (HR > Applications > Email settings).
+    match /applicationSettings/{id} {
+      allow read: if hrOrDir();
+      allow create, update: if hrOrDir() && id == 'rejectEmail'
+        && request.resource.data.keys().hasOnly(['subject', 'body', 'enabled', 'updatedAt', 'updatedBy', 'updatedByName'])
+        && request.resource.data.enabled is bool
+        && sMax(request.resource.data.subject, 150) && sMax(request.resource.data.body, 3000);
+      allow delete: if false;
     }
     // Draft 1.51: the application form's questions. applicationForms/current and the saved versions 1, 2, 3...
     // are written by the server only (api/apply.js saveForm); HR and Directors read them to open old applications.
