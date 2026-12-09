@@ -9,7 +9,10 @@
       <!-- 20 Nov 2026: column-heads = a header row for column lists; it stays pinned while the list scrolls -->
       <li v-else-if="columns && columnHeads.length" class="op-head" role="presentation"><span class="op-cols" :style="{ gridTemplateColumns: columns }"><span v-for="(h, j) in columnHeads" :key="j">{{ h }}</span></span><span class="op-tick-sp"></span></li>
       <template v-for="(o, i) in list" :key="o.value">
-        <li role="option" :aria-selected="String(isOn(o.value))" class="op-item" :class="{ on: isOn(o.value), hot: i === hot && !o.disabled, off: o.disabled, dim: o.dim }" :aria-disabled="String(!!o.disabled)"
+        <!-- 9 Dec 2026: an option may carry divider: true (a thin line before it) and heading: 'Words' (a small title before it) -->
+        <li v-if="o.divider" class="op-div" role="presentation"></li>
+        <li v-if="o.heading" class="op-group" role="presentation">{{ o.heading }}</li>
+        <li role="option" :aria-selected="String(isOn(o.value))" class="op-item" :class="{ on: isOn(o.value), hot: i === hot && !o.disabled, off: o.disabled, dim: o.dim, danger: o.danger }" :aria-disabled="String(!!o.disabled)"
           @mouseenter="hot = i" @click="!o.disabled && pick(o.value)">
           <span class="op-cols" v-if="columns && o.cols" :style="{ gridTemplateColumns: columns }"><template v-for="(c, j) in o.cols" :key="j">
             <!-- A column can be an icon: { icon: 'fileCheck', title: 'Bill saved' } (title shows on hover) -->
@@ -174,6 +177,9 @@ export default {
 .op-cols > .op-ico { display: flex; align-items: center; justify-content: center; color: var(--green); overflow: visible; }
 .op-item:has(.op-cols) + .op-item:has(.op-cols) { box-shadow: inset 0 1px 0 var(--border); }
 .op-item.hot:has(.op-cols), .op-item.hot:has(.op-cols) + .op-item { box-shadow: none; }
+.op-group { padding: 8px 12px 3px; font-size: 11px; font-weight: 700; letter-spacing: .05em; text-transform: uppercase; color: var(--muted); cursor: default; }
+.op-div { height: 1px; background: var(--border); margin: 6px 4px 2px; }
+.op-item.danger { color: var(--danger); }
 .op-item.off { color: var(--muted); opacity: .6; cursor: not-allowed; }
 .op-item.dim { color: var(--muted); opacity: .6; }   /* 23 Nov 2026: shown but greyed (a cancelled booking), still pickable */
 .op-item.hot { background: var(--accent-soft); color: var(--accent); }

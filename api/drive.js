@@ -27,9 +27,9 @@ const KINDS = { 'offline-payments': 'Offline Payments', 'utility-bills': 'Utilit
   announcements: 'HR Announcements', complaints: 'Staff Complaints', dcomplaints: 'Director Complaints',
   agents: 'Agent Business Cards', terminations: 'Tenancy Notices', 'agent-commissions': 'Agent Commission Payments',
   claims: 'Claims', 'claim-slips': 'Claims', 'cleaning-cash': 'Cleaning Cash Payments', 'cleaning-photos': 'Cleaning Photos', 'cleaning-reviews': 'Cleaning Reviews',
-  'property-photos': 'Property Photos' };   // cleaning-reviews: 8 Dec 2026 (photos tenants add to a cleaning review on the tenant portal; read only here)   // property-photos: 4 Dec 2026 (a building's photo for the owner portal, Portfolio > Properties > Overview)   // cleaning-photos: 2 Dec 2026 (optional photos of the unit after cleaning, on Mark done)   // cleaning-cash: 2 Dec 2026 (the housekeeper's photo of a cash payment, on Mark done)   // 30 Nov 2026: staff claim receipts, and Finance's proof of payment slips   // agent-commissions: 24 Nov 2026 (pay slips of agent commissions)   // agents: 20 Nov 2026 (Marketing > Agent Database); terminations: 20 Nov 2026 (the tenant's notice on an early termination)
+  'property-photos': 'Property Photos', applications: 'Job Applications' };   // applications: 9 Dec 2026 (job applicants' resumes and salary slips; written by api/apply.js)   // cleaning-reviews: 8 Dec 2026 (photos tenants add to a cleaning review on the tenant portal; read only here)   // property-photos: 4 Dec 2026 (a building's photo for the owner portal, Portfolio > Properties > Overview)   // cleaning-photos: 2 Dec 2026 (optional photos of the unit after cleaning, on Mark done)   // cleaning-cash: 2 Dec 2026 (the housekeeper's photo of a cash payment, on Mark done)   // 30 Nov 2026: staff claim receipts, and Finance's proof of payment slips   // agent-commissions: 24 Nov 2026 (pay slips of agent commissions)   // agents: 20 Nov 2026 (Marketing > Agent Database); terminations: 20 Nov 2026 (the tenant's notice on an early termination)
 // Which Google account an area uses: 'hr' = HR's own Drive (DRIVE_HR_SCRIPT_*), everything else the company Drive.
-const ACCOUNT = { complaints: 'hr', dcomplaints: 'hr' };
+const ACCOUNT = { complaints: 'hr', dcomplaints: 'hr', applications: 'hr' };
 // 11 Nov 2026: which complaint kind each area holds, and its ref format
 const COMPLAINT = { complaints: { kind: 'staff', ref: /^SC-\d{1,6}$/ }, dcomplaints: { kind: 'director', ref: /^DC-\d{1,6}$/ } };
 const acctOf = kind => ACCOUNT[kind] || 'main';
@@ -450,6 +450,34 @@ async function resized(tok, thumb, w) {
   } catch { return null; }
 }
 
+// ---- Job applications (9 Dec 2026), for api/apply.js only, which checks who may. HR's Drive:
+// Job Applications / <AP-0001> / Resume | Payslip. Every file is tagged with its application id.
+const FILE_FIELDS = 'id,name,mimeType,size,webViewLink';
+export async function applicationDrive(ref, sub) {
+  const tok = await driveToken('hr');
+  const kindId = await folder(tok, rootId('hr'), KINDS.applications);
+  const folderId = await folder(tok, await folder(tok, kindId, ref), sub);
+  const meta = (name, appId) => JSON.stringify({ name, parents: [folderId], appProperties: { pms: 'applications', app: appId } });
+  const saved = f => ({ id: f.id, name: f.name, mimeType: f.mimeType || '', size: +f.size || 0, link: f.webViewLink || '' });
+  const open = async (name, mimeType, size, appId, origin = '') => (await g(`${UPLOAD}/files?uploadType=resumable&supportsAllDrives=true&fields=${FILE_FIELDS}`, tok, { method: 'POST',
+    headers: { 'Content-Type': 'application/json; charset=UTF-8', 'X-Upload-Content-Type': mimeType, 'X-Upload-Content-Length': String(size), ...(origin ? { Origin: origin } : {}) },
+    body: meta(name, appId) })).headers.get('location');
+  return {
+    // The browser PUTs the file to this address itself
+    session: ({ name, mimeType, size, appId, origin }) => open(name, mimeType, size, appId, origin),
+    async uploaded(fileId, appId) {
+      if (!SAFE.test(fileId)) throw new HttpError(400, 'Bad request.');
+      const f = await (await g(`${API}/files/${fileId}?fields=${FILE_FIELDS},parents,appProperties&supportsAllDrives=true`, tok)).json();
+      if (f.appProperties?.app !== appId || !f.parents?.includes(folderId)) throw new HttpError(403, 'That file is not on this application.');
+      return saved(f);
+    },
+    async put({ name, mimeType, bytes, appId }) {
+      const url = await open(name, mimeType, bytes.length, appId);
+      return saved(await (await g(url, tok, { method: 'PUT', headers: { 'Content-Type': mimeType }, body: bytes })).json());
+    }
+  };
+}
+
 export default async function handler(req, res) {
   try {
     if (req.method !== 'POST') throw new HttpError(405, 'POST only.');
@@ -458,7 +486,10 @@ export default async function handler(req, res) {
     if (WRITERS[b.kind] && (b.action === 'session' || b.action === 'remove') && !WRITERS[b.kind].includes(await roleOf(user)))
       throw new HttpError(403, 'Only HR and Directors can add or remove files here.');
     const acct = acctOf(b.kind);
-    if (acct === 'hr') {
+    if (b.kind === 'applications') {
+      // 9 Dec 2026: applicants' files: HR and Directors only open them; nothing is uploaded or removed from the PMS
+      if (b.action !== 'file' || !['hr', 'director', 'branchDirector'].includes(await roleOf(user))) throw new HttpError(403, 'Only HR and Directors can open application files.');
+    } else if (acct === 'hr') {
       // Staff complaints: nothing is removed, and the folder is named by the ref only (never the sender)
       if (!['session', 'list', 'file'].includes(b.action)) throw new HttpError(403, 'Complaint files cannot be removed.');
       await checkComplaint(user, b.recordId, b.action, b.kind);
@@ -597,7 +628,7 @@ export default async function handler(req, res) {
       const kindId = await folder(tok, root, KINDS[b.kind]);
       const meta = await (await g(`${API}/files/${b.fileId}?fields=name,mimeType,size,parents,appProperties,thumbnailLink&supportsAllDrives=true`, tok)).json();
       // A complaint file must sit in that complaint's own folder ("SC-0013 (<last 5 of its id>)")
-      if (acct === 'hr') {
+      if (COMPLAINT[b.kind]) {
         const p = meta.parents?.[0] && await (await g(`${API}/files/${meta.parents[0]}?fields=name&supportsAllDrives=true`, tok)).json();
         if (!p || !String(p.name || '').endsWith(`(${b.recordId.slice(-5)})`)) throw new HttpError(403, 'That file is not on this complaint.');
       }

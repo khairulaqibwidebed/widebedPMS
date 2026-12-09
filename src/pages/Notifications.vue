@@ -40,7 +40,7 @@ const AREAS = [
   { key: "inventory", label: "Inventory", types: ["inventory"] },
   { key: "leave", label: "Leave", types: ["attendance"] },
   { key: "performance", label: "Performance", types: ["kpi", "performance", "coh"] },
-  { key: "hr", label: "HR", types: ["complaint", "announcement", "advance"] },
+  { key: "hr", label: "HR", types: ["complaint", "announcement", "advance", "application"] },
   { key: "account", label: "My access", types: ["access"] },
   { key: "updates", label: "Updates", types: ["update"] },
 ]

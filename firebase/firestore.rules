@@ -1,4 +1,8 @@
 rules_version = '2';
+// Draft 1.52, 9 Dec 2026 (Khairul): applications may also have the status offered (statuses: new, shortlisted, interview, offered, hired, rejected).
+// Draft 1.51, 9 Dec 2026 (Khairul): applicationForms/{id} (the editable application form): HR and Directors read; server writes only.
+// Draft 1.50, 9 Dec 2026 (Khairul): employment applications. applications/{id}: HR and Directors read, and change only status,
+//   notes and history. Created by the server only (api/apply.js); never deleted from the browser.
 // Draft 1.49, 9 Dec 2026 (Khairul): Issues > Edit ticket may change the unit (unit, unitId) of an open or in-progress ticket.
 // Draft 1.48, 9 Dec 2026 (Khairul): group notifications (recipientUids, toRoles, toPerm, propertyId, branchOf; read and
 //   marked read by the people in recipientUids, which only the server writes). Needs the new notifications index too.
@@ -2838,6 +2842,21 @@ service cloud.firestore {
               || (hrOrDir() && leaveAfter().uid != request.auth.uid && leaveAfter().status in ['pending', 'approved']));
         allow update, delete: if false;
       }
+    }
+
+    // ---------------- Employment applications (Draft 1.50) ----------------
+    match /applications/{id} {
+      allow read: if hrOrDir();
+      allow update: if hrOrDir() && changed().hasOnly(['status', 'notes', 'history', 'updatedAt', 'updatedBy', 'updatedByName'])
+        && request.resource.data.status in ['new', 'shortlisted', 'interview', 'offered', 'hired', 'rejected']
+        && sMax(request.resource.data.notes, 4000);
+      allow create, delete: if false;
+    }
+    // Draft 1.51: the application form's questions. applicationForms/current and the saved versions 1, 2, 3...
+    // are written by the server only (api/apply.js saveForm); HR and Directors read them to open old applications.
+    match /applicationForms/{id} {
+      allow read: if hrOrDir();
+      allow write: if false;
     }
 
     // ---------------- Leave days per person (Draft 1.15) ----------------

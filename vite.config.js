@@ -26,7 +26,7 @@ function localDriveApi() {
       } else console.warn('[drive] vercel-drive.env.local not found next to package.json: uploads will say the Drive settings are missing.');
       // 2 Dec 2026: api/cleaning.js (the old tenant cleaning link) was removed; tenants ask on the tenant portal
       // 9 Dec 2026: api/push.js too, because it works out who a group notification is for (needs FIREBASE_ADMIN_JSON)
-      for (const name of ['drive', 'push']) server.middlewares.use('/api/' + name, (req, res) => {
+      for (const name of ['drive', 'push', 'apply']) server.middlewares.use('/api/' + name, (req, res) => {
         const chunks = [];
         req.on('data', c => chunks.push(c));
         req.on('end', async () => {
