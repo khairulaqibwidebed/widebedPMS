@@ -158,12 +158,16 @@
             <div class="field" v-if="isAgent"><label class="req">Agent</label>
               <OptionPicker class="fld-pick" v-model="bk.agentId" :options="agentOptions" label="Agent" searchable :placeholder="agentsMsg || 'Choose agent…'" />
               <p class="help" style="margin:4px 0 0" v-if="agentsMsg">{{ agentsMsg }}</p></div>
+            <!-- 10 Dec 2026 (Khairul): the commission is typed by Operations. One unit: right of Agent; several: in each unit's block -->
+            <div class="field" v-if="showComm && !multi"><label :class="{ req: commNeeded }" for="bComm">Agent Commission (RM)</label>
+              <input class="input" id="bComm" type="number" min="0" step="0.01" placeholder="0.00" v-model="bk.agentCommission">
+              <p class="help" style="margin:4px 0 0">{{ commText }}</p></div>
           </div>
           <!-- 25 Nov 2026 (Khairul): several units = one block per unit (its own rent, deposit, fees and total), then the total for all units -->
           <!-- 25 Nov 2026 (Khairul): Same amount for all units (on by default): one block, copied to every unit; off = a block per unit -->
           <label class="xu-same" v-if="multi">
             <span class="tgl"><input type="checkbox" role="switch" :checked="sameOn" @change="bk.sameAmounts = $event.target.checked" aria-label="Same amount for all units"><span class="tgl-track"></span></span>
-            <span><b>Same amount for all units</b><small>{{ sameOn ? `The rent, deposit and fees typed below go on each of the ${allUnits.length} units. Switch off to type them per unit.` : 'Each unit has its own rent, deposit and fees.' }}</small></span>
+            <span><b>Same amount for all units</b><small>{{ sameOn ? `The rent, deposit, fees${showComm ? ' and commission' : ''} typed below go on each of the ${allUnits.length} units. Switch off to type them per unit.` : `Each unit has its own rent, deposit${showComm ? ', fees and commission' : ' and fees'}.` }}</small></span>
           </label>
           <div v-for="(u, ui) in (sameOn ? [bk] : allUnits)" :key="u.key || 'u0'" :class="{ 'xu-block': multi && ui > 0 }">
           <div class="xu-head" v-if="multi">{{ sameOn ? `Each unit (${allUnits.length} units)` : `Unit ${ui + 1}: ${unitLabel(u)}` }}</div>
@@ -175,6 +179,9 @@
               <input class="input" :id="'bSec' + sfx(ui)" type="number" min="0" step="0.01" :placeholder="autoDeposit ? autoDepOf(u).toFixed(2) : '0.00'" v-model="u.securityDeposit">
               <p class="help" style="margin:4px 0 0" v-if="depChanged(u)">
                 Changed from {{ rm(autoDepOf(u)) }}. <button type="button" class="link-btn" @click="u.securityDeposit = ''">Use 2 months</button></p></div>
+            <div class="field" v-if="showComm && multi"><label :class="{ req: commNeeded }" :for="'bComm' + sfx(ui)">Agent Commission (RM)</label>
+              <input class="input" :id="'bComm' + sfx(ui)" type="number" min="0" step="0.01" placeholder="0.00" v-model="u.agentCommission">
+              <p class="help" style="margin:4px 0 0">{{ commText }}</p></div>
           </div>
           <div class="rd-sec">Other fees (RM) <span>· leave empty if not charged</span></div>
           <div class="rd-fees">
@@ -402,7 +409,7 @@ import InvoiceDialog from '@/components/InvoiceDialog.vue';
 import { invoiceOf, propertyAddressOf, allMonthCharges } from '@/lib/booking-invoice.js';
 import { sourcesForForms, feesForForms, sourceOptions, isAgentSource, normSources, normFees, feeColOf, defaultFor, feeShort } from '@/lib/booking-settings.js';
 import { loadAgents } from '@/pages/Marketing/agents.js';
-import { lineRef, newLine, loadHistory, writeChange } from '@/lib/agent-commission.js';
+import { lineRef, bookingLines, loadBookingLines, writeChange, writeChanges, commissionRequired, commHint } from '@/lib/agent-commission.js';
 import { listStaff } from '@/lib/agreements/data.js';
 import MonthPicker from '@/components/MonthPicker.vue';
 import BookedDateField from '@/components/BookedDateField.vue';
@@ -445,12 +452,12 @@ const firstMonthFees = d => {
 const monthsAhead = (start, n) => Array.from({ length: n }, (_, i) => { const d = new Date(); d.setDate(1); d.setMonth(d.getMonth() + start + i); return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}`; });
 const MAX_UNITS = Infinity;   // 25 Nov 2026 (Khairul): no limit on units in one booking
 const newExtra = propertyId => ({ key: `u${Date.now()}${Math.random().toString(36).slice(2, 6)}`, propertyId: propertyId || '', unitId: '',
-  rental: '', monthlyRent: '', securityDeposit: '', ...Object.fromEntries(FEES.map(f => [f.key, ''])), othersNote: '', customFees: {},
+  rental: '', monthlyRent: '', securityDeposit: '', agentCommission: '', ...Object.fromEntries(FEES.map(f => [f.key, ''])), othersNote: '', customFees: {},
   amount: '', mainPasscode: '', currentExpiry: '', nextPasscode: '', nextExpiry: '', payId: doc(collection(db, 'offlinePayments')).id });
 // What belongs to one unit (moved into bk when the first ticked unit is unticked and the next one becomes unit 1)
 // The rent, deposit and fee boxes (Same amount for all units copies these)
-const RENT_VALS = ['rental', 'monthlyRent', 'securityDeposit', ...FEES.map(f => f.key), 'othersNote'];
-const UNIT_VALS = ['rental', 'monthlyRent', 'securityDeposit', ...FEES.map(f => f.key), 'othersNote', 'customFees', 'amount', 'mainPasscode', 'currentExpiry', 'nextPasscode', 'nextExpiry'];
+const RENT_VALS = ['rental', 'monthlyRent', 'securityDeposit', 'agentCommission', ...FEES.map(f => f.key), 'othersNote'];
+const UNIT_VALS = ['rental', 'monthlyRent', 'securityDeposit', 'agentCommission', ...FEES.map(f => f.key), 'othersNote', 'customFees', 'amount', 'mainPasscode', 'currentExpiry', 'nextPasscode', 'nextExpiry'];
 // Drafts saved before 25 Nov 2026 have no extraUnits; anything missing on a saved unit is filled with empty values
 // row = the Stay row the unit was ticked in ('r0' = the first Property, else bk.propRows[].key)
 const fixExtras = list => (Array.isArray(list) ? list : []).filter(x => x && typeof x === 'object').map(x => {
@@ -546,6 +553,9 @@ export default {
     // 23 Nov 2026: active sources in order; a booking's own source stays shown even when hidden or renamed since
     sourceOpts() { return sourceOptions(this.sources, this.bk.bookingSource); },
     isAgent() { return isAgentSource(this.sources, this.bk.bookingSource); },
+    showComm() { return this.isAgent && !!this.bk.rentType; },
+    commNeeded() { return this.showComm && commissionRequired(this.bk.rentType, this.nights); },   // optional for Daily and short stays
+    commText() { return commHint(this.bk.rentType, this.nights); },
     // The Other fees column for this booking (Daily / Monthly / Yearly from Type of rent, else the nights)
     feeCol() { const b = this.bk; return feeColOf({ rentType: b.rentType, arrival: b.arrival, departure: b.departure }); },
     // 25 Nov 2026: several units only on a new booking made without an inquiry (not finishing one, not an eZee row)
@@ -663,7 +673,7 @@ export default {
           ...(this.canMulti ? b.propRows || [] : []).flatMap((r, i) => [{ label: `Property ${i + 2}`, filled: filled(r.propertyId) }, { label: `Units of property ${i + 2}`, filled: this.rowIds(r.key).length > 0 }]),
           { label: 'Type of rent', filled: filled(b.rentType) }, { label: 'Check-in', filled: filled(b.arrival) }, { label: 'Check-out', filled: filled(b.departure) }] },
         { key: 'rent', label: 'Rent & deposit', required: [
-          { label: 'Booking source', filled: filled(b.bookingSource) }, ...(this.isAgent ? [{ label: 'Agent', filled: filled(b.agentId) }] : []),
+          { label: 'Booking source', filled: filled(b.bookingSource) }, ...(this.isAgent ? [{ label: 'Agent', filled: filled(b.agentId) }] : []), ...(this.commNeeded ? [{ label: 'Agent Commission', filled: +b.agentCommission > 0 }] : []),
           { label: 'Rental status', filled: filled(b.rentalStatus) },
           ...(this.longTerm ? [{ label: this.multi ? 'Unit 1 monthly rent' : 'Monthly rent', filled: +b.monthlyRent > 0 }, ...xs.map((x, i) => ({ label: `${un(i)} monthly rent`, filled: +x.monthlyRent > 0 }))] : [])] },
         { key: 'invoice', label: 'Invoice', required: [] },
@@ -702,7 +712,7 @@ export default {
         { key: 'stay', label: 'Stay', rows: [...(this.multi ? this.allUnits.map((u, i) => [`Unit ${i + 1}`, `${this.unitLabel(u)} · ${this.properties.find(p => p.id === u.propertyId)?.name || '—'}`])
           : [['Property', prop?.name || '—'], ['Unit', this.units.find(u => u.id === b.unitId)?.unitCode || d(b.unitId)]]), ['Check-in', b.arrival ? this.full(b.arrival) : '—'], ['Check-out', b.departure ? this.full(b.departure) : '—'],
           ['Nights', this.hasStay ? (this.nights === 0 ? '0 · Same-day check-out' : `${this.nights} · ${leaseLabel(this.nights)}`) : '—'], ['Type of rent', d(rentTermLabel(b.rentType))]] },
-        { key: 'rent', label: 'Rent & deposit', rows: [['Booking source', d(b.bookingSource)], ['Sales person', d(this.staff.find(s => s.uid === b.salesPersonUid)?.name)], ...(this.isAgent ? [['Agent', d(this.agentOf(b.agentId)?.name)]] : []), ['Rental status', d(b.rentalStatus)],
+        { key: 'rent', label: 'Rent & deposit', rows: [['Booking source', d(b.bookingSource)], ['Sales person', d(this.staff.find(s => s.uid === b.salesPersonUid)?.name)], ...(this.isAgent ? [['Agent', d(this.agentOf(b.agentId)?.name)]] : []), ...(this.showComm ? this.allUnits.map((u, i) => [this.multi ? `Agent Commission, unit ${i + 1}` : 'Agent Commission', +u.agentCommission > 0 ? this.rm(u.agentCommission) : '—']) : []), ['Rental status', d(b.rentalStatus)],
           ...(this.multi ? this.allUnits.flatMap((u, i) => this.unitRows(u, i)).concat([[`Total for all ${this.allUnits.length} units`, this.rm(this.allTotal)]])
             : [['Rental', money(this.longTerm ? b.monthlyRent : b.rental)], ['Security deposit', this.rm(this.deposit)], ...fees,
               ...(+b.othersFee > 0 ? [['Others is for', d(b.othersNote)]] : [])])] },
@@ -918,6 +928,7 @@ export default {
         const x = this.bk.extraUnits[i], n = `unit ${i + 2}`;
         if (!x.unitId) return `Choose the property and unit for ${n}.`;
         if (this.longTerm && !(+x.monthlyRent > 0)) return `Add the monthly rent for ${n}.`;
+        if (this.commNeeded && !this.sameOn && !(+x.agentCommission > 0)) return `Add the agent commission for ${n}.`;
         if (this.feeSet.some(f => +this.feeVal(f, x) < 0) || +x.securityDeposit < 0) return "The deposit and fees can't be below 0.";
         if (pending) continue;
         if (!this.longTerm && !this.unpaid && !(+x.amount > 0)) return this.payAllOn ? (+this.bk.payTotal > 0 ? `The total gives ${n} nothing. Switch off "Pay the full total in one payment" and type each unit's amount.` : 'Add the total amount paid.') : `Add the amount paid for ${n}.`;
@@ -992,7 +1003,7 @@ export default {
     async startBooking() {
       const ld = this.lead || { contactName: '', phone: '', email: '' };
       this.bk = { name: ld.contactName, phone: ld.phone, email: ld.email, icPassport: '', nationality: 'Malaysian', dob: '', gender: '', genderOther: '', coTenants: [], existing: null, matchUsed: false,
-        rentType: '', years: '1', bookingSource: '', agentId: '', salesPersonUid: me.user?.uid || '',   // 16 Nov 2026: starts empty (placeholder)
+        rentType: '', years: '1', bookingSource: '', agentId: '', agentCommission: '', salesPersonUid: me.user?.uid || '',   // 16 Nov 2026: starts empty (placeholder)
         rentalStatus: '', mainPasscode: '', currentExpiry: '', nextPasscode: '', nextExpiry: '', rental: '', securityDeposit: '', utilityDeposit: '', internetFee: '', carparkFee: '', cleaningFee: '', taFee: '', taStampFee: '', gatewayFee: '', cardFee: '', othersFee: '', othersNote: '', customFees: {},
         payMode: '', payDate: today(), payId: doc(collection(db, 'offlinePayments')).id, docsLink: '',
         propertyId: '', unitId: '', arrival: '', departure: '', amount: '', monthlyRent: '', paymentRef: '', ezeeNo: '', note: '', extraUnits: [], propRows: [], sameAmounts: true, payAll: true, payTotal: '', extraNight: false };
@@ -1033,7 +1044,7 @@ export default {
       keep('name', g.name || g.fullName); keep('phone', g.phone); keep('email', g.email); keep('icPassport', g.icPassport); keep('nationality', g.nationality);
       keep('dob', g.dob); keep('gender', g.gender); keep('genderOther', g.genderOther);
       if (d.unitId && d.unitId !== b.unitId) { b.unitId = d.unitId; if (!this.units.some(u => u.id === d.unitId)) { try { this.units = await loadUnits(d.propertyId || b.propertyId); } catch { /* kept */ } } }
-      keep('arrival', d.arrival); keep('departure', d.departure); keep('rentType', d.rentType); keep('bookingSource', d.bookingSource); keep('agentId', d.agentId);
+      keep('arrival', d.arrival); keep('departure', d.departure); keep('rentType', d.rentType); keep('bookingSource', d.bookingSource); keep('agentId', d.agentId); keep('agentCommission', v(d.agentCommission || ''));
       keep('salesPersonUid', d.salesPersonUid); keep('rentalStatus', d.rentalStatus || (d.status === 'pending' ? 'Unpaid' : ''));
       if (d.longTerm) { keep('monthlyRent', v(d.monthlyRent || d.rental)); b.rental = ''; } else keep('rental', v(d.rental));
       keep('ezeeNo', d.ezeeReservationNo);
@@ -1048,6 +1059,7 @@ export default {
         const ag = this.isAgent ? this.agentOf(b.agentId) : null, sp = this.staff.find(x => x.uid === b.salesPersonUid);
         const main = { unitId: b.unitId, unitCode, arrival: b.arrival, departure: b.departure, nights: this.nights, longTerm: this.longTerm, extraNight: this.longTerm && !!this.bk.extraNight, rentType: b.rentType,
           bookingSource: b.bookingSource, agentId: ag?.id || '', agentName: ag?.name || '', agentCompany: ag?.company || '',
+          agentCommission: this.showComm ? toCents(b.agentCommission) : 0,
           salesPersonUid: sp?.uid || o.salesPersonUid || '', salesPersonName: sp?.name || o.salesPersonName || '', rentalStatus: b.rentalStatus,
           rental: this.longTerm ? toCents(b.monthlyRent) : toCents(b.rental), monthlyRent: this.longTerm ? toCents(b.monthlyRent) : 0, ezeeReservationNo: b.ezeeNo.trim() };
         const details = { name: b.name.trim(), phone: b.phone.trim(), phoneKey: phoneKey(b.phone), email: b.email.trim(), icPassport: b.icPassport.trim(), nationality: b.nationality.trim(),
@@ -1060,6 +1072,10 @@ export default {
         batch.set(doc(gRef, 'private', 'contact'), guestContact(details), { merge: true });
         audit(batch, me, { action: 'offlineBooking.update', entity: `offlineBookings/${o.id}`, propertyId: o.propertyId || b.propertyId || null,
           changes: [...changes, ...Object.keys(details).map(k => ({ field: `private.${k}`, old: null, new: null }))], reason: `Filled in from eZee ${b.ezeeNo.trim()} (Bulk Upload)` });
+        // 10 Dec 2026: the agent's commission lines follow what was filled in
+        const after = { ...o, ...main }, have = await loadBookingLines(o.id);
+        if (have.length) writeChanges(batch, me, have, after, { agentNow: !!ag, reason: 'Filled in from eZee' });
+        else if (ag) bookingLines(me, after, ag).forEach(x => batch.set(lineRef(x.id), x.data));
         await batch.commit();
         this.$emit('saved', { bookingId: o.id, bookingNo: o.bookingNo || o.id, tenantId: o.tenantId || null, ezeeNo: b.ezeeNo.trim(), pending: false, filled: true });
         this.okMsg = `${o.bookingNo || o.id} updated from eZee ${b.ezeeNo.trim()}.`; this.saved = true;
@@ -1094,13 +1110,6 @@ export default {
       this.invoice = this.formInvoice(this.allUnits[i] || this.bk);
     },
     agentOf(id) { return (this.agents || []).find(a => a.id === id) || null; },
-    // 24 Nov 2026: the picked agent and their commission history (the % on today's date goes on the commission line).
-    // History not readable: the agent's % now.
-    async commSource() {
-      const agent = this.isAgent ? this.agentOf(this.bk.agentId) : null;
-      if (!agent) return null;
-      return { agent, history: await loadHistory(agent.id).catch(() => []) };
-    },
     // 20 Nov 2026: the agents list (Marketing > Agent Database), loaded once when Agent is picked as the booking source
     async loadAgentList() {
       if (this.agents) return;
@@ -1131,7 +1140,7 @@ export default {
       const fm = firstMonthFees(d);   // 20 Nov 2026: the boxes show the first month's charges on the Payments tab
       this.bk = { name: tp.name || '', phone: tp.phone || '', email: tp.email || '', icPassport: tp.icPassport || '', nationality: tp.nationality || '', dob: tp.dob || '',
         gender: tp.gender || '', genderOther: tp.genderOther || '', coTenants: [], existing: null, matchUsed: true,
-        rentType: d.rentType || termValue(d) || 'Daily', years: String(Math.max(1, Math.round((Date.parse(d.departure) - Date.parse(d.arrival)) / 864e5 / 365)) || 1), bookingSource: d.bookingSource || '', agentId: d.agentId || '', salesPersonUid: d.salesPersonUid || '', extraNight: !!d.extraNight, rentalStatus: 'Paid',   // finishing = paid (16 Nov 2026)
+        rentType: d.rentType || termValue(d) || 'Daily', years: String(Math.max(1, Math.round((Date.parse(d.departure) - Date.parse(d.arrival)) / 864e5 / 365)) || 1), bookingSource: d.bookingSource || '', agentId: d.agentId || '', agentCommission: d.agentCommission ? String(d.agentCommission) : '', salesPersonUid: d.salesPersonUid || '', extraNight: !!d.extraNight, rentalStatus: 'Paid',   // finishing = paid (16 Nov 2026)
         mainPasscode: pp.mainDoorPasscode || '', currentExpiry: pp.currentExpiryDate || '', nextPasscode: pp.nextDoorPasscode || '', nextExpiry: pp.nextExpiryDate || '',
         rental: d.longTerm ? '' : v(d.rental), monthlyRent: d.longTerm ? v(d.monthlyRent || d.rental) : '', securityDeposit: fm.t.securityDeposit ? v(fm.t.securityDeposit) : (d.longTerm ? '0' : ''),
         ...Object.fromEntries(FEES.map(f => [f.key, fm.t[f.key] > 0 ? v(fm.t[f.key]) : ''])), othersNote: fm.note || d.othersNote || '',
@@ -1156,18 +1165,21 @@ export default {
         const unitCode = r.unitCode || this.units.find(u => u.id === b.unitId)?.unitCode || await this.unitCodeOf(b.unitId);
         const bRef = doc(db, 'offlineBookings', r.id);
         const { coTenantIds, ...ex } = this.extra(r.coTenantIds || []);
-        const comm = await this.commSource();
+        const agent = this.isAgent ? this.agentOf(this.bk.agentId) : null;
+        const lines = r.agentId || agent ? await loadBookingLines(r.id) : [];
         await runTransaction(db, async tx => {
           const cur = await tx.get(bRef);
           if (!cur.exists() || cur.data().status !== 'pending') throw stop(`${r.bookingNo || r.id} is not awaiting payment any more. Someone may have finished it already.`);
-          const ls = r.agentId || comm ? await tx.get(lineRef(r.id)) : null, line = ls?.exists() ? { id: ls.id, ...ls.data() } : null;
           tx.update(bRef, { ...ex, monthlyRent: this.longTerm ? toCents(b.monthlyRent) : 0, monthCharges: this.chargesFor(cur.data()),   // its charges as saved now
             ezeeReservationNo: b.ezeeNo.trim(), status: 'active', paidAt: serverTimestamp(), updatedAt: serverTimestamp(), updatedBy: me.user.uid });
-          // 24 Nov 2026: the agent's commission line. None yet (or another agent / type of rent, not paid): a new one with today's %.
-          // Otherwise worked out again with its saved % (cancelled when the source is no longer Agent).
+          // 10 Dec 2026: the commission lines. Nothing paid yet: made again from the typed amount (lines no longer needed are
+          // cancelled). Something paid, or no new lines: the saved lines follow the booking.
           const after = { ...cur.data(), ...ex, id: r.id, monthlyRent: this.longTerm ? toCents(b.monthlyRent) : 0 };
-          if (comm && (!line || (line.status !== 'paid' && (line.agentId !== comm.agent.id || line.rentType !== after.rentType)))) tx.set(lineRef(r.id), newLine(me, after, comm.agent, comm.history));
-          else if (line) writeChange(tx, me, line, after, { agentNow: !!comm, reason: 'Awaiting payment booking finished' });
+          const fresh = agent && !lines.some(l => l.status === 'paid') ? bookingLines(me, after, agent) : [];
+          if (fresh.length) {
+            fresh.forEach(x => tx.set(lineRef(x.id), x.data));
+            lines.filter(l => !fresh.some(x => x.id === l.id)).forEach(l => writeChange(tx, me, l, after, { cancelled: true, reason: 'Awaiting payment booking finished' }));
+          } else writeChanges(tx, me, lines, after, { agentNow: !!agent, reason: 'Awaiting payment booking finished' });
           tx.set(doc(bRef, 'private', 'main'), this.passcodes());
           if (+b.amount > 0) tx.set(doc(db, 'offlinePayments', b.payId), { ...this.payRecord(prop, unitCode, r.id, r.bookingNo), ...tag });
           if (ld && ld.bookingId === r.id) {
@@ -1315,7 +1327,7 @@ export default {
       const b = this.bk;
       const ag = this.isAgent ? this.agentOf(b.agentId) : null;   // 20 Nov 2026: the agent, for commission
       const sp = this.staff.find(s => s.uid === b.salesPersonUid);   // 20 Nov 2026: the sales person
-      return { coTenantIds: coIds, salesPersonUid: sp?.uid || '', salesPersonName: sp?.name || '', bookingSource: b.bookingSource, agentId: ag?.id || '', agentName: ag?.name || '', agentCompany: ag?.company || '', rentalStatus: b.rentalStatus, moveInStatus: 'Ready_to_Send', moveOutStatus: 'Ready_to_Send',
+      return { coTenantIds: coIds, salesPersonUid: sp?.uid || '', salesPersonName: sp?.name || '', bookingSource: b.bookingSource, agentId: ag?.id || '', agentName: ag?.name || '', agentCompany: ag?.company || '', agentCommission: ag && this.showComm ? toCents(u.agentCommission) : 0, rentalStatus: b.rentalStatus, moveInStatus: 'Ready_to_Send', moveOutStatus: 'Ready_to_Send',
         passwordStatus: u.mainPasscode.trim() && u.currentExpiry ? 'Ready_to_Send' : '', rentType: b.rentType, rental: this.longTerm ? toCents(u.monthlyRent) : toCents(u.rental),
         feesInPayments: true, monthCharges: this.chargesOf(u),
         // 23 Nov 2026: amounts in custom fees (Booking settings > Other fees), { <feeId>: amount }; built-ins stay in monthCharges only
@@ -1392,6 +1404,7 @@ export default {
         : !b.rentType ? 'Choose the type of rent.'
         : !b.bookingSource ? 'Choose the booking source.'
         : this.isAgent && !b.agentId ? 'Choose the agent (booking source is Agent).'
+        : this.commNeeded && !(+b.agentCommission > 0) ? 'Add the agent commission.'
         : !b.rentalStatus ? 'Choose the rental status.'
         : !b.arrival || !b.departure ? 'Add the check-in and check-out dates.'
         : this.nights < 0 ? "Check-out can't be before check-in."
@@ -1435,7 +1448,7 @@ export default {
         const bookingId = `offline_${ld.id}`, unitCode = unit?.unitCode || await this.unitCodeOf(b.unitId);
         const lRef = doc(db, 'offlineInquiries', ld.id), bRef = doc(db, 'offlineBookings', bookingId), cRef = doc(db, 'counters', 'tenants');
 
-        const comm = await this.commSource();   // 24 Nov 2026: the agent and their % history, for the commission line
+        const agent = this.isAgent ? this.agentOf(this.bk.agentId) : null;
         const res = await runTransaction(db, async tx => {
           if ((await tx.get(bRef)).exists()) throw stop(`${ld.id} already has a booking.`);
           // Booking no. in the Reservation Lodgment style (DM-014); the counter is shared with the lodgment form
@@ -1464,7 +1477,7 @@ export default {
             ezeeReservationNo: b.ezeeNo.trim(), ...this.extra(coIds), status: pending ? 'pending' : 'active',
             createdAt: serverTimestamp(), createdBy: me.user.uid, createdByName: me.name };
           tx.set(bRef, bData);
-          if (comm) tx.set(lineRef(bookingId), newLine(me, { ...bData, id: bookingId }, comm.agent, comm.history));   // 24 Nov 2026: the agent's commission line
+          bookingLines(me, { ...bData, id: bookingId }, agent).forEach(x => tx.set(lineRef(x.id), x.data));   // the agent's commission
           tx.set(doc(bRef, 'private', 'main'), this.passcodes());
           if (!pending && +b.amount > 0) tx.set(doc(db, 'offlinePayments', b.payId), { ...this.payRecord(prop, unitCode, bookingId, bookingNo), ...tag });
           const h = this.entry(`${pending ? `Saved as ${bookingNo}, awaiting payment` : 'Paid and booked'}: ${unitCode || 'unit'}, ${this.full(b.arrival)} to ${this.full(b.departure)}. `
@@ -1534,7 +1547,7 @@ export default {
         let known = await findTenant(b.phone);
         const isNew = !known;
         const bcRef = doc(db, 'counters', 'offlineBookings'), tcRef = doc(db, 'counters', 'tenants');
-        const comm = await this.commSource();   // 24 Nov 2026: the agent and their % history, for the commission line
+        const agent = this.isAgent ? this.agentOf(this.bk.agentId) : null;
         for (let i = 0; i < list.length; i++) {
           const u = list[i], prop = this.properties.find(p => p.id === u.propertyId), unit = this.unitsOf(u).find(x => x.id === u.unitId);
           // The booking and its payment carry the property's state; the tenant collects the states they stayed in
@@ -1572,7 +1585,7 @@ export default {
                 ...(multi ? { groupId: groupId || bookingId, groupSize: list.length } : {}),   // 25 Nov 2026: booked together
                 createdAt: serverTimestamp(), createdBy: me.user.uid, createdByName: me.name };
               tx.set(bRef, bData);
-              if (comm) tx.set(lineRef(bookingId), newLine(me, { ...bData, id: bookingId }, comm.agent, comm.history));   // 24 Nov 2026: the agent's commission line
+              bookingLines(me, { ...bData, id: bookingId }, agent).forEach(x => tx.set(lineRef(x.id), x.data));   // the agent's commission
               tx.set(doc(bRef, 'private', 'main'), this.passcodes(u));
               // 4 Dec 2026 (Khairul): several units paid as one total = ONE payment in Offline Payments. Each unit's booking still gets its own line
               // (its Paid amount reads it), joined by groupPayId = unit 1's payId (the receipt's folder), like the Group booking tab.

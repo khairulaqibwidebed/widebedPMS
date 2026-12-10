@@ -1,4 +1,6 @@
 rules_version = '2';
+// Draft 1.56, 10 Dec 2026 (Khairul): agentCommissions: typed commission (manual), one line per month for Monthly rental
+//   ({bookingId}_{monthNo}); the Early termination tick may update lines.
 // Draft 1.55, 10 Dec 2026 (Khairul): checkInGuides/{propertyId or unitId} (the tenant portal's "How to check in"): Directors
 //   and Operations of that property read and write.
 // Draft 1.54, 10 Dec 2026 (Khairul): applicationSettings/rejectEmail may hold a signature picture (data URL, 400000 characters at most).
@@ -1966,13 +1968,15 @@ service cloud.firestore {
         return ['bookingId', 'bookingNo', 'propertyId', 'propertyName', 'unitId', 'unitCode', 'arrival', 'departure', 'rentType',
           'agentId', 'agentName', 'agentCompany', 'rate', 'rateRev', 'rateFrom', 'rateDate', 'base', 'amount', 'status', 'cancelReason',
           'bookingChanged', 'bookingChangedAt', 'bookingChangeNote', 'paid', 'lastUndo',
+          'manual', 'monthNo', 'monthFrom',
           'createdAt', 'createdBy', 'createdByName', 'updatedAt', 'updatedBy'];
       }
       // An unpaid or cancelled line as the booking side writes it (never a payment)
       function lineOk() {
         let d = nd();
         return d.keys().hasOnly(lineKeys()) && !('paid' in d)
-          && d.status in ['unpaid', 'cancelled'] && d.bookingId == bookingId
+          && d.status in ['unpaid', 'cancelled'] && d.bookingId is string
+          && (d.bookingId == bookingId || (d.get('monthNo', 0) is int && bookingId == d.bookingId + '_' + string(d.get('monthNo', 0))))
           && d.agentId is string && d.agentId.size() > 0
           && d.rentType in ['Daily', 'Monthly', 'Yearly']
           && (d.rate == null || (nNeg(d.rate) && d.rate <= 100))
@@ -1980,7 +1984,7 @@ service cloud.firestore {
           && sMax(d.get('cancelReason', ''), 300)
           && d.updatedBy == request.auth.uid;
       }
-      function bookingWriter() { return finOrDir() || isOps() || can('bookings.edit') || bulkEzee(); }   // 1.12: bulkEzee
+      function bookingWriter() { return finOrDir() || isOps() || can('bookings.edit') || can('earlyTermination.edit') || bulkEzee(); }   // 1.12: bulkEzee; 1.56
       allow read: if !isAI() && (canAny(['agents.view', 'agents.edit', 'bookings.view', 'bookings.edit', 'bulkUpload.edit']) || finOrDir() || isOps() || can('bookingForms.view'));
       // The booking form (new line) and booking edits (worked out again, cancelled, restored)
       allow create: if lineOk() && nd().status == 'unpaid' && nd().createdBy == request.auth.uid && bookingWriter();

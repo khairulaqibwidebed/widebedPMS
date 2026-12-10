@@ -333,7 +333,7 @@ import { sourcesForForms, feesForForms, sourceOptions, normSources, normFees } f
 import FileViewer from '@/components/FileViewer.vue';
 import FormulaInfo from '@/components/FormulaInfo.vue';
 import TenantPortalBox from './TenantPortalBox.vue';
-import { loadLine, stepsOf, STATUS_LABEL } from '@/lib/agent-commission.js';
+import { loadBookingLines, stepsOf, STATUS_LABEL } from '@/lib/agent-commission.js';
 import { uploadForLink } from '@/lib/drive.js';
 import { loadAllBookings, guestNames, forgetBookings } from '@/lib/booking-search.js';
 import { writeBatch, deleteField } from 'firebase/firestore';
@@ -401,7 +401,7 @@ export default {
       arrival: r.arrival || '', departure: r.departure || '', rent: rm(r.longTerm ? r.monthlyRent : ''), extraNight: !!r.extraNight,
       bookingSource: r.bookingSource || '', rentalStatus: r.rentalStatus || '', ezeeReservationNo: r.ezeeReservationNo || '', remark: r.remark || '',
       monthCharges: cleanCharges(allMonthCharges(r)) };
-    return { startF: '', comm: null, group: null, grpAdding: false, grpQ: '', grpPicked: [], grpAll: [], grpLoading: false, grpBusy: false, PILL, billOpen: '', billEd: null, billBusy: false, billErr: '', MONTH_PAY, FEE_LABELS, sources: normSources(null), feeSet: normFees(null), tab: 'details', chargesOpen: false, mpFilter: 'all', yearsShut: {}, add: { m: '', key: '', amount: '', note: '' }, canForms: can(me, 'bookingForms.view'), invoice: null, invBusy: false, cancelling: false, cancelReason: '',
+    return { startF: '', comm: null, commLines: [], group: null, grpAdding: false, grpQ: '', grpPicked: [], grpAll: [], grpLoading: false, grpBusy: false, PILL, billOpen: '', billEd: null, billBusy: false, billErr: '', MONTH_PAY, FEE_LABELS, sources: normSources(null), feeSet: normFees(null), tab: 'details', chargesOpen: false, mpFilter: 'all', yearsShut: {}, add: { m: '', key: '', amount: '', note: '' }, canForms: can(me, 'bookingForms.view'), invoice: null, invBusy: false, cancelling: false, cancelReason: '',
       terminating: false, term: { date: '', type: '', noticeDate: '', reason: '', files: [], upBusy: false, progress: 0 }, refund: { open: false, charges: '', note: '' }, bk: { ...r, f, hasPrivate: false, bills: null, reason: '', error: '', busy: false, loaded: false } };
   },
   computed: {
@@ -416,6 +416,11 @@ export default {
     commText() {
       const l = this.comm; if (!l) return '';
       const money = `RM ${(Number(l.amount) || 0).toLocaleString('en-MY', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`;
+      if (l.manual) {
+        if (!l.monthNo) return `${money} · paid once · ${STATUS_LABEL[l.status] || l.status}${l.status === 'paid' && l.paid?.date ? ` on ${l.paid.date}` : ''}`;
+        const live = this.commLines.filter(x => x.status !== 'cancelled');
+        return live.length ? `${money} a month · ${live.filter(x => x.status === 'paid').length} of ${live.length} months paid` : `${money} a month · Cancelled`;
+      }
       const how = l.rate == null ? 'no % set' : `${l.rate}% of ${l.rentType === 'Daily' ? 'the total rental' : 'one month\'s rent'}`;
       return `${money} · ${how} · ${STATUS_LABEL[l.status] || l.status}${l.status === 'paid' && l.paid?.date ? ` on ${l.paid.date}` : ''}`;
     },
@@ -575,7 +580,7 @@ export default {
     }
   },
   async created() {
-    if (this.booking.agentId) loadLine(this.booking.id).then(l => { this.comm = l; });   // 24 Nov 2026: null when none or not readable
+    if (this.booking.agentId) loadBookingLines(this.booking.id).then(ls => { this.commLines = ls; this.comm = ls.find(l => l.status !== 'cancelled') || ls[0] || null; });   // empty when none or not readable
     if (this.booking.groupId) this.loadGroup();   // 25 Nov 2026: booked together
     Promise.all([sourcesForForms(), feesForForms()]).then(([s, f]) => { this.sources = s; this.feeSet = f; });   // 23 Nov 2026
     try {
