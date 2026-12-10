@@ -558,8 +558,25 @@ const st = (o = {}) => ({
   border: o.noBorder ? undefined : BORDER
 });
 
+// 10 Dec 2026 (Crane): the sheet has one Clock In and one Clock Out only. An older day with several clock-ins (before app
+// 1.9.0) becomes one: the first clock-in, the last clock-out, and the Location lists the hours at each place (each
+// clock-in's time to its own place, its check-ins too); Work Duration stays the clocked time, without the break between.
+export function sheetPair(row) {
+  const ps = row.pairs || [];
+  if (ps.length <= 1) return ps[0] || null;
+  const a = ps[0], z = ps[ps.length - 1];
+  const m = new Map();
+  for (const x of ps) {
+    const list = x.places?.length ? x.places : [{ label: placeLabel(x.rec?.clockInInArea, x.rec?.clockInPlace), minutes: minutesOf(x.rec) || 0 }];
+    for (const pl of list) m.set(pl.label, (m.get(pl.label) || 0) + pl.minutes);
+  }
+  const places = [...m].map(([label, minutes]) => ({ label, minutes })).sort((p, q) => q.minutes - p.minutes);
+  return { ...a, places, inOff: ps.some(x => x.inOff), outTime: z.outTime, outResult: z.outResult, outFill: z.outFill, outKind: z.outKind,
+    outPlace: z.outPlace, outOff: z.outOff, outMap: z.outMap };
+}
+
 export function reportSheet(report, XLSX, generatedAt) {
-  const S = report.maxSessions;
+  const S = 1;                                 // one Clock In / Clock Out pair (10 Dec 2026); see sheetPair
   const W = 6;                                 // columns per clock-in: In (Punch Time, Result, Location), Out (the same three). Location: 12 Nov 2026
   const nCols = 4 + S * W + 5;                 // A–D, In/Out pairs, the four number columns (Leave: 26 Nov 2026), then Status (540-minute rule)
   const last = nCols - 1;
@@ -609,7 +626,7 @@ export function reportSheet(report, XLSX, generatedAt) {
         } else {
           put(r, 3, row.shift, D);
           for (let k = 0; k < S; k++) {
-            const c = 4 + k * W, x = row.pairs?.[k];
+            const c = 4 + k * W, x = sheetPair(row);
             // Location: an off-site one is light blue and opens the exact spot on Google Maps
             const loc = (cc, text, off, url) => put(r, cc, text || '', st({ sz: 10, fill: off ? 'CCFFFF' : '' }), off && url ? { l: { Target: url, Tooltip: 'Open the spot on Google Maps' } } : {});
             const noIn = !x && k === 0 && (row.type === 'absent' || row.type === 'leave');
@@ -627,8 +644,8 @@ export function reportSheet(report, XLSX, generatedAt) {
           const sFill = { short: 'FFFFCC', missing: 'FF8080', absent: 'FF8080', leave: 'CCE5FF' }[row.statusKind] || '';
           put(r, cIdx.status, [row.status, row.leaveText].filter(Boolean).join(' · '), st({ fill: sFill || (row.leaveText ? 'CCE5FF' : '') }));
         }
-        const placeLines = Math.max(0, ...(row.pairs || []).map(x => x.places?.length || 0));
-        rowsH[r] = { hpt: placeLines > 2 ? 14 * placeLines + 8 : row.pairs?.some(x => x.outResult.startsWith('Leave Early') || x.inPlace.length > 34 || x.outPlace.length > 34 || x.places?.length > 1) ? 57 : 28.5 };
+        const sp = row.type === 'span' ? null : sheetPair(row), placeLines = sp?.places?.length || 0;
+        rowsH[r] = { hpt: placeLines > 2 ? 14 * placeLines + 8 : sp && (sp.outResult.startsWith('Leave Early') || sp.inPlace.length > 34 || sp.outPlace.length > 34 || placeLines > 1) ? 57 : 28.5 };
         r++;
       }
       // Name and position span the person's days

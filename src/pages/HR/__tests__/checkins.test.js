@@ -60,3 +60,22 @@ describe('Excel', () => {
     expect(plain).toContain('WIDEBED');
   });
 });
+describe('Excel: one Clock In / Clock Out', () => {
+  it('folds an old day with 2 clock-ins into one pair, hours per place, no Clock In2 column', async () => {
+    const XLSX = (await import('xlsx-js-style')).default;
+    const staff = [{ uid: 'a', name: 'Aina', role: 'operations' }];
+    const D5 = '2026-12-05';
+    const s1 = { id: `a_${D5}`, uid: 'a', date: D5, name: 'Aina', role: 'operations', clockIn: ts(D5, '09:00'), clockOut: ts(D5, '12:30'),
+      clockInInArea: true, clockInPlace: 'WIDEBED', clockOutInArea: true, clockOutPlace: 'NOVO', workedMinutes: 210 };
+    const s2 = { id: `a_${D5}_s2`, uid: 'a', date: D5, session: 2, name: 'Aina', role: 'operations', clockIn: ts(D5, '14:00'), clockOut: ts(D5, '18:00'),
+      clockInInArea: true, clockInPlace: 'NOVO', clockOutInArea: true, clockOutPlace: 'NOVO', workedMinutes: 240 };
+    const rep = A.dailyReport({ records: [s1, s2], staff, holidays: [], cfg: A.DEFAULT_CFG, from: D5, to: D5, today: '2026-12-11', firstDay: '2026-11-01', deptLabel: () => 'Ops' });
+    const ws = A.reportSheet(rep, XLSX, 'now');
+    const vals = Object.entries(ws).filter(([k]) => !k.startsWith('!')).map(([, c]) => c.v);
+    expect(vals).not.toContain('Clock In2');
+    expect(vals).toContain('NOVO - 4 HOURS\nWIDEBED - 3 HOURS 30 MINS');
+    expect(vals).toContain('09:00'); expect(vals).toContain('18:00'); expect(vals).not.toContain('12:30');
+    expect(vals).toContain(450);
+    expect(ws['!cols'].length).toBe(15);
+  });
+});
