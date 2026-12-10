@@ -111,6 +111,8 @@
                     <span class="pill amber" v-if="sumOf(p).late">{{ `${sumOf(p).late} late` }}</span>
                     <span class="pill blue" v-if="sumOf(p).offsite">{{ `${sumOf(p).offsite} off-site` }}</span>
                     <span class="pill red" v-if="sumOf(p).missing">{{ `${sumOf(p).missing} missing clock-out` }}</span>
+                    <!-- 1.9.0: hours per place over these dates (when they checked in anywhere) -->
+                    <span class="pill grey" v-for="pl in p.totals.places" :key="pl.label" :title="`${pl.label}: ${duration(pl.minutes)} over these dates`">{{ placeHoursShort([pl]) }}</span>
                   </div></td>
                   <td class="num"><b>{{ p.totals.work }}</b></td><td class="num"><b>{{ p.totals.late }}</b></td><td class="num"><b>{{ `${p.totals.absent} / ${fmtDays(p.totals.leave, true)}` }}</b></td>
                   <td><div class="at-pills">
@@ -129,6 +131,7 @@
                       </template>
                     </template>
                     <div class="mc-sub">{{ `Work ${p.totals.work || 0} min` }}</div>
+                    <div class="at-hours" v-if="p.totals.places && p.totals.places.length"><span class="pill grey" v-for="pl in p.totals.places" :key="pl.label">{{ placeHoursShort([pl]) }}</span></div>
                     <div class="at-m-flags" v-if="p.totals.late || p.totals.absent || p.totals.leave || sumOf(p).offsite || sumOf(p).missing">
                       <span class="pill amber" v-if="p.totals.late">{{ `Late ${p.totals.late} min` }}</span>
                       <span class="pill red" v-if="p.totals.absent">{{ `${p.totals.absent} absent` }}</span>
@@ -156,6 +159,15 @@
                             <a v-if="x.inOff && x.inMap" class="link" :href="x.inMap" target="_blank" rel="noopener" title="Open the spot on Google Maps">{{ x.inPlace }}</a><template v-else>{{ x.inPlace || '—' }}</template>
                             <template v-if="x.outTime && x.outPlace !== x.inPlace"> → <a v-if="x.outOff && x.outMap" class="link" :href="x.outMap" target="_blank" rel="noopener" title="Open the spot on Google Maps">{{ x.outPlace }}</a><template v-else>{{ x.outPlace || '—' }}</template></template>
                           </small>
+                          <!-- 1.9.0: check-ins between clock-in and clock-out: hours at each place, biggest first; the button opens the day's stops -->
+                          <span class="at-hours" v-if="x.places && x.places.length">
+                            <span v-for="pl in x.places" :key="pl.label" :class="placePill(pl.label)">{{ placeHoursShort([pl]) }}</span>
+                            <button type="button" class="at-stops-btn" :aria-expanded="String(stopsOpen(p.uid + row.key + k))" @click.stop="toggleStops(p.uid + row.key + k)">{{ `${x.stops.length - 1} check-in${x.stops.length === 2 ? '' : 's'} ${stopsOpen(p.uid + row.key + k) ? '▾' : '▸'}` }}</button>
+                          </span>
+                          <span class="at-stops" v-if="x.places && x.places.length && stopsOpen(p.uid + row.key + k)">
+                            <template v-for="(s, j) in x.stops" :key="j"><span class="muted">{{ clock(s.at) }}</span><span>{{ s.checkIn ? 'Check in' : 'Clock in' }}</span><span><b><a v-if="s.map" class="link" :href="s.map" target="_blank" rel="noopener" @click.stop title="Open the spot on Google Maps">{{ s.label }}</a><template v-else>{{ s.label }}</template></b><span class="muted" v-if="s.detail">{{ ` · ${s.detail}` }}</span></span><span class="num">{{ duration(s.minutes) || '0h 00m' }}</span></template>
+                            <template v-if="x.outTime"><span class="muted">{{ clock(x.rec.clockOut) }}</span><span>Clock out</span><span>{{ x.outPlace }}</span><span class="num muted">{{ `total ${duration(x.stops.reduce((t, s) => t + s.minutes, 0)) || '0h 00m'}` }}</span></template>
+                          </span>
                           <span v-if="x.inKind && x.inKind !== 'normal'" :class="resultPill(x.inKind)">{{ x.inResult }}</span>
                           <span v-if="x.outKind && x.outKind !== 'normal'" :class="resultPill(x.outKind)">{{ x.outResult }}</span>
                           <small class="at-fixed" v-if="x.edited" title="Corrected by HR / a Director">fixed</small>
@@ -179,6 +191,12 @@
                         <div class="mc-sub" v-for="(x, k) in (row.pairs || [])" :key="k">
                           {{ `${x.inTime || '—'} to ${x.outTime || '—'}` }}<small class="at-fixed" v-if="x.edited"> fixed</small>
                           <div v-if="x.inPlace || x.outPlace"><a v-if="x.inOff && x.inMap" class="link" :href="x.inMap" target="_blank" rel="noopener" @click.stop>{{ x.inPlace }}</a><template v-else>{{ x.inPlace || '—' }}</template><template v-if="x.outTime && x.outPlace !== x.inPlace"> to <a v-if="x.outOff && x.outMap" class="link" :href="x.outMap" target="_blank" rel="noopener" @click.stop>{{ x.outPlace }}</a><template v-else>{{ x.outPlace || '—' }}</template></template></div>
+                          <!-- 1.9.0: hours per place and the stops, always open on a phone -->
+                          <div class="at-hours" v-if="x.places && x.places.length"><span v-for="pl in x.places" :key="pl.label" :class="placePill(pl.label)">{{ placeHoursShort([pl]) }}</span></div>
+                          <span class="at-stops" v-if="x.places && x.places.length">
+                            <template v-for="(s, j) in x.stops" :key="j"><span class="muted">{{ clock(s.at) }}</span><span>{{ s.checkIn ? 'Check in' : 'Clock in' }}</span><span><b><a v-if="s.map" class="link" :href="s.map" target="_blank" rel="noopener" @click.stop title="Open the spot on Google Maps">{{ s.label }}</a><template v-else>{{ s.label }}</template></b><span class="muted" v-if="s.detail">{{ ` · ${s.detail}` }}</span></span><span class="num">{{ duration(s.minutes) || '0h 00m' }}</span></template>
+                            <template v-if="x.outTime"><span class="muted">{{ clock(x.rec.clockOut) }}</span><span>Clock out</span><span>{{ x.outPlace }}</span><span class="num muted">{{ `total ${duration(x.stops.reduce((t, s) => t + s.minutes, 0)) || '0h 00m'}` }}</span></template>
+                          </span>
                           <div class="at-m-flags" v-if="(x.inKind && x.inKind !== 'normal') || (x.outKind && x.outKind !== 'normal')"><span v-if="x.inKind && x.inKind !== 'normal'" :class="resultPill(x.inKind)">{{ x.inResult }}</span><span v-if="x.outKind && x.outKind !== 'normal'" :class="resultPill(x.outKind)">{{ x.outResult }}</span></div>
                         </div>
                         <div class="mc-sub">{{ [row.type === 'work' && row.workMin != null ? `Work ${row.workMin} min` : '', row.lateMin ? `Late ${row.lateMin} min` : ''].filter(Boolean).join(' · ') }}</div>
@@ -198,7 +216,8 @@
           <span><span class="pill amber">Short</span> less than that</span>
           <span><span class="pill red">Absent</span> working day, no clock-in, no leave</span>
           <span><span class="pill grey">Rest</span> from each person's working days</span>
-          <span><span class="pill blue">Off-site</span> clocked away from every location</span>
+          <span><span class="pill blue">Off-site</span> clocked or checked in away from every location</span>
+          <span><b>Hours by place</b> each piece of time counts for the place where it started; travel counts for the place left. All places add up to Work (min).</span>
           <details class="at-how">
             <summary>How these are counted</summary>
             <p>Working days and hours come from the <b>Working days</b> tab: a person's own days first, then their department's, then the company default.
@@ -392,6 +411,11 @@
           <div class="field"><label for="fIn" class="req">Clock in</label><input id="fIn" class="input" type="time" v-model="fix.inTime" required></div>
           <div class="field"><label for="fOut">Clock out <span class="muted">(leave empty if none)</span></label><input id="fOut" class="input" type="time" v-model="fix.outTime"></div>
         </div>
+        <!-- 1.9.0: check-ins come from the app and stay as they are; the hours by place follow the new times -->
+        <div class="at-fix-ck" v-if="fixCheckins.length">
+          <b>Check-ins from the app</b> (kept as they are): {{ fixCheckins.map(c => `${clock(c.at)} ${c.label}`).join(' · ') }}<br>
+          Changing clock in / out counts the hours by place again. A check-in outside the new times is left out of the hours.
+        </div>
         <div class="field">
           <label for="fNote" class="req">What happened (audit log)</label>
           <textarea id="fNote" class="input at-bulk" v-model="fix.note" maxlength="300" placeholder="Forgot to clock out; left at 6:05 PM (checked with manager)"></textarea>
@@ -415,7 +439,8 @@ import Paged from '@/components/Paged.vue';
 import {
   DEFAULT_CFG, MAIN_PLACE, MAX_PLACES, parseLatLng, DAY_NAMES, KIND, loadConfig, saveConfig, loadRecords, loadFirstDay, loadStaff, loadHolidays,
   minutesOf, clock, hhmm, hm, duration, dayKey, daysBetween, weekday, saveCorrection, addHoliday, addHolidays, removeHoliday,
-  parseHolidayLines, pad, sessionTimes, dailyReport, reportTotals, reportSheet, generatedStamp, requiredMinutes
+  parseHolidayLines, pad, sessionTimes, dailyReport, reportTotals, reportSheet, generatedStamp, requiredMinutes,
+  placeHoursShort, sessionStops, OFFSITE
 } from './attendance.js';
 import { loadHRDetails, loadFirstClockIns } from './attendance.js';
 import { loadLeaveBetween, leaveByDay, startDates, loadLeaveTypes } from './leave.js';
@@ -492,6 +517,7 @@ export default {
       cfg: { ...DEFAULT_CFG }, scheds: {}, staff: [], records: [], holidays: {}, allHolidays: {}, firstDay: null,
       leaveList: [], starts: {},   // approved leave touching the dates shown; each person's own start (26 Nov 2026)
       from: t, to: t, quick: 'today', dFrom: t, dTo: t, nameFilter: [], deptFilter: '', search: '', statusFilter: '', STATUS_FILTERS, QUICKS, perOpen: false, perLeft: false, custom: false, full: false, opened: [], hideRest: true,
+      openStops: [],
       fix: null, hDate: '', hName: '', hBulk: '', hYear: new Date().getFullYear(), removing: '',
       hExcept: [], hEditing: '', hSearch: '',   // holiday form: uids left out, the date being edited, name search
       placeOpen: -1, placeRemoving: -1,   // Locations card: the one being edited (-1 = none), the one asked to remove
@@ -548,6 +574,12 @@ export default {
       return list.map((x, i) => ({ n: x.session > 1 ? x.session : 1,
         label: `${i + 1}. ${clock(x.clockIn)} – ${x.clockOut ? clock(x.clockOut) : 'no clock-out'}` }));
     },
+    // 1.9.0: the chosen clock-in's check-ins, shown in Fix
+    fixCheckins() {
+      const list = this.fix?.row.rec?.sessions || [];
+      const x = list.find(s => (s.session > 1 ? s.session : 1) === this.fix.session);
+      return x ? sessionStops(x).filter(s => s.checkIn) : [];
+    },
     fixTitle() { return this.fix ? `${this.fix.row.rec ? 'Fix' : 'Add'} attendance · ${this.fix.row.name} · ${this.dateText(this.fix.row.date)}` : ''; },
     bulk() { return parseHolidayLines(this.hBulk); },
     years() { const y = new Date().getFullYear(); return [y - 1, y, y + 1, y + 2]; },
@@ -593,7 +625,11 @@ export default {
   methods: {
     onDocDown(e) { if (this.perOpen && this.$refs.period && !this.$refs.period.contains(e.target)) this.perOpen = false; },
     onKey(e) { if (e.key !== 'Escape') return; if (this.perOpen) this.perOpen = false; else if (this.fix) this.closeFix(); else if (this.full) this.full = false; },
-    clock, duration, minutesOf, hm, weekday, sessionTimes,
+    clock, duration, minutesOf, hm, weekday, sessionTimes, placeHoursShort,
+    // 1.9.0: place pills (WIDEBED green, other locations amber, Off-site blue) and each day's stops list
+    placePill(label) { return label === MAIN_PLACE ? 'pill green' : label === OFFSITE ? 'pill blue' : 'pill amber'; },
+    stopsOpen(id) { return this.openStops.includes(id); },
+    toggleStops(id) { this.openStops = this.stopsOpen(id) ? this.openStops.filter(x => x !== id) : [...this.openStops, id]; },
     deptName(r) { return ROLE_LABEL[r] || r || ''; },
     // Working days tab saved a change: read them again (the report and Fix use them at once).
     async onWorkDaysSaved(msg) { this.error = ''; this.scheds = await loadSchedules(); this.flash(msg); },
@@ -894,6 +930,13 @@ export default {
 .at-pair .pill { font-size: 11px; }
 .at-place { flex-basis: 100%; color: var(--muted); font-size: 11px; line-height: 1.3; }
 .at-place .link { font-size: 11px; }
+.at-hours { flex-basis: 100%; display: flex; flex-wrap: wrap; gap: 4px; align-items: center; margin-top: 2px; }
+.at-hours .pill { font-size: 11px; }
+.at-stops-btn { font: inherit; font-size: 11px; color: var(--blue); background: none; border: 0; padding: 2px 4px; cursor: pointer; }
+.at-stops { flex-basis: 100%; display: grid; grid-template-columns: auto auto minmax(0, 1fr) auto; gap: 3px 10px; font-size: 11px; line-height: 1.4;
+  background: var(--bg); border-radius: 8px; padding: 6px 10px; margin-top: 2px; }
+.at-stops .num { text-align: right; }
+.at-fix-ck { background: var(--bg); border-radius: 10px; padding: 10px 12px; font-size: 13px; line-height: 1.5; margin-bottom: 12px; }
 .at-loc { border: 1px solid var(--border); border-radius: 10px; margin-bottom: 8px; }
 .at-loc.open { border-color: var(--accent); }
 .at-loc-row { display: flex; align-items: center; gap: 10px; padding: 9px 12px; min-height: 46px; box-sizing: border-box; }

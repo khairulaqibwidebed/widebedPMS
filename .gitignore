@@ -10,3 +10,4 @@ docs/
 firebase/firestoer2*
 firebase-debug.log
 *.log
+secret/

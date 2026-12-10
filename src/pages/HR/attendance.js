@@ -66,6 +66,58 @@ export function placeText(rec, which) {
   if (inArea === false) return `Off-site: ${place || (typeof lat === 'number' && typeof lng === 'number' ? `${lat.toFixed(5)}, ${lng.toFixed(5)}` : 'place not recorded')}`;
   return place || (inArea === true ? MAIN_PLACE : '');
 }
+// Attendance app 1.9.0 (rules Draft 1.56): location check-ins between clock-in and clock-out, saved on the day record as
+// checkins: { c1: { at, place, inArea, lat, lng, … }, c2: … } and checkinCount. Each piece of time belongs to the place
+// where it started (the clock-in place, then each check-in's); the last piece ends at clock-out (or now while still in).
+// Minutes are cut at whole minutes from the clock-in, so the pieces add up to the worked minutes exactly. The app
+// (attendance_model.dart DayAttendance.stops) does the same sum.
+export const OFFSITE = 'Off-site';
+export const placeLabel = (inArea, place) => (inArea === false ? OFFSITE : (String(place || '').trim() || MAIN_PLACE));
+export function checkinsOf(rec) {
+  const m = rec?.checkins && typeof rec.checkins === 'object' ? rec.checkins : {};
+  return Object.entries(m)
+    .map(([k, v]) => ({ n: /^c\d+$/.test(k) ? Number(k.slice(1)) : NaN, ...(v || {}) }))
+    .filter(c => Number.isInteger(c.n)).sort((a, b) => a.n - b.n);
+}
+// One session's places: [{ label, minutes }] in visit order (a place visited twice appears twice).
+export function sessionStops(rec, nowMs = Date.now()) {
+  const t0 = toMs(rec?.clockIn);
+  if (t0 == null) return [];
+  const end = toMs(rec.clockOut);
+  const total = end != null ? (minutesOf(rec) || 0) : Math.max(0, Math.min(24 * 60, Math.floor((nowMs - t0) / 60000)));
+  const pts = [{ at: t0, label: placeLabel(rec.clockInInArea, rec.clockInPlace), checkIn: false, map: rec.clockInInArea === false ? mapLink(rec, 'In') : '' },
+    ...checkinsOf(rec).map(c => ({ at: toMs(c.at) ?? nowMs, label: placeLabel(c.inArea, c.place), detail: c.inArea === false ? c.place || '' : '', checkIn: true,
+      map: c.inArea === false && typeof c.lat === 'number' && typeof c.lng === 'number' ? `https://www.google.com/maps?q=${c.lat},${c.lng}` : '' }))];
+  const mark = t => Math.max(0, Math.min(total, Math.floor((t - t0) / 60000)));
+  return pts.map((p, i) => ({ ...p, minutes: Math.max(0, (i + 1 < pts.length ? mark(pts[i + 1].at) : total) - mark(p.at)) }));
+}
+// Minutes per place, most first (same place twice added up). Empty when there are no check-ins.
+export function placeHours(rec, nowMs = Date.now()) {
+  if (!checkinsOf(rec).length) return [];
+  const m = new Map();
+  for (const p of sessionStops(rec, nowMs)) m.set(p.label, (m.get(p.label) || 0) + p.minutes);
+  return [...m].map(([label, minutes]) => ({ label, minutes })).sort((a, b) => b.minutes - a.minutes);
+}
+// A person's minutes per place over a report's days: a day with check-ins by its pieces, any other day all to its clock-in place.
+export function personPlaces(rows) {
+  const m = new Map();
+  const add = (label, minutes) => m.set(label, (m.get(label) || 0) + minutes);
+  for (const r of rows) if (r.type === 'work' && !r.open) for (const x of r.pairs || []) {
+    if (x.places?.length) x.places.forEach(pl => add(pl.label, pl.minutes));
+    else add(placeLabel(x.rec?.clockInInArea, x.rec?.clockInPlace), minutesOf(x.rec) || 0);
+  }
+  return [...m].map(([label, minutes]) => ({ label, minutes })).sort((a, b) => b.minutes - a.minutes);
+}
+// The Excel Location cell: "WIDEBED - 6 HOURS" / "NOVO - 2 HOURS 30 MINS", one line per place.
+export const hoursWords = m => {
+  const h = Math.floor(m / 60), mm = m % 60;
+  const hs = h ? `${h} HOUR${h === 1 ? '' : 'S'}` : '', ms = mm ? `${mm} MIN${mm === 1 ? '' : 'S'}` : '';
+  return [hs, ms].filter(Boolean).join(' ') || '0 MINS';
+};
+export const placeHoursText = list => list.map(p => `${p.label.toUpperCase()} - ${hoursWords(p.minutes)}`).join('\n');
+// Short form for the page: "WIDEBED 6h · NOVO 2h 30m"
+export const placeHoursShort = list => list.map(p => `${p.label} ${Math.floor(p.minutes / 60) ? Math.floor(p.minutes / 60) + 'h' : ''}${p.minutes % 60 ? (Math.floor(p.minutes / 60) ? ' ' : '') + (p.minutes % 60) + 'm' : (Math.floor(p.minutes / 60) ? '' : '0m')}`).join(' · ');
+
 export function mapLink(rec, which) {
   const lat = rec?.[`clock${which}Lat`], lng = rec?.[`clock${which}Lng`];
   return typeof lat === 'number' && typeof lng === 'number' ? `https://www.google.com/maps?q=${lat},${lng}` : '';
@@ -442,6 +494,8 @@ export function dailyReport({ records, staff, holidays, cfg, from, to, today, fi
           inFill: isLate ? 'CCFFCC' : inOff ? 'CCFFFF' : '', inKind: isLate ? 'late' : inOff ? 'offsite' : 'normal',
           // Draft 0.61: where each was made (WIDEBED, a property, or Off-site: the address) and a map link to the exact spot
           inPlace: placeText(x, 'In'), outPlace: placeText(x, 'Out'), inMap: mapLink(x, 'In'), outMap: mapLink(x, 'Out'),
+          // 1.9.0: hours per place when they checked in somewhere between clock-in and clock-out
+          places: placeHours(x), stops: checkinsOf(x).length ? sessionStops(x) : [],
           outTime: x.clockOut ? hhmm(x.clockOut) : '', outResult, outFill, outKind
         };
       });
@@ -454,13 +508,15 @@ export function dailyReport({ records, staff, holidays, cfg, from, to, today, fi
       else { status = `Short ${hoursMins(required - dayMin)}`; statusKind = 'short'; }
       // Leave on a day they also clocked in (a half day, usually): counted as leave, shown under the status
       return { ...base, type: 'work', shift: shiftText, pairs, workMin: dayMin, lateMin, open: d.open, status, statusKind,
-        offsite: pairs.some(x => x.inOff || x.outOff), leave: lv && workDay ? (lv.half ? 0.5 : 1) : 0, leaveText: workDay ? lvText : '' };
+        offsite: pairs.some(x => x.inOff || x.outOff || x.places.some(pl => pl.label === OFFSITE)), checkins: pairs.reduce((t, x) => t + checkinsOf(x.rec).length, 0), leave: lv && workDay ? (lv.half ? 0.5 : 1) : 0, leaveText: workDay ? lvText : '' };
     });
     const totals = {
       work: rows.reduce((t, r) => t + (r.workMin || 0), 0),
       late: rows.reduce((t, r) => t + (r.lateMin || 0), 0),
       absent: rows.reduce((t, r) => t + (r.absent || 0), 0),
-      leave: rows.reduce((t, r) => t + (r.leave || 0), 0)
+      leave: rows.reduce((t, r) => t + (r.leave || 0), 0),
+      // 1.9.0: hours per place over these dates, shown when they checked in anywhere (finished days only, so it adds up to Work)
+      places: rows.some(r => r.checkins) ? personPlaces(rows) : []
     };
     const group = p.intern ? 'Interns' : (dept || 'No department');
     return { uid: p.uid, name: p.name, position: p.intern ? `Intern ${dept}`.trim() : dept, group, rows, totals };
@@ -558,7 +614,9 @@ export function reportSheet(report, XLSX, generatedAt) {
             const loc = (cc, text, off, url) => put(r, cc, text || '', st({ sz: 10, fill: off ? 'CCFFFF' : '' }), off && url ? { l: { Target: url, Tooltip: 'Open the spot on Google Maps' } } : {});
             const noIn = !x && k === 0 && (row.type === 'absent' || row.type === 'leave');
             put(r, c, x ? x.inTime : '', D); put(r, c + 1, x ? x.inResult : (noIn ? (row.type === 'leave' ? row.status : 'Absent') : ''), st({ fill: x ? x.inFill : (noIn ? (row.type === 'leave' ? 'CCE5FF' : 'FF8080') : '') }));
-            loc(c + 2, x?.inPlace, x?.inOff, x?.inMap);
+            // 1.9.0: with check-ins, the Clock In Location cell lists the hours per place ("WIDEBED - 6 HOURS" / "NOVO - 3 HOURS")
+            // light blue (and the map link to the clock-in spot) when any part of the day was Off-site
+            loc(c + 2, x?.places?.length ? placeHoursText(x.places) : x?.inPlace, x?.inOff || !!x?.places?.some(pl => pl.label === OFFSITE), x?.inMap);
             put(r, c + 3, x ? x.outTime : '', D); put(r, c + 4, x ? x.outResult : '', st({ fill: x ? x.outFill : '' }));
             loc(c + 5, x?.outPlace, x?.outOff && !!x?.outTime, x?.outMap);
           }
@@ -569,7 +627,8 @@ export function reportSheet(report, XLSX, generatedAt) {
           const sFill = { short: 'FFFFCC', missing: 'FF8080', absent: 'FF8080', leave: 'CCE5FF' }[row.statusKind] || '';
           put(r, cIdx.status, [row.status, row.leaveText].filter(Boolean).join(' · '), st({ fill: sFill || (row.leaveText ? 'CCE5FF' : '') }));
         }
-        rowsH[r] = { hpt: row.pairs?.some(x => x.outResult.startsWith('Leave Early') || x.inPlace.length > 34 || x.outPlace.length > 34) ? 57 : 28.5 };
+        const placeLines = Math.max(0, ...(row.pairs || []).map(x => x.places?.length || 0));
+        rowsH[r] = { hpt: placeLines > 2 ? 14 * placeLines + 8 : row.pairs?.some(x => x.outResult.startsWith('Leave Early') || x.inPlace.length > 34 || x.outPlace.length > 34 || x.places?.length > 1) ? 57 : 28.5 };
         r++;
       }
       // Name and position span the person's days
