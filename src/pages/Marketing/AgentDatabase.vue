@@ -120,8 +120,8 @@
             <p class="help" v-else-if="drawer.linesError">{{ drawer.linesError }}</p>
             <template v-else>
             <div class="ag-rates">
-              <div class="ag-rate"><span>Unpaid</span><b>{{ rm(drawer.sum.unpaid) }}</b><span class="muted small">{{ `${drawer.sum.nUnpaid} booking${drawer.sum.nUnpaid === 1 ? '' : 's'}` }}</span></div>
-              <div class="ag-rate"><span>Paid</span><b>{{ rm(drawer.sum.paid) }}</b><span class="muted small">{{ `${drawer.sum.nPaid} booking${drawer.sum.nPaid === 1 ? '' : 's'}` }}</span></div>
+              <div class="ag-rate"><span>Unpaid</span><b>{{ rm(drawer.sum.unpaid) }}</b><span class="muted small">{{ `${drawer.sum.nUnpaid} payment${drawer.sum.nUnpaid === 1 ? '' : 's'}` }}</span></div>
+              <div class="ag-rate"><span>Paid</span><b>{{ rm(drawer.sum.paid) }}</b><span class="muted small">{{ `${drawer.sum.nPaid} payment${drawer.sum.nPaid === 1 ? '' : 's'}` }}</span></div>
             </div>
             <div class="pills ag-cfilter" role="group" aria-label="Filter commissions">
               <button type="button" class="pill-btn" v-for="t in lineFilters" :key="t.id" :class="{ on: drawer.cFilter === t.id }" :aria-pressed="String(drawer.cFilter === t.id)" @click="drawer.cFilter = t.id">{{ `${t.label} · ${t.n}` }}</button>
@@ -131,13 +131,13 @@
               <!-- 24 Nov 2026 (Khairul): fixed column widths, so nothing shifts between agents or filters -->
               <table class="table ag-hist-table ag-comm-table">
                 <colgroup><col style="width:22%"><col style="width:21%"><col style="width:14%"><col style="width:8%"><col style="width:14%"><col style="width:10%"><col style="width:11%"></colgroup>
-                <thead><tr><th>Booking</th><th>Stay</th><th class="ag-mid">Taken from</th><th class="ag-mid">%</th><th class="ag-mid">Commission<FormulaInfo :steps="RULE_STEPS" heading="Commission: how it is worked out" note="The % and the amount are kept on each line, so changing the agent's % later never changes them." /></th><th class="ag-st">Status</th><th></th></tr></thead>
+                <thead><tr><th>Booking</th><th>Stay</th><th class="ag-mid">Taken from</th><th class="ag-mid">%</th><th class="ag-mid">Commission<FormulaInfo :steps="RULE_STEPS" heading="Commission: how it is worked out" note="The amount is kept on each line, so later changes never change a paid one." /></th><th class="ag-st">Status</th><th></th></tr></thead>
                 <tbody>
                   <tr v-for="l in shownLines" :key="l.id">
                     <td class="ag-cut"><div class="strong">{{ l.bookingNo || l.bookingId }}</div><div class="muted small" :title="[l.unitCode, l.propertyName].filter(Boolean).join(' · ')">{{ [l.unitCode, l.propertyName].filter(Boolean).join(' · ') }}</div></td>
                     <td class="nowrap">{{ `${dateText(l.arrival)} to ${dateText(l.departure)}` }}<div class="muted small">{{ typeLabel(l.rentType) }}</div></td>
-                    <td class="ag-mid nowrap">{{ rm(l.base) }}<div class="muted small">{{ l.rentType === 'Daily' ? 'total rental' : '1 month\'s rent' }}</div></td>
-                    <td class="ag-mid">{{ l.rate == null ? 'Not set' : `${l.rate}%` }}</td>
+                    <td class="ag-mid nowrap">{{ rm(l.base) }}<div class="muted small">{{ l.rentType === 'Daily' ? 'total rental' : '1 month\'s rent' }}</div><div class="muted small" v-if="l.monthNo">{{ `Month ${l.monthNo}, from ${dateText(l.monthFrom)}` }}</div></td>
+                    <td class="ag-mid">{{ l.manual ? 'Typed' : l.rate == null ? 'Not set' : `${l.rate}%` }}</td>
                     <td class="ag-mid nowrap"><b>{{ rm(l.amount) }}</b></td>
                     <td class="ag-st">
                       <span class="pill" :class="STATUS_PILL[l.status]">{{ STATUS_LABEL[l.status] || l.status }}</span>
@@ -352,7 +352,8 @@ import DateInput from '@/components/DateInput.vue';
 
 // 24 Nov 2026: the general rule, on the (i) of the booking commissions popup
 const RULE_STEPS = [
-  'One line per booking made with this agent (booking source Agent).',
+  'New bookings: Operations types the amount. Monthly rental has one line for each full month; Yearly rental, Daily rental and stays under 30 nights have one line, paid once.',
+  'The points below are for older bookings, worked out from the agent\'s %.',
   'The % follows the booking\'s Type of rent: Daily, Monthly or Yearly rental. It is the % that applies on the day the booking is made.',
   'Daily rental: % of the total rental of the stay. Monthly and Yearly rental: % of one month\'s rent. Deposit and other fees are not counted.',
   'Booking edited before payment: worked out again with the same %. Booking cancelled or deleted: the line is Cancelled.',

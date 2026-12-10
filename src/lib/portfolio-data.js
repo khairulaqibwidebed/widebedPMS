@@ -22,7 +22,7 @@ import { can } from '@/lib/access.js';
 import { guestContact } from '@/lib/offline.js';
 import { ownersFull } from '@/lib/portfolio-access.js';
 import { loadSharedVersions, forgetShared, mergeVersions, sharedList } from '@/lib/shared-rates.js';
-import { loadLine, writeChange, agentSource } from '@/lib/agent-commission.js';
+import { loadBookingLines, writeChanges, agentSource } from '@/lib/agent-commission.js';
 
 // ---------- constants ----------
 export const MONTH_PAY = { paid: { label: 'Paid', cls: 'green' }, part: { label: 'Part paid', cls: 'amber' }, unpaid: { label: 'Unpaid', cls: 'red' } };
@@ -397,10 +397,10 @@ export async function saveOfflineBooking(me, b, main, changes, privData, guestDa
   const batch = writeBatch(db), ref = doc(db, 'offlineBookings', b.id);
   // 24 Nov 2026: the agent's commission line follows the booking (worked out again with its saved %, or cancelled when the
   // source is no longer Agent; a paid line is only marked "booking changed")
-  const line = b.agentId ? await loadLine(b.id) : null;
-  if (line) {
+  const lines = b.agentId ? await loadBookingLines(b.id) : [];
+  if (lines.length) {
     const after = { ...b, ...main };
-    writeChange(batch, me, line, after, { agentNow: await agentSource(after.bookingSource), cancelled: b.status === 'cancelled', reason: (b.reason || '').trim() });
+    writeChanges(batch, me, lines, after, { agentNow: await agentSource(after.bookingSource), cancelled: b.status === 'cancelled', reason: (b.reason || '').trim() });
   }
   // Moved to another property: its state follows
   const st = main.propertyId && main.propertyId !== b.propertyId ? await stateFor(main.propertyId) : '';
@@ -424,8 +424,8 @@ export async function setBookingCancelled(me, b, cancel, reason) {
     ? { status: 'cancelled', cancelledReason: reason, cancelledAt: serverTimestamp(), cancelledBy: me.user.uid, updatedAt: serverTimestamp(), updatedBy: me.user.uid }
     : { status: deleteField(), cancelledReason: deleteField(), cancelledAt: deleteField(), cancelledBy: deleteField(), updatedAt: serverTimestamp(), updatedBy: me.user.uid });
   // 24 Nov 2026: the agent's commission line is cancelled with the booking, and comes back as Unpaid when it is restored
-  const line = b.agentId ? await loadLine(b.id) : null;
-  if (line) writeChange(batch, me, line, b, { agentNow: cancel ? true : await agentSource(b.bookingSource), cancelled: cancel, reason: cancel ? `Booking cancelled: ${reason}` : 'Booking restored' });
+  const lines = b.agentId ? await loadBookingLines(b.id) : [];
+  if (lines.length) writeChanges(batch, me, lines, b, { agentNow: cancel ? true : await agentSource(b.bookingSource), cancelled: cancel, reason: cancel ? `Booking cancelled: ${reason}` : 'Booking restored' });
   audit(batch, me, { action: cancel ? 'offlineBooking.cancel' : 'offlineBooking.restore', entity: `offlineBookings/${b.id}`, propertyId: b.propertyId || null,
     changes: [{ field: 'status', old: cancel ? 'active' : 'cancelled', new: cancel ? 'cancelled' : 'active' }], reason });
   await batch.commit();
@@ -436,12 +436,18 @@ export async function setBookingCancelled(me, b, cancel, reason) {
 // last month in full, deposit forfeited), the reason and the tenant's notice images (Drive, kind 'terminations').
 // Returns the fields for the list. Rules: the Early termination tick may change only these fields.
 const nightsBetween = (a, d) => Math.max(1, Math.round((Date.parse(d) - Date.parse(a)) / 86400000));
+// 10 Dec 2026: only typed commission lines move with the stay; older % lines are left as before
+async function followStay(batch, me, after, reason) {
+  const lines = after.agentId ? (await loadBookingLines(after.id)).filter(l => l.manual) : [];
+  if (lines.length) writeChanges(batch, me, lines, after, { reason });
+}
 const termText = t => (t.type === 'sudden' ? 'Sudden (no notice)' : `With notice${t.noticeDate ? ` given ${t.noticeDate}` : ''}`);
 export async function terminateBooking(me, b, t) {
   const batch = writeBatch(db), nights = nightsBetween(b.arrival, t.date);
   const et = { date: t.date, originalDeparture: b.departure, type: t.type, noticeDate: t.type === 'notice' ? t.noticeDate || null : null,
     reason: t.reason, files: t.files || [], refundCharges: 0, refundNote: '', by: me.user.uid, byName: me.name || '', at: serverTimestamp() };
   batch.update(doc(db, 'offlineBookings', b.id), { departure: t.date, nights, earlyTermination: et, updatedAt: serverTimestamp(), updatedBy: me.user.uid });
+  await followStay(batch, me, { ...b, departure: t.date, earlyTermination: et }, 'Early termination');
   audit(batch, me, { action: 'offlineBooking.terminate', entity: `offlineBookings/${b.id}`, propertyId: b.propertyId || null,
     changes: [{ field: 'departure', old: b.departure || '', new: t.date }, { field: 'earlyTermination', old: '', new: termText(t) }], reason: t.reason });
   await batch.commit();
@@ -464,6 +470,7 @@ export async function updateTermination(me, b, patch, reason) {
 export async function undoTermination(me, b, reason) {
   const batch = writeBatch(db), back = b.earlyTermination?.originalDeparture || b.departure, nights = nightsBetween(b.arrival, back);
   batch.update(doc(db, 'offlineBookings', b.id), { departure: back, nights, earlyTermination: deleteField(), updatedAt: serverTimestamp(), updatedBy: me.user.uid });
+  await followStay(batch, me, { ...b, departure: back, earlyTermination: null }, 'Early termination undone');
   audit(batch, me, { action: 'offlineBooking.terminationUndo', entity: `offlineBookings/${b.id}`, propertyId: b.propertyId || null,
     changes: [{ field: 'departure', old: b.departure || '', new: back }, { field: 'earlyTermination', old: termText(b.earlyTermination || {}), new: '' }], reason });
   await batch.commit();
@@ -479,8 +486,8 @@ export async function deleteOfflineBooking(me, b, reason) {
   if (bills === null) throw new Error("This booking's utility bills can't be read, so it can't be deleted here.");
   if (bills.some(x => x.paymentIds.length)) throw new Error('A utility bill on this booking has payments linked, so the booking can\'t be deleted.');
   // 24 Nov 2026: the agent's commission line stays (Cancelled, "Booking deleted"), so the Agents page keeps the record
-  const line = b.agentId ? await loadLine(b.id) : null;
-  if (line) writeChange(batch, me, line, b, { cancelled: true, deleted: true, reason: `Booking ${b.bookingNo || b.id} deleted` });
+  const lines = b.agentId ? await loadBookingLines(b.id) : [];
+  if (lines.length) writeChanges(batch, me, lines, b, { cancelled: true, deleted: true, reason: `Booking ${b.bookingNo || b.id} deleted` });
   batch.delete(doc(ref, 'private', 'main'));
   batch.delete(doc(ref, 'private', 'contact'));
   bills.forEach(x => batch.delete(doc(db, 'utilityBills', x.id)));

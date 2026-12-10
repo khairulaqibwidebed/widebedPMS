@@ -1,0 +1,62 @@
+import { describe, it, expect, vi } from 'vitest';
+vi.mock('@/lib/firebase.js', () => ({ db: {} }));
+vi.mock('@/lib/finance-data.js', () => ({ audit: () => {} }));
+vi.mock('firebase/firestore', () => ({
+  Timestamp: { fromMillis: ms => ({ toMillis: () => ms }) }, serverTimestamp: () => 'S', deleteField: () => 'D',
+  collection: () => ({}), doc: () => ({}), getDoc: async () => ({}), getDocs: async () => ({ docs: [] }), query: () => ({}),
+  where: () => ({}), orderBy: () => ({}), limit: () => ({}), writeBatch: () => ({ set() {}, commit: async () => {} }), deleteDoc: async () => {},
+  documentId: () => ({}), getCountFromServer: async () => ({}), updateDoc: async () => {}, arrayUnion: () => ({})
+}));
+const A = await import('../attendance.js');
+const ts = (key, time) => ({ toMillis: () => A.atMy(key, time) });
+const D = '2026-12-10';
+const rec = extra => ({ id: `a_${D}`, uid: 'a', date: D, name: 'Aina', role: 'operations', clockIn: ts(D, '09:00'), clockOut: ts(D, '18:20'),
+  clockInInArea: true, clockInPlace: 'WIDEBED', clockOutInArea: true, clockOutPlace: 'WIDEBED', workedMinutes: 560, ...extra });
+const ck = { c1: { at: ts(D, '12:00'), place: 'NOVO', inArea: true }, c2: { at: ts(D, '15:20'), place: 'WIDEBED', inArea: true } };
+
+describe('hours by place', () => {
+  it('splits the day by where each piece started and adds up to the worked minutes', () => {
+    const r = rec({ checkins: ck, checkinCount: 2 });
+    const stops = A.sessionStops(r);
+    expect(stops.map(s => [s.label, s.minutes])).toEqual([['WIDEBED', 180], ['NOVO', 200], ['WIDEBED', 180]]);
+    expect(A.placeHours(r)).toEqual([{ label: 'WIDEBED', minutes: 360 }, { label: 'NOVO', minutes: 200 }]);
+    expect(A.placeHoursText(A.placeHours(r))).toBe('WIDEBED - 6 HOURS\nNOVO - 3 HOURS 20 MINS');
+    expect(A.hoursWords(61)).toBe('1 HOUR 1 MIN');
+  });
+  it('no check-ins: nothing extra', () => { expect(A.placeHours(rec())).toEqual([]); });
+  it('off-site check-in: blue, with a map link', () => {
+    const r = rec({ checkins: { c1: { at: ts(D, '16:50'), place: 'Jalan Ampang', inArea: false, lat: 3.1, lng: 101.7 } } });
+    const s = A.sessionStops(r);
+    expect(s[1]).toMatchObject({ label: 'Off-site', detail: 'Jalan Ampang', minutes: 90 });
+    expect(s[1].map).toContain('3.1,101.7');
+  });
+  it('report rows carry places, off-site flag and the person totals', () => {
+    const staff = [{ uid: 'a', name: 'Aina', role: 'operations' }];
+    const records = [rec({ checkins: ck, checkinCount: 2 }),
+      { ...rec(), id: 'a_2026-12-09', date: '2026-12-09', clockIn: ts('2026-12-09', '09:00'), clockOut: ts('2026-12-09', '18:00'), workedMinutes: 540 }];
+    const rep = A.dailyReport({ records, staff, holidays: [], cfg: A.DEFAULT_CFG, from: '2026-12-09', to: D, today: '2026-12-11', firstDay: '2026-11-01', deptLabel: () => 'Ops' });
+    const p = rep.groups[0].people[0];
+    const day = p.rows.find(r => r.key === D);
+    expect(day.pairs[0].places.length).toBe(2);
+    expect(day.checkins).toBe(2);
+    expect(p.totals.places).toEqual([{ label: 'WIDEBED', minutes: 900 }, { label: 'NOVO', minutes: 200 }]);
+    expect(p.totals.places.reduce((t, x) => t + x.minutes, 0)).toBe(p.totals.work);
+  });
+});
+describe('Excel', () => {
+  it('Clock In1 Location lists the hours per place; plain days unchanged', async () => {
+    const XLSX = (await import('xlsx-js-style')).default;
+    const staff = [{ uid: 'a', name: 'Aina', role: 'operations' }];
+    const records = [rec({ checkins: { ...ck, c3: { at: ts(D, '17:00'), place: 'Jalan X', inArea: false } } }),
+      { ...rec(), id: 'a_2026-12-09', date: '2026-12-09', clockIn: ts('2026-12-09', '09:00'), clockOut: ts('2026-12-09', '18:00'), workedMinutes: 540 }];
+    const rep = A.dailyReport({ records, staff, holidays: [], cfg: A.DEFAULT_CFG, from: '2026-12-09', to: D, today: '2026-12-11', firstDay: '2026-11-01', deptLabel: () => 'Ops' });
+    const ws = A.reportSheet(rep, XLSX, 'now');
+    const cells = Object.entries(ws).filter(([k]) => !k.startsWith('!'));
+    const multi = cells.find(([, c]) => String(c.v).includes('HOURS'));
+    expect(multi[1].v).toBe('WIDEBED - 4 HOURS 40 MINS\nNOVO - 3 HOURS 20 MINS\nOFF-SITE - 1 HOUR 20 MINS');
+    expect(multi[1].s.fill.fgColor.rgb).toBe('CCFFFF');
+    const col = multi[0].replace(/\d+/g, '');
+    const plain = cells.filter(([k]) => k.replace(/\d+/g, '') === col).map(([, c]) => c.v);
+    expect(plain).toContain('WIDEBED');
+  });
+});

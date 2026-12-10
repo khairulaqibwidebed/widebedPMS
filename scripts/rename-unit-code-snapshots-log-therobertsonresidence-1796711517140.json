@@ -1,0 +1,57 @@
+{
+  "propertyId": "therobertsonresidence",
+  "oldCode": "ROBE",
+  "newCode": "RB",
+  "apply": true,
+  "changes": [
+    {
+      "collection": "approvals",
+      "id": "therobertsonresidence_ROBE-N-23-07_2026-10",
+      "field": "snapshot.unitCode",
+      "old": "ROBE N-23-07",
+      "new": "RB N-23-07"
+    },
+    {
+      "collection": "approvals",
+      "id": "therobertsonresidence_ROBE-N-25-02_2026-10",
+      "field": "snapshot.unitCode",
+      "old": "ROBE N-25-02",
+      "new": "RB N-25-02"
+    },
+    {
+      "collection": "approvals",
+      "id": "therobertsonresidence_ROBE-N-32-11_2026-10",
+      "field": "snapshot.unitCode",
+      "old": "ROBE N-32-11",
+      "new": "RB N-32-11"
+    },
+    {
+      "collection": "approvals",
+      "id": "therobertsonresidence_ROBE-S-23A-10_2026-10",
+      "field": "snapshot.unitCode",
+      "old": "ROBE S-23A-10",
+      "new": "RB S-23A-10"
+    },
+    {
+      "collection": "approvals",
+      "id": "therobertsonresidence_ROBE-S-27-02_2026-10",
+      "field": "snapshot.unitCode",
+      "old": "ROBE S-27-02",
+      "new": "RB S-27-02"
+    },
+    {
+      "collection": "approvals",
+      "id": "therobertsonresidence_ROBE-S-27-03_2026-10",
+      "field": "snapshot.unitCode",
+      "old": "ROBE S-27-03",
+      "new": "RB S-27-03"
+    },
+    {
+      "collection": "approvals",
+      "id": "therobertsonresidence_ROBE-S-30-09_2026-10",
+      "field": "snapshot.unitCode",
+      "old": "ROBE S-30-09",
+      "new": "RB S-30-09"
+    }
+  ]
+}
