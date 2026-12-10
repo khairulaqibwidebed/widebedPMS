@@ -1,4 +1,6 @@
 rules_version = '2';
+// Draft 1.55, 10 Dec 2026 (Khairul): checkInGuides/{propertyId or unitId} (the tenant portal's "How to check in"): Directors
+//   and Operations of that property read and write.
 // Draft 1.54, 10 Dec 2026 (Khairul): applicationSettings/rejectEmail may hold a signature picture (data URL, 400000 characters at most).
 // Draft 1.53, 9 Dec 2026 (Khairul): applicationSettings/rejectEmail (the rejection email's subject, message and on/off): HR and Directors read and write.
 // Draft 1.52, 9 Dec 2026 (Khairul): applications may also have the status offered (statuses: new, shortlisted, interview, offered, hired, rejected).
@@ -1057,6 +1059,18 @@ service cloud.firestore {
         && request.resource.data.offset is int && request.resource.data.offset >= -50 && request.resource.data.offset <= 50
         && request.resource.data.days is map && request.resource.data.days.size() <= 120
         && hkBy(request.resource.data);
+    }
+
+    // Draft 1.55: check-in guides (lib/checkin.js). The tenant portal server reads them.
+    match /checkInGuides/{gid} {
+      allow get: if hkAdmin() && (resource == null || hkProp(resource.data.get('propertyId', '')));
+      allow list: if hkAdmin() && hkProp(resource.data.get('propertyId', ''));
+      allow create, update: if hkAdmin() && hkProp(request.resource.data.propertyId)
+        && newKeysOnly(['propertyId', 'unitId', 'steps', 'updatedBy', 'updatedByName', 'updatedAt'])
+        && lMax(request.resource.data.steps, 20)
+        && gid == (request.resource.data.unitId == '' ? request.resource.data.propertyId : request.resource.data.unitId)
+        && hkBy(request.resource.data);
+      allow delete: if hkAdmin() && hkProp(resource.data.get('propertyId', ''));
     }
 
     match /cleaningRequests/{reqId} {

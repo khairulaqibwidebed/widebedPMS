@@ -34,6 +34,7 @@
         <Transition name="hk-fade">
           <button type="button" class="btn btn-sm" v-if="view === 'week'" :disabled="busy" @click="copyLast()">Copy last week</button>
         </Transition>
+        <button type="button" class="btn btn-sm hk-clear" v-if="view === 'month'" :disabled="busy || loading" @click="clearMonth()">Clear month</button>
         <button type="button" class="btn btn-sm btn-primary" @click="openAdd([])">+ Add duty</button>
       </div>
     </div>
@@ -236,9 +237,12 @@
           <div class="kpis hk-t-kpis">
             <div class="card kpi"><div class="label">Staff on duty</div><div class="value">{{ tStats.duty }}</div><div class="hint">{{ tStats.hkTotal + ' housekeepers' + (tStats.maint ? ' · ' + tStats.maint + ' maintenance on duty' : '') }}</div></div>
             <div class="card kpi"><div class="label">Properties covered</div><div class="value" :class="{ alert: tStats.gaps }">{{ dayCover.x + ' of ' + dayCover.y }}</div><div class="hint">{{ tStats.gaps ? tStats.gaps + (tStats.gaps === 1 ? ' needs staff' : ' need staff') : 'None need staff' }}</div></div>
-            <div class="card kpi"><div class="label">Cleanings to do</div><div class="value">{{ tStats.todo }}</div><div class="hint">{{ tStats.done + ' done' }}</div></div>
+            <div class="card kpi"><div class="label">Cleanings to do</div><div class="value">{{ tStats.todo + openCheckouts }}</div><div class="hint">{{ tStats.done + ' done' + (openCheckouts ? ' · ' + openCheckouts + ' not assigned' : '') }}</div></div>
             <div class="card kpi"><div class="label">Clocked in</div><div class="value">{{ dayView > today ? '–' : tStats.clocked + ' of ' + tStats.hkDuty }}</div><div class="hint">{{ dayView > today ? 'Not a day yet' : (tStats.hkDuty - tStats.clocked) + ' not yet' }}</div></div>
           </div>
+
+          <!-- 10 Dec 2026: units checking out this day; the PIC gives them to a housekeeper on duty -->
+          <CheckoutList :date="dayView" manage :requests="requests" :entries="roster[dayView] || []" :housekeepers="housekeepers" :cfg="cfg" @open="n => openCheckouts = n" />
 
           <div class="pills hk-t-filters" role="group" aria-label="Filter properties" v-if="dayTab === 'property'">
             <button type="button" class="pill-btn" :class="{ on: dayFilter === 'all' }" @click="dayFilter = 'all'">{{ 'All ' + tCounts.all }}</button>
@@ -392,7 +396,7 @@
         <div class="hk-sp-stats">
           <div class="hk-sp-stat"><span>Properties</span><b>{{ spStats.props }}</b></div>
           <div class="hk-sp-stat"><span>Units</span><b>{{ spUnits.reduce((n, g) => n + g.units.length, 0) }}</b></div>
-          <div class="hk-sp-stat"><span>Tenant requests</span><b>{{ spStats.jobs }}</b></div>
+          <div class="hk-sp-stat"><span>Cleanings</span><b>{{ spStats.jobs }}</b></div>
           <div class="hk-sp-stat"><span>Points</span><b>{{ spStats.points }}</b></div>
         </div>
 
@@ -413,9 +417,9 @@
         </div>
         <p class="hk-sp-key" v-if="spUnits.length"><i class="hk-sp-u todo"></i> tenant request to do <i class="hk-sp-u done"></i> tenant request done</p>
 
-        <h3 class="hk-sp-h">Tenant cleaning requests {{ dayView === today ? 'today' : 'on ' + dayLabel(dayView) }}</h3>
+        <h3 class="hk-sp-h">Assigned cleanings {{ dayView === today ? 'today' : 'on ' + dayLabel(dayView) }}</h3>
         <div class="hk-sp-box">
-          <div class="hk-sp-none" v-if="!jobsFor(staffPop.uid, dayView).length">No tenant cleaning request assigned {{ dayView === today ? 'today' : 'this day' }}.</div>
+          <div class="hk-sp-none" v-if="!jobsFor(staffPop.uid, dayView).length">No cleaning assigned {{ dayView === today ? 'today' : 'this day' }}.</div>
           <div class="hk-sp-job" v-for="r in jobsFor(staffPop.uid, dayView)" :key="r.id">
             <div class="hk-sp-unit"><b>{{ r.unitCode }}</b><span>{{ r.propertyName }}</span></div>
             <div class="hk-sp-when"><b>{{ r.slotLabel || '—' }}</b><span>{{ r.slotTime || '' }}</span></div>
@@ -655,18 +659,19 @@ const monthName = ym => new Date(ym + '-01T00:00:00Z').toLocaleDateString('en-GB
 import OptionPicker from '@/components/OptionPicker.vue';
 import Avatar from '@/components/Avatar.vue';
 import MonthPicker from '@/components/MonthPicker.vue';
+import CheckoutList from './CheckoutList.vue';
 
 const me = useSession();
 
 export default {
-  components: { OptionPicker, Avatar, MonthPicker },
+  components: { OptionPicker, Avatar, MonthPicker, CheckoutList },
   props: { mode: { type: String, default: 'today' }, cfg: { type: Object, required: true }, properties: { type: Array, required: true }, units: { type: Array, default: () => [] }, housekeepers: { type: Array, required: true }, requests: { type: Array, required: true }, cap: { type: Object, default: () => ({}) } },
   emits: ['cap'],
   data() {
     const today = myDay();
     let view = 'week';
     try { if (localStorage.getItem('hkRosterView') === 'month') view = 'month'; } catch { /* storage blocked */ }
-    return { today, view, monday: mondayOf(today), month: today.slice(0, 7), openDay: '', dayView: '', dayTab: 'property', staffPop: null, daySel: '', dayExtra: [], dayBusy: false, dayErr: '', daySaved: '', roster: {}, actualMap: {}, error: '', actualError: '', busy: false, edit: null, add: null, maint: [], loading: false, spAll: false, dayQ: '', dayFilter: 'all', rowAll: {}, selCard: '', tileCols: 1, unitAll: false, lateAfter: ATT_DEFAULT.lateAfterMin, nowMin: nowMinMY(), maintRole: '', maintTracked: false,
+    return { openCheckouts: 0, today, view, monday: mondayOf(today), month: today.slice(0, 7), openDay: '', dayView: '', dayTab: 'property', staffPop: null, daySel: '', dayExtra: [], dayBusy: false, dayErr: '', daySaved: '', roster: {}, actualMap: {}, error: '', actualError: '', busy: false, edit: null, add: null, maint: [], loading: false, spAll: false, dayQ: '', dayFilter: 'all', rowAll: {}, selCard: '', tileCols: 1, unitAll: false, lateAfter: ATT_DEFAULT.lateAfterMin, nowMin: nowMinMY(), maintRole: '', maintTracked: false,
       capF: { mode: '', hard: 2, offset: 0 }, capBusy: false, capErr: '',
       dp: { open: false, tab: 'day', cal: today.slice(0, 7), year: +today.slice(0, 4), ys: +today.slice(0, 4) - 5 }, MONTHS: ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'] };
   },
@@ -1280,6 +1285,29 @@ export default {
       } catch (err) { e.error = friendlyError(err, 'save the duty'); }
       this.busy = false;
     },
+    // 10 Dec 2026 (Khairul): empties every day of the shown month. Staff are told once, for today and later days only.
+    async clearMonth() {
+      const month = this.month, label = this.monthLabel;
+      const ok = await askConfirm({ title: `Clear all duties in ${label}?`, message: 'Every duty in this month is removed, for all staff and properties, past days included. Cleaning jobs and clock-ins are not changed. This cannot be undone.', confirmText: 'Clear month', danger: true });
+      if (!ok) return;
+      this.busy = true; this.error = '';
+      const changes = [];
+      let n = 0;
+      try {
+        const roster = await loadRoster(monthGrid(month).filter(d => d.slice(0, 7) === month));
+        for (const d in roster) {
+          if (!roster[d].length) continue;
+          changes.push(...await saveRosterDay(d, [], me, { tell: false }));
+          n++;
+        }
+        toast(n ? `${n} ${n === 1 ? 'day' : 'days'} cleared in ${label}` : 'Nothing to clear');
+      } catch (e) { this.error = friendlyError(e, 'clear the month') + (n ? ` ${n} days were already cleared.` : ''); }
+      tellDuties(changes, me);
+      const failed = this.error;
+      await this.load();
+      if (failed) this.error = failed;
+      this.busy = false;
+    },
     async copyLast() {
       const ok = await askConfirm({ title: "Copy last week's roster?", message: 'Days of this week that already have a roster are left as they are. Only empty days are filled.', confirmText: 'Copy' });
       if (!ok) return;
@@ -1296,6 +1324,7 @@ export default {
 .hk-sk-cards { display: grid; grid-template-columns: repeat(auto-fill, minmax(280px, 1fr)); gap: 12px; }
 .hk-sk-card { display: grid; gap: 10px; align-content: start; min-height: 120px; padding: 14px; }
 .hk-sk-card .sk { height: 10px; }
+.hk-clear { color: var(--red); }
 .hk-bar { display: flex; justify-content: space-between; align-items: center; gap: 10px; flex-wrap: wrap; margin-bottom: 12px; }
 .hk-week { display: flex; align-items: center; gap: 6px; flex-wrap: wrap; }
 .hk-wk-label { margin-left: 6px; }

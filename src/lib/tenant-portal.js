@@ -3,7 +3,7 @@
 // and never in the PMS Firestore. The PMS only asks it, with the signed-in staff member's login:
 //   status { bookingId }   has this booking a password, when and by whom, the days the tenant can sign in
 //   reset  { bookingId }   a new password (shown once). Directors, Branch Directors and Operations (their own properties).
-//   settings / saveSettings { daysAfter }   Booking settings > Tenant portal
+//   settings / saveSettings { daysAfter, daysBefore }   Booking settings > Tenant portal
 // VITE_TENANT_PORTAL_URL = the Owner Portal's address, e.g. https://<portal>.vercel.app (in .env.local and the PMS Vercel
 // project). The portal must allow this site's address (TENANT_STAFF_ORIGINS on the portal, see OwnerPortal/SETUP.md).
 import { auth } from '@/lib/firebase.js';

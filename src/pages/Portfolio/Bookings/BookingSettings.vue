@@ -10,13 +10,12 @@
       </div>
     </div>
 
+    <!-- 10 Dec 2026 (Khairul): the shared tabs across the top (was a side menu) -->
     <div class="bs-layout">
-      <nav class="bs-tabs" role="tablist" aria-label="Booking settings" aria-orientation="vertical">
-        <button v-for="t in tabs" :key="t.key" type="button" role="tab" class="bs-tab" :class="{ on: tab === t.key }"
-          :aria-selected="String(tab === t.key)" :aria-controls="`bs-${t.key}`" @click="open(t.key)">
-          <span>{{ t.label }}</span>
-        </button>
-      </nav>
+      <div class="tabs" role="tablist" aria-label="Booking settings">
+        <button v-for="t in tabs" :key="t.key" type="button" role="tab" :class="{ on: tab === t.key }"
+          :aria-selected="String(tab === t.key)" :aria-controls="`bs-${t.key}`" @click="open(t.key)">{{ t.label }}</button>
+      </div>
       <section class="bs-body" role="tabpanel" :id="`bs-${tab}`">
         <InvoiceSettings v-if="tab === 'invoice'" @dirty="v => dirty = v" />
         <SourcesSettings v-else-if="tab === 'sources'" @dirty="v => dirty = v" />
@@ -85,16 +84,5 @@ export default {
 
 <style scoped>
 .head-tools { display: flex; gap: 10px; align-items: center; flex-wrap: wrap; }
-.bs-layout { display: grid; grid-template-columns: 220px minmax(0, 1fr); gap: 24px; align-items: start; }
-.bs-tabs { display: flex; flex-direction: column; gap: 2px; position: sticky; top: 16px; }
-.bs-tab { display: flex; align-items: center; justify-content: space-between; gap: 8px; width: 100%; border: 0; background: none; text-align: left;
-  padding: 10px 12px; border-radius: 8px; border-left: 3px solid transparent; font: inherit; font-size: 14px; font-weight: 500; color: var(--text-2); cursor: pointer; }
-.bs-tab:hover { color: var(--accent); background: var(--accent-soft); }
-.bs-tab.on { color: var(--accent); font-weight: 600; background: var(--accent-soft); border-left-color: var(--accent); }
-/* Phone: the tabs stack above the settings */
-/* Also 1025–1180px: with the sidebar open the settings body is too narrow for a side menu, so the menu goes on top (24 Nov 2026) */
-@media (max-width: 760px), (min-width: 1025px) and (max-width: 1180px) {
-  .bs-layout { grid-template-columns: minmax(0, 1fr); gap: 16px; }
-  .bs-tabs { position: static; border: 1px solid var(--border); border-radius: 12px; padding: 4px; background: var(--surface); }
-}
+.bs-body { min-width: 0; }
 </style>

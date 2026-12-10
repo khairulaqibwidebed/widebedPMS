@@ -30,6 +30,23 @@ function doPost(e) {
       if (!subject || !text) throw new Error('Nothing to send.');
       MailApp.sendEmail({ to: to, subject: subject, body: text, name: 'Widebed PMS' });
       out = { ok: true };
+    } else if (body.action === 'staffMail') {
+      // A maintenance ticket: To the people on it, CC the property's other Maintenance staff (api/issue-mail.js picks them)
+      var list = function (v) { return (Array.isArray(v) ? v : []).map(function (a) { return String(a).trim(); }).filter(function (a) { return /^[^\s@,;]+@[^\s@,;]+\.[^\s@,;]+$/.test(a); }).slice(0, 30); };
+      var sTo = list(body.to), sCc = list(body.cc);
+      var sSubj = String(body.subject || '').replace(/[\r\n]+/g, ' ').slice(0, 150);
+      var sText = String(body.text || '').slice(0, 5000);
+      if (!sTo.length || !sSubj || !sText) throw new Error('Nothing to send.');
+      // A daily cap, so a leaked key cannot be used to send a flood of mail from this account
+      var sDay = Utilities.formatDate(new Date(), 'Asia/Kuala_Lumpur', 'yyyyMMdd');
+      var sRec = JSON.parse(props.getProperty('STAFF_MAIL') || '{}');
+      var sUsed = sRec.day === sDay ? Number(sRec.n) || 0 : 0;
+      if (sUsed >= 150) throw new Error('The limit of 150 ticket emails a day is used up.');
+      var out2 = { to: sTo.join(','), subject: sSubj, body: sText, name: 'Widebed PMS' };
+      if (sCc.length) out2.cc = sCc.join(',');
+      MailApp.sendEmail(out2);
+      props.setProperty('STAFF_MAIL', JSON.stringify({ day: sDay, n: sUsed + 1 }));
+      out = { ok: true };
     } else if (body.action === 'ping') {
       // Used by HR > Applications > Email settings > "Check the connections". Only answers when the key is right; shows no secret.
       var info = { ok: true, version: 'mail-3', project: ScriptApp.getScriptId().slice(0, 6) + '...', notifyTo: !!props.getProperty('NOTIFY_TO'), driveFolder: !!props.getProperty('ROOT_FOLDER_ID') };

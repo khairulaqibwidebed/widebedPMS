@@ -130,6 +130,7 @@
       </button>
     </nav>
     <CommandPalette v-if="paletteOpen" :groups="groups" @close="paletteOpen = false" />
+    <PushPrompt />
   </div>
 </template>
 
@@ -145,6 +146,7 @@ import NavItem from './NavItem.vue';
 import Avatar from './Avatar.vue';
 import { roleTint } from '../lib/avatars.js';
 import CommandPalette from './CommandPalette.vue';
+import PushPrompt from './PushPrompt.vue';
 import { NAV_ICONS } from './NavIcons.js';
 import { whatsNew, checkWhatsNew } from '../lib/whats-new.js';
 // import { triggerPushNotification } from '../lib/push.js';
@@ -163,7 +165,7 @@ function readCollapsed() { try { return localStorage.getItem(COLLAPSED_KEY) === 
 const DESKTOP_QUERY = '(min-width: 1025px)';
 
 export default {
-  components: { NavItem, CommandPalette, Avatar, NotificationBell },
+  components: { NavItem, CommandPalette, Avatar, NotificationBell, PushPrompt },
   data: () => ({
     ROLE_LABEL, quota, whatsNew, pwa, reloadingApp: false, menuOpen: false, userOpen: false, paletteOpen: false, openGroup: -1,
     collapsed: readCollapsed(),

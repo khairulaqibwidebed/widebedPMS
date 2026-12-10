@@ -429,6 +429,7 @@ import { audit, friendlyError } from '@/lib/finance-data.js';
 import { stateFor } from '@/lib/states.js';
 import { scoped, getScoped, canSee, isDirectorMe } from '@/lib/property-scope.js';
 import { notifyGroup, notifyUser } from '@/services/notificationService.js';
+import { auth } from '@/lib/firebase.js';
 import { askConfirm } from '@/lib/confirm.js';
 import OptionPicker from '@/components/OptionPicker.vue';
 import UploadFile from '@/components/UploadFile.vue';
@@ -439,7 +440,7 @@ import FileViewer from '@/components/FileViewer.vue';
 import PeoplePicker from '@/components/PeoplePicker.vue';
 import PhotoThumbs from '@/components/PhotoThumbs.vue';
 import ConfirmReason from '@/components/ConfirmReason.vue';
-import { AREAS, maintenanceStaff, roleStaff, canBill, myMonth, myDay, r3 } from '@/lib/maintenance.js';
+import { AREAS, maintenanceRoleId, maintenanceStaff, roleStaff, canBill, myMonth, myDay, r3 } from '@/lib/maintenance.js';
 import { ticketFolder } from '@/lib/drive.js';
 import { deleteField } from 'firebase/firestore';
 import { NAV_ICONS } from '@/components/NavIcons.js';
@@ -930,9 +931,9 @@ export default {
           return id;
         });
         this.raise = null; this.okMsg = `${id} raised and tagged ${tags.map(tagLabel).join(', ')}.`;
-        this.notify({ id, tags, raisedRole: myRole, raisedByUid: me.user.uid, propertyId },
+        this.notify({ id, tags: await this.otherTags(tags, assignees.length), raisedRole: myRole, raisedByUid: me.user.uid, propertyId },
           { title: `New issue ${id}`, message: `${myLabel} raised "${r.title.trim()}", tagged ${tags.map(tagLabel).join(', ')}.` });
-        this.tellPeople({ id }, assignees.map(p => p.uid), `You were tagged on ${id}`, `${myLabel} tagged you on "${r.title.trim()}" (${propertyName}${code ? ' · ' + code : ''}).`);
+        this.assignNotices({ id, title: r.title.trim(), propertyId }, assignees.map(p => p.uid), assignees, [propertyName, code].filter(Boolean).join(' · '));
 
         await this.loadList();
 
@@ -1079,8 +1080,8 @@ export default {
         Object.assign(t, fields);
         this.toCust = null; this.okMsg = `${t.id} is now an On-site ticket for ${fields.unit}.`;
         this.toTms(t);   // its task system card is made
-        if (newTags.length) this.notify({ ...t, propertyId }, { title: `${t.id} tagged to ${newTags.join(', ')}`, message: `${myLabel} changed "${t.title}" to an On-site ticket (${propertyName} · ${fields.unit}).`, tags: newTags, includeRaiser: false });
-        this.tellPeople(t, added, `You were tagged on ${t.id}`, `${myLabel} tagged you on "${t.title}" (${propertyName} · ${fields.unit}).`);
+        if (newTags.length) this.notify({ ...t, propertyId }, { title: `${t.id} tagged to ${newTags.join(', ')}`, message: `${myLabel} changed "${t.title}" to an On-site ticket (${propertyName} · ${fields.unit}).`, tags: await this.otherTags(newTags, added.length), includeRaiser: false });
+        this.assignNotices({ ...t, propertyId }, added, assignees, `${propertyName} · ${fields.unit}`);
       } catch (e) { c.error = friendlyError(e, 'change the ticket to On-site'); }
       this.busy = false;
     },
@@ -1270,6 +1271,25 @@ export default {
       for (const uid of uids || []) if (uid !== me.user.uid)
         notifyUser({ recipientUid: uid, title, message, type: 'issue', refId: t.id, link }).catch(e => console.error('Notification failed:', e));
     },
+    // 10 Dec 2026 (Khairul): when people are put on a ticket, they are told it is theirs, the property's other Maintenance
+    // staff get a "CC" notice, and one email goes To the people with Maintenance in CC (api/issue-mail.js).
+    async assignNotices(t, added, assignees, where) {
+      if (!added?.length) return;
+      this.tellPeople(t, added, `${t.id} is yours: ${t.title}`, `${myLabel} put you on "${t.title}" (${where}).`);
+      try {
+        const taken = new Set(assignees.map(p => p.uid)), names = assignees.map(p => p.name).join(', ');
+        const cc = (await maintenanceStaff(t.propertyId)).map(p => p.uid).filter(u => !taken.has(u));
+        this.tellPeople(t, cc, `CC: ${t.id} is assigned to ${names}`, `"${t.title}" (${where}). For your information.`);
+        const r = await fetch('/api/issue-mail', { method: 'POST', headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${await auth.currentUser.getIdToken()}` }, body: JSON.stringify({ id: t.id, added }) });
+        if (!r.ok) toast.warn('Ticket saved, but the email was not sent. ' + ((await r.json().catch(() => ({}))).error || ''));
+      } catch (e) { console.error('Ticket notices:', e); toast.warn('Ticket saved, but some notices were not sent.'); }
+    },
+    // The tag notice leaves Maintenance out when people were picked: they get the "yours" or "CC" message instead
+    async otherTags(tags, picked) {
+      if (!picked) return tags;
+      const maint = await maintenanceRoleId().catch(() => null);
+      return maint ? tags.filter(g => roleForTag(g) !== maint) : tags;
+    },
     money(v) { return (Number(v) || 0).toFixed(2); },
 
     openDelete() {
@@ -1402,7 +1422,7 @@ export default {
         Object.assign(t, fields);
         this.edit = null; this.okMsg = `${t.id} saved.`;
         this.toTms(t);   // the card's title, description, property and assignees follow
-        this.tellPeople(t, added, `You were tagged on ${t.id}`, `${myLabel} tagged you on "${t.title}" (${t.property || ''}${t.unit ? ' · ' + t.unit : ''}).`);
+        this.assignNotices(t, added, t.assignees || [], [t.property, t.unit].filter(Boolean).join(' · '));
       } catch (err) { e.error = friendlyError(err, 'save the ticket'); }
       this.busy = false;
     },
@@ -1600,7 +1620,7 @@ export default {
    on the left, the card on the right (it stays in view while the conversation scrolls). */
 .sr-only { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap; }
 .muted { color: var(--muted); }
-.tk { max-width: 72rem; }
+.tk { max-width: none; }
 .tk-grid { display: grid; gap: 1rem; grid-template-columns: minmax(0, 1fr); grid-template-areas: "side" "convo"; }
 .tk-side { grid-area: side; display: grid; gap: 1rem; align-content: start; }
 .tk-convo { grid-area: convo; display: grid; gap: 0.75rem; align-content: start; }
