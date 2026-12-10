@@ -32,3 +32,12 @@ export function rentalParts(p) {
 export const rentalOf = p => (Array.isArray(p?.parts) && p.parts.length
   ? Math.round(p.parts.filter(x => x.type === 'rental').reduce((a, x) => a + (Number(x.amount) || 0), 0) * 1000) / 1000
   : Number(p?.amount) || 0);
+// 10 Dec 2026 (Khairul): the agent commission the tenant pays is a month charge, so its Charges line counts towards that
+// month's total (which includes the charge). Use these wherever "paid" is compared with what is due; the rent itself
+// stays rentalParts / rentalOf.
+export const isCommissionPart = x => x?.type === 'charges' && /^\s*agent comm?ission\s*$/i.test(x.note || '');   // typed by hand on Offline Payments too
+export function duePaidParts(p) {
+  const extra = (Array.isArray(p?.parts) ? p.parts : []).filter(isCommissionPart);
+  return [...rentalParts(p), ...extra.map(x => ({ m: MONTH_KEY.test(x.forMonth || '') ? x.forMonth : payMonth(p), amount: Number(x.amount) || 0 }))];
+}
+export const duePaidOf = p => Math.round(duePaidParts(p).reduce((a, x) => a + x.amount, 0) * 1000) / 1000;

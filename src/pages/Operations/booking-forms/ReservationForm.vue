@@ -173,8 +173,12 @@
           <div class="xu-head" v-if="multi">{{ sameOn ? `Each unit (${allUnits.length} units)` : `Unit ${ui + 1}: ${unitLabel(u)}` }}</div>
           <div class="rd-sec">Rent</div>
           <div class="rd-3">
-            <FormField v-if="longTerm" :id="'bRent' + sfx(ui)" label="Rental (RM)" req type="number" min="0" step="0.01" placeholder="0.00" v-model="u.monthlyRent" />
-            <FormField v-else :id="'bRental' + sfx(ui)" label="Rental (RM)" req type="number" min="0" step="0.01" placeholder="0.00" v-model="u.rental" />
+            <div>
+              <FormField v-if="longTerm" :id="'bRent' + sfx(ui)" label="Rental (RM)" req type="number" min="0" step="0.01" placeholder="0.00" v-model="u.monthlyRent" />
+              <FormField v-else :id="'bRental' + sfx(ui)" label="Rental (RM)" req type="number" min="0" step="0.01" placeholder="0.00" v-model="u.rental" />
+              <!-- 10 Dec 2026 (Khairul): so nobody types the rent with the commission already in it -->
+              <p class="help rent-note" v-if="showComm">{{ rentNote(u) }}</p>
+            </div>
             <div class="field"><label :for="'bSec' + sfx(ui)">{{ autoDeposit ? 'Security deposit (RM, 2 months)' : 'Security deposit (RM)' }}</label>
               <input class="input" :id="'bSec' + sfx(ui)" type="number" min="0" step="0.01" :placeholder="autoDeposit ? autoDepOf(u).toFixed(2) : '0.00'" v-model="u.securityDeposit">
               <p class="help" style="margin:4px 0 0" v-if="depChanged(u)">
@@ -191,7 +195,7 @@
               <span>{{ f.short }}<small class="rd-into" v-if="f.into">Added into rent on the invoice</small></span>
               <input class="input rd-amt" :class="{ on: +feeVal(f, u) > 0 }" :id="'bf' + f.id + sfx(ui)" type="number" min="0" step="0.01" placeholder="0.00" :value="feeVal(f, u)" @input="setFee(f, $event.target.value, u)" :aria-label="`${f.label} (RM)`">
             </label>
-            <div class="rd-fee rd-total"><span>{{ sameOn ? 'Total per unit (rental, deposit & fees)' : multi ? 'Total for this unit (rental, deposit & fees)' : 'Total (rental, deposit & fees)' }}</span><b>{{ rm(unitTotal(u)) }}</b></div>
+            <div class="rd-fee rd-total"><span>{{ `${sameOn ? 'Total per unit' : multi ? 'Total for this unit' : 'Total'} (rental, deposit${showComm ? ', fees & agent commission' : ' & fees'})` }}</span><b>{{ rm(unitTotal(u)) }}</b></div>
           </div>
           <FormField v-if="+u.othersFee > 0" :id="'bOthersNote' + sfx(ui)" label="Others: what is it for?" v-model="u.othersNote" style="margin-top:12px" />
           </div>
@@ -409,7 +413,7 @@ import InvoiceDialog from '@/components/InvoiceDialog.vue';
 import { invoiceOf, propertyAddressOf, allMonthCharges } from '@/lib/booking-invoice.js';
 import { sourcesForForms, feesForForms, sourceOptions, isAgentSource, normSources, normFees, feeColOf, defaultFor, feeShort } from '@/lib/booking-settings.js';
 import { loadAgents } from '@/pages/Marketing/agents.js';
-import { lineRef, bookingLines, loadBookingLines, writeChange, writeChanges, commissionRequired, commHint } from '@/lib/agent-commission.js';
+import { lineRef, bookingLines, loadBookingLines, writeChange, writeChanges, commissionRequired, commHint, withCommission } from '@/lib/agent-commission.js';
 import { listStaff } from '@/lib/agreements/data.js';
 import MonthPicker from '@/components/MonthPicker.vue';
 import BookedDateField from '@/components/BookedDateField.vue';
@@ -873,14 +877,20 @@ export default {
     depositOf(u) { const t = u.securityDeposit; return t !== '' && t != null ? toCents(t) : this.autoDeposit ? this.autoDepOf(u) : 0; },
     feesTotalOf(u) { return Math.round(this.feeSet.reduce((t, f) => t + (+this.feeVal(f, u) || 0), 0) * 1000) / 1000; },
     // 16 Nov 2026: the total on Rent & deposit = rental + security deposit + other fees (same amounts the booking saves)
-    unitTotal(u) { const rent = (this.longTerm ? toCents(u.monthlyRent) : toCents(u.rental)) + this.depositOf(u); return Math.round((rent + this.feesTotalOf(u)) * 1000) / 1000; },
+    unitTotal(u) { const rent = (this.longTerm ? toCents(u.monthlyRent) : toCents(u.rental)) + this.depositOf(u); return Math.round((rent + this.feesTotalOf(u) + (this.showComm ? toCents(u.agentCommission) : 0)) * 1000) / 1000; },   // 10 Dec 2026: the tenant pays the commission too
     // 23 Nov 2026: the deposit, then every fee with an amount (built-in and custom) in the Other fees order, on the first month.
     // Khairul: fees go on the first month only; other months get theirs with + on the booking's Payments tab.
     chargesOf(u) {
       const m = String(this.bk.arrival || '').slice(0, 7), note = String(u.othersNote || '').trim();
       const list = [{ key: 'securityDeposit', label: 'Security deposit', amount: toCents(this.depositOf(u)) },
         ...this.feeSet.map(f => ({ key: f.id, label: f.label, amount: toCents(this.feeVal(f, u)), ...(f.id === 'othersFee' && note ? { note } : {}) }))].filter(c => c.amount > 0);
-      return m && list.length ? { [m]: list } : {};
+      return this.chargesWithCommission(m && list.length ? { [m]: list } : {}, u);
+    },
+    // The agent's commission on top, as its own charge on the months the tenant pays it (10 Dec 2026)
+    chargesWithCommission(charges, u) {
+      const b = this.bk;
+      return withCommission(charges, { arrival: b.arrival, departure: b.departure, rentType: b.rentType, extraNight: this.longTerm && !!b.extraNight,
+        monthlyRent: Number(u.monthlyRent) || 0 }, this.showComm ? toCents(u.agentCommission) : 0);
     },
     // The Review rows of one unit (several units)
     unitRows(u, i) {
@@ -1122,9 +1132,9 @@ export default {
     chargesFor(base) {
       if (!base) return this.formCharges;
       const all = allMonthCharges(base), m = String(base.arrival || '').slice(0, 7);
-      if (feeSnap(this.bk) === this.resumeFees) return all;
+      if (feeSnap(this.bk) === this.resumeFees) return this.chargesWithCommission(all, this.bk);
       delete all[m];
-      return { ...all, ...this.formCharges };
+      return this.chargesWithCommission({ ...all, ...this.formCharges }, this.bk);
     },
     // Opens a booking saved as Awaiting payment, filled in, at the Payment step
     async loadResume(id) {
@@ -1353,9 +1363,23 @@ export default {
     },
     payLabel() { const b = this.bk; return [b.payDate, this.units.find(u => u.id === b.unitId)?.unitCode, b.name].filter(Boolean).join(' '); },
     // The payment is saved in the Offline Payments collection (what Finance checks), inside the same write as the booking
+    // 10 Dec 2026 (Khairul): a payment that covers the agent commission is saved in two parts, so the commission isn't counted
+    // as rent: { rental } + { charges, 'Agent commission' }. What is paid goes to everything else first; the commission gets the rest.
+    rentNote(u) {
+      const rent = this.longTerm ? toCents(u.monthlyRent) : toCents(u.rental), comm = toCents(u.agentCommission);
+      const total = rent > 0 && comm > 0 ? ` Tenant pays ${this.rm(Math.round((rent + comm) * 100) / 100)}${this.bk.rentType === 'Monthly' && this.longTerm ? ' a month' : ''} (rent + commission).` : '';
+      return `Rent only: don't include the agent commission, it is added for you.${total}`;
+    },
+    commissionSplit(u) {
+      const comm = this.showComm ? toCents(u.agentCommission) : 0, paid = toCents(u.amount);
+      const charges = Math.round(Math.max(0, Math.min(comm, paid - (this.unitTotal(u) - comm))) * 100) / 100;
+      if (!(charges > 0)) return {};
+      const rental = Math.round((paid - charges) * 100) / 100, forMonth = (this.bk.arrival || this.bk.payDate || today()).slice(0, 7);
+      return { parts: [...(rental > 0 ? [{ type: 'rental', amount: rental, forMonth }] : []), { type: 'charges', amount: charges, note: 'Agent commission', forMonth }] };
+    },
     payRecord(prop, unitCode, bookingId, bookingNo, u = this.bk) {
       const b = this.bk;
-      return { date: b.payDate || today(), amount: toCents(u.amount), mode: b.payMode, propertyId: u.propertyId, propertyName: prop?.name || '', unitCode: unitCode || u.unitId || '', unitId: u.unitId || '',
+      return { ...this.commissionSplit(u), date: b.payDate || today(), amount: toCents(u.amount), mode: b.payMode, propertyId: u.propertyId, propertyName: prop?.name || '', unitCode: unitCode || u.unitId || '', unitId: u.unitId || '',
         guest: b.name.trim(), purpose: b.note.trim() || `Booking ${bookingNo}`, bankRef: b.paymentRef.trim(), docsLink: b.docsLink || '', remarks: '',
         ...(this.payChecked && can(me, 'offlinePayments.edit') ? { status: 'Checked', verifiedByName: me.name, verifiedDate: today() } : { status: 'Pending', verifiedByName: '', verifiedDate: '' }),
         bookingId, bookingNo,
@@ -1663,6 +1687,7 @@ export default {
 .rd-sec { font-size: 0.875rem; font-weight: 700; color: var(--text); margin: 1rem 0 0.5rem; padding-bottom: 0.375rem; border-bottom: 1px solid var(--border); }
 .rd-sec span { font-weight: 400; color: var(--muted); }
 .rd-3 { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 0 0.875rem; }
+.rent-note { margin: -0.625rem 0 0.75rem; }
 .rd-3 > .field { align-content: start; }   /* 10 Dec 2026: a note under one box (commission) mustn't push its neighbour's box down */
 .rd-fees { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 0 1.75rem; }
 .rd-fee { display: flex; align-items: center; justify-content: space-between; gap: 0.625rem; padding: 0.3125rem 0; border-bottom: 1px solid var(--line, var(--border)); font-size: 0.8125rem; color: var(--text); cursor: text; }
