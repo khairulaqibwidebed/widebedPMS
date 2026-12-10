@@ -48,12 +48,14 @@ export async function loadEmailSettings() {
 // The audit entry says the email wording changed, never what it says
 export async function saveEmailSettings(me, data) {
   const b = writeBatch(db);
-  b.set(doc(db, 'applicationSettings', 'rejectEmail'), { enabled: data.enabled === true, subject: data.subject, body: data.body, ...stamp(me) });
+  b.set(doc(db, 'applicationSettings', 'rejectEmail'), { enabled: data.enabled === true, subject: data.subject, body: data.body, signature: data.signature || '', ...stamp(me) });
   audit(b, me, { action: 'application.emailSettings', entity: 'applicationSettings/rejectEmail', changes: [{ field: 'rejectEmail', old: null, new: 'changed' }] });
   await b.commit();
 }
 // Emails the applicant of a rejected application (the server checks everything again)
 export const sendRejectEmail = id => call({ id }, 'rejectEmail');
+// What passes and what does not for the two email scripts (the server tries each one and says which step fails)
+export const checkEmailConnections = () => call({}, 'checkEmail');
 
 // The form HR edits: { version, form }
 export async function loadCurrentForm() {

@@ -7,6 +7,7 @@
 //       step 'file' { id, index }   copies one old Fillout file into the applicant's folder in HR's Drive
 //   { action: 'form' }                public -> { version, form }   the questions to show
 //   { action: 'rejectEmail', id }     HR or Director (Bearer token): emails the applicant of a rejected application (from hr@widebed.com)
+//   { action: 'checkEmail' }          HR or Director (Bearer token): what passes and what does not for the two email scripts
 //   { action: 'saveForm', form }      HR or Director (Bearer token) -> { version, form }   saves a new version of the questions
 // applications/{id} is written only here, with the service account (FIREBASE_ADMIN_JSON, as api/push.js).
 // Files go to HR's own Google Drive: Job Applications / AP-0001 / Resume | Payslip.
@@ -15,7 +16,7 @@ import { audienceOf } from './_audience.js';
 import { applicationDrive } from './drive.js';
 import { FILE_KINDS, FILE_MAX, FILE_MB, FILE_EXT } from '../src/lib/application-fields.js';
 import { cleanAnswers, problems, cleanForm, fileKinds, DEFAULT_FORM } from '../src/lib/application-form.js';
-import { rejectMail, validEmail } from '../src/lib/application-email.js';
+import { rejectMail, validEmail, mailHtml, signatureParts } from '../src/lib/application-email.js';
 
 class HttpError extends Error { constructor(status, message) { super(message); this.status = status; } }
 const b64 = v => Buffer.from(typeof v === 'string' ? v : JSON.stringify(v)).toString('base64url');
@@ -191,6 +192,14 @@ async function mailHr(id, record) {
   } finally { clearTimeout(timer); }
 }
 
+// What the Apps Script said, in words that point at the fix
+function friendlyScriptError(e, who) {
+  const t = String(e || '');
+  if (/^Not allowed/i.test(t)) return `the ${who} Google script refused the key. The key on this server (${who === 'HR' ? 'DRIVE_HR_SCRIPT_KEY' : 'DRIVE_SCRIPT_KEY'}) is not the same as PMS_KEY in that script. Open Email settings > Check the connections.`;
+  if (/Unknown action/i.test(t)) return `the ${who} Google script has the old code. Replace Code.gs and deploy a new version.`;
+  return t || 'the script did not answer';
+}
+
 // Asks HR's Apps Script (hr@widebed.com) to send one email to one applicant
 async function hrScriptMail(payload) {
   const url = process.env.DRIVE_HR_SCRIPT_URL, key = process.env.DRIVE_HR_SCRIPT_KEY;
@@ -198,8 +207,9 @@ async function hrScriptMail(payload) {
   const stop = new AbortController(), timer = setTimeout(() => stop.abort(), 12000);
   try {
     const r = await fetch(url, { method: 'POST', headers: { 'Content-Type': 'text/plain' }, body: JSON.stringify({ action: 'applicantMail', key, ...payload }), signal: stop.signal });
-    const j = await r.json().catch(() => ({}));
-    if (!j.ok) throw new HttpError(502, `The email was not sent: ${j.error || 'the script did not answer'}`);
+    const j = await r.json().catch(() => null);
+    if (!j) throw new HttpError(502, "The email was not sent: the address in DRIVE_HR_SCRIPT_URL did not answer like the script. Check that the deployment is a web app for 'Anyone'. HR > Applications > Email settings > Check the connections shows more.");
+    if (!j.ok) throw new HttpError(502, `The email was not sent: ${friendlyScriptError(j.error, 'HR')}`);
   } catch (e) {
     if (e instanceof HttpError) throw e;
     throw new HttpError(502, 'The email was not sent: could not reach the HR script.');
@@ -223,9 +233,56 @@ async function rejectEmail(req, b) {
   const s = await db.get('applicationSettings/rejectEmail');
   if (s && s.enabled === false) throw new HttpError(409, 'The rejection email is switched off in the email settings.');
   const m = rejectMail(s, a);
-  await hrScriptMail({ to: String(a.email).trim(), subject: m.subject, text: m.text });
+  const card = signatureParts(s?.signature);
+  await hrScriptMail({ to: String(a.email).trim(), subject: m.subject, text: m.text, html: mailHtml(m.text, !!card), ...(card ? { image: card } : {}) });
   await db.transaction(async (read, write) => write(`applications/${id}`, { rejectEmailAt: new Date(), rejectEmailBy: uid }, ['rejectEmailAt', 'rejectEmailBy']));
   return { sent: true };
+}
+
+// ---- HR or Director: "Check the connections" on the Email settings page. Shows what passes and what does not; no secret is shown. ----
+const maskedId = u => { try { const m = /\/s\/([^/]+)\/exec/.exec(new URL(u).pathname); return m ? `${m[1].slice(0, 6)}...${m[1].slice(-4)}` : 'an unusual address'; } catch { return 'not a valid address'; } };
+async function probeScript(url, key) {
+  const stop = new AbortController(), timer = setTimeout(() => stop.abort(), 10000);
+  try {
+    const r = await fetch(url, { method: 'POST', headers: { 'Content-Type': 'text/plain' }, body: JSON.stringify({ action: 'ping', key }), signal: stop.signal });
+    const text = await r.text();
+    let j = null; try { j = JSON.parse(text); } catch { /* a web page */ }
+    if (!j) return { reached: false, detail: `It answered (HTTP ${r.status}) with a web page, not the script. In Apps Script: Deploy > Manage deployments, the web app must run as Me and be open to Anyone.` };
+    if (j.ok) return { reached: true, key: true, current: true, data: j };
+    if (/^Not allowed/i.test(j.error || '')) return { reached: true, key: false };
+    if (/Unknown action/i.test(j.error || '')) return { reached: true, key: true, current: false };
+    return { reached: true, key: true, current: true, error: j.error };
+  } catch { return { reached: false, detail: 'No answer. The address may be wrong, or that deployment has been archived.' }; }
+  finally { clearTimeout(timer); }
+}
+async function checkEmail(req) {
+  const db = await store();
+  await checkHr(req, db);
+  const sets = [
+    { who: 'HR', name: 'HR script (hr@widebed.com): sends the rejection email', url: process.env.DRIVE_HR_SCRIPT_URL, key: process.env.DRIVE_HR_SCRIPT_KEY, uv: 'DRIVE_HR_SCRIPT_URL', kv: 'DRIVE_HR_SCRIPT_KEY' },
+    { who: 'company', name: 'Company script (support@widebed.com): sends the note to HR', url: process.env.DRIVE_SCRIPT_URL, key: process.env.DRIVE_SCRIPT_KEY, uv: 'DRIVE_SCRIPT_URL', kv: 'DRIVE_SCRIPT_KEY' }
+  ];
+  const groups = [];
+  for (const s of sets) {
+    const checks = [], add = (label, ok, detail = '') => checks.push({ label, ok, detail });
+    add(`${s.uv} is set on this server`, !!s.url, s.url ? `Project ending ${maskedId(s.url)}` : 'Not set for this environment (Production, Preview or local).');
+    add(`${s.kv} is set on this server`, !!s.key, s.key ? `${s.key.length} characters${s.key.length < 20 ? ', but the script refuses keys under 20' : ''}${s.key !== s.key.trim() ? ', and it has a space at the start or end' : ''}` : 'Not set for this environment.');
+    if (s.who === 'HR' && s.url && sets[1].url && s.url === sets[1].url) add('HR and company addresses are different', false, 'Both point at the same script. DRIVE_HR_SCRIPT_URL should be HR\'s own script.');
+    let probe = null;
+    if (s.url && s.key) {
+      probe = await probeScript(s.url, s.key);
+      add('The script answers', probe.reached, probe.detail || '');
+      if (probe.reached) add('The script accepts the key', probe.key, probe.key ? '' : 'The key is not the same as PMS_KEY in the script properties (or PMS_KEY is under 20 characters). In the script, the Executions log shows the lengths of both.');
+      if (probe.key) add('The script has the new code', probe.current, probe.current ? `Version ${probe.data?.version || ''}` : 'It has the old Code.gs. Replace it and deploy a new version (Manage deployments > pencil > New version).');
+      if (probe.data) {
+        add('It can send email', probe.data.mailLeft >= 0, probe.data.mailError ? `${probe.data.mailError}. Run authorize in the script editor and approve the email permission.` : `${probe.data.mailLeft} left today`);
+        add('Sends as', !!probe.data.account, probe.data.account || 'Could not read the account (not a problem).');
+        if (s.who === 'company') add('NOTIFY_TO is set in the script', !!probe.data.notifyTo, probe.data.notifyTo ? '' : 'Add the property NOTIFY_TO with the HR address.');
+      }
+    }
+    groups.push({ name: s.name, checks });
+  }
+  return { groups };
 }
 
 async function submit(req, b) {
@@ -369,7 +426,7 @@ export default async function handler(req, res) {
     const raw = typeof req.body === 'string' ? req.body : JSON.stringify(req.body || {});
     if (raw.length > 400000) throw new HttpError(413, 'That is too much text.');
     const b = JSON.parse(raw || '{}');
-    const run = { submit, upload, import: importOld, form: showForm, saveForm, rejectEmail }[b.action];
+    const run = { submit, upload, import: importOld, form: showForm, saveForm, rejectEmail, checkEmail }[b.action];
     if (!run) throw new HttpError(400, 'Unknown action.');
     res.status(200).json(await run(req, b));
   } catch (e) {
