@@ -27,14 +27,14 @@ const KINDS = { 'offline-payments': 'Offline Payments', 'utility-bills': 'Utilit
   announcements: 'HR Announcements', complaints: 'Staff Complaints', dcomplaints: 'Director Complaints',
   agents: 'Agent Business Cards', terminations: 'Tenancy Notices', 'agent-commissions': 'Agent Commission Payments',
   claims: 'Claims', 'claim-slips': 'Claims', 'cleaning-cash': 'Cleaning Cash Payments', 'cleaning-photos': 'Cleaning Photos', 'cleaning-reviews': 'Cleaning Reviews',
-  'property-photos': 'Property Photos', applications: 'Job Applications' };   // applications: 9 Dec 2026 (job applicants' resumes and salary slips; written by api/apply.js)   // cleaning-reviews: 8 Dec 2026 (photos tenants add to a cleaning review on the tenant portal; read only here)   // property-photos: 4 Dec 2026 (a building's photo for the owner portal, Portfolio > Properties > Overview)   // cleaning-photos: 2 Dec 2026 (optional photos of the unit after cleaning, on Mark done)   // cleaning-cash: 2 Dec 2026 (the housekeeper's photo of a cash payment, on Mark done)   // 30 Nov 2026: staff claim receipts, and Finance's proof of payment slips   // agent-commissions: 24 Nov 2026 (pay slips of agent commissions)   // agents: 20 Nov 2026 (Marketing > Agent Database); terminations: 20 Nov 2026 (the tenant's notice on an early termination)
+  'property-photos': 'Property Photos', applications: 'Job Applications', 'check-in': 'Check-in Guides' };   // applications: 9 Dec 2026 (job applicants' resumes and salary slips; written by api/apply.js)   // cleaning-reviews: 8 Dec 2026 (photos tenants add to a cleaning review on the tenant portal; read only here)   // property-photos: 4 Dec 2026 (a building's photo for the owner portal, Portfolio > Properties > Overview)   // cleaning-photos: 2 Dec 2026 (optional photos of the unit after cleaning, on Mark done)   // cleaning-cash: 2 Dec 2026 (the housekeeper's photo of a cash payment, on Mark done)   // 30 Nov 2026: staff claim receipts, and Finance's proof of payment slips   // agent-commissions: 24 Nov 2026 (pay slips of agent commissions)   // agents: 20 Nov 2026 (Marketing > Agent Database); terminations: 20 Nov 2026 (the tenant's notice on an early termination)
 // Which Google account an area uses: 'hr' = HR's own Drive (DRIVE_HR_SCRIPT_*), everything else the company Drive.
 const ACCOUNT = { complaints: 'hr', dcomplaints: 'hr', applications: 'hr' };
 // 11 Nov 2026: which complaint kind each area holds, and its ref format
 const COMPLAINT = { complaints: { kind: 'staff', ref: /^SC-\d{1,6}$/ }, dcomplaints: { kind: 'director', ref: /^DC-\d{1,6}$/ } };
 const acctOf = kind => ACCOUNT[kind] || 'main';
 // Areas where only some roles may upload or remove (5 Nov 2026). Everyone signed in may still view and download.
-const WRITERS = { announcements: ['hr', 'director'], 'claim-slips': ['finance', 'director', 'branchDirector'] };   // claim-slips: 30 Nov 2026 (only Finance and Directors attach payment slips)
+const WRITERS = { 'check-in': ['operations', 'director', 'branchDirector'], announcements: ['hr', 'director'], 'claim-slips': ['finance', 'director', 'branchDirector'] };   // claim-slips: 30 Nov 2026 (only Finance and Directors attach payment slips)
 // 1 Dec 2026: areas that share one folder per record, with a subfolder per kind and no month folder:
 // Claims / CL-0002 (<last 5 of id>) / Receipt | Payslip. The record folder takes the claim ref once it is known.
 const SUB = { claims: 'Receipt', 'claim-slips': 'Payslip' };
@@ -484,7 +484,7 @@ export default async function handler(req, res) {
     const user = await checkUser(req);
     const b = typeof req.body === 'string' ? JSON.parse(req.body || '{}') : (req.body || {});
     if (WRITERS[b.kind] && (b.action === 'session' || b.action === 'remove') && !WRITERS[b.kind].includes(await roleOf(user)))
-      throw new HttpError(403, 'Only HR and Directors can add or remove files here.');
+      throw new HttpError(403, 'You cannot add or remove files here.');
     const acct = acctOf(b.kind);
     if (b.kind === 'applications') {
       // 9 Dec 2026: applicants' files: HR and Directors only open them; nothing is uploaded or removed from the PMS
@@ -639,6 +639,13 @@ export default async function handler(req, res) {
       if (WIDTHS.has(b.w) && /^image\/(?!gif|svg)/.test(meta.mimeType || '')) {
         const small = await resized(tok, meta.thumbnailLink, b.w);
         if (small) { res.setHeader('Content-Type', small.type); return res.status(200).send(small.buf); }
+      }
+      // 10 Dec 2026: a check-in guide video's still picture (Drive makes it a little while after the upload)
+      if (WIDTHS.has(b.w) && b.kind === 'check-in' && /^video\//.test(meta.mimeType || '')) {
+        const still = await resized(tok, meta.thumbnailLink, b.w);
+        if (!still) throw new HttpError(404, 'No picture for this video yet.');
+        res.setHeader('Content-Type', still.type);
+        return res.status(200).send(still.buf);
       }
       // 8 Dec 2026: downloads of any size come in parts of 3.5 MB (part = 0, 1, 2...), joined in the browser (lib/drive.js downloadFile)
       if (Number.isInteger(b.part) && b.part >= 0) {

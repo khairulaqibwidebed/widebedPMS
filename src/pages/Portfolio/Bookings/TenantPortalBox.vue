@@ -38,7 +38,7 @@
             <span>Password</span>
             <b>{{ st.issued ? (st.issuedAt ? when(st.issuedAt) : 'Sent') : 'Not made yet' }}</b>
             <small v-if="st.issued && st.issuedBy">By {{ st.issuedBy }}</small>
-            <small v-else-if="!st.issued">Sent by the check-in email, 1 day before</small>
+            <small v-else-if="!st.issued">Sent by the check-in email, 3 days before</small>
           </div>
           <div class="tpb-tile">
             <span>Can sign in</span>
@@ -102,7 +102,7 @@ export default {
     stateTitle() { return this.cancelled ? 'Cannot sign in' : !this.st?.issued ? 'No password yet' : 'Tenant portal is set up'; },
     stateSub() {
       if (this.cancelled) return 'This booking is cancelled.';
-      if (!this.st?.issued) return 'The check-in email sends one 1 day before check-in, or make one now.';
+      if (!this.st?.issued) return 'The check-in email sends one 3 days before check-in, or make one now.';
       return 'The tenant signs in with the booking no. and their password.';
     }
   },

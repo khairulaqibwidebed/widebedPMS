@@ -36,7 +36,7 @@ export const PAGES = [
   // 2 Dec 2026 (Khairul): Booking settings > Tenant portal: how many days after check-out a tenant can still sign in to the
   // tenant portal (PMS-Assist). Directors only to start; no role has it in its preset. Saved by the Owner Portal server
   // (api/tenant.js canSettings), not Firestore rules: KEEP IN STEP there.
-  { key: 'tenantPortal',     label: 'Tenant portal settings (days after check-out)', group: 'Portfolio', to: [], editOnly: true },
+  { key: 'tenantPortal',     label: 'Tenant portal settings (sign-in days)', group: 'Portfolio', to: [], editOnly: true },
   // 17 Nov 2026: Google Drive Folders (Settings). Base: see the page and the link check. Full: set a state's folder, create
   // unit folders, change a property's units folder. KEEP IN STEP WITH driveFolders in firestore.rules and api/drive.js.
   { key: 'driveFolders',     label: 'Branch Management',             group: 'Portfolio', to: ['/Settings/branches', '/Settings/states'] },   // 23 Nov 2026: was Google Drive Folders (same key)
@@ -94,7 +94,7 @@ export const ROW_HELP = {
   offlinePayDelete: 'Remove a payment for good. Needs Offline Payments Full too.',
   earlyTermination: 'End a booking early and record the deposit refund. Needs Bookings too. Only Directors can undo it.',
   bookingSettings: 'The gear on Bookings: invoice header, default T&Cs and bank details.',
-  tenantPortal: 'How many days after check-out tenants can still sign in to the tenant portal.',
+  tenantPortal: 'How many days before check-in and after check-out tenants can sign in to the tenant portal.',
   driveFolders: 'Base: see branches, their links, staff and Drive folders. Full: edit branches and folders.',
   agents: 'Base: agents and their contact details. Full: add and edit agents, see bank account numbers.',
   agreements: 'Base: see the records. Full: fill in, edit, generate and send agreements.',
