@@ -1663,6 +1663,7 @@ export default {
 .rd-sec { font-size: 0.875rem; font-weight: 700; color: var(--text); margin: 1rem 0 0.5rem; padding-bottom: 0.375rem; border-bottom: 1px solid var(--border); }
 .rd-sec span { font-weight: 400; color: var(--muted); }
 .rd-3 { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 0 0.875rem; }
+.rd-3 > .field { align-content: start; }   /* 10 Dec 2026: a note under one box (commission) mustn't push its neighbour's box down */
 .rd-fees { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 0 1.75rem; }
 .rd-fee { display: flex; align-items: center; justify-content: space-between; gap: 0.625rem; padding: 0.3125rem 0; border-bottom: 1px solid var(--line, var(--border)); font-size: 0.8125rem; color: var(--text); cursor: text; }
 .rd-amt { width: 8.125rem; height: 2rem; padding: 0 0.5rem; font-size: 0.8125rem; color: var(--muted); }
