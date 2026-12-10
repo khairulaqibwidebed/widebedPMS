@@ -183,6 +183,7 @@
                     <td class="at-act">
                       <button type="button" class="btn btn-sm" v-if="canFix(row)" @click="openFix(fixRow(row))"
                         :title="row.att && row.att.sessions[0].lateReason ? `Late reason: ${row.att.sessions[0].lateReason}` : ''">{{ row.att ? 'Fix' : 'Add' }}</button>
+                      <small class="muted at-own" v-else-if="ownNoFix(row)" title="You can't correct your own attendance. Ask another HR person or a Director.">Your own: ask HR</small>
                     </td>
                     <!-- 3 Dec 2026: phone card for one day -->
                     <td class="ct-m"><div class="mc-body">
@@ -201,7 +202,7 @@
                         </div>
                         <div class="mc-sub">{{ [row.type === 'work' && row.workMin != null ? `Work ${row.workMin} min` : '', row.lateMin ? `Late ${row.lateMin} min` : ''].filter(Boolean).join(' · ') }}</div>
                       </template>
-                      <button type="button" class="btn btn-sm at-m-fix" v-if="canFix(row)" @click.stop="openFix(fixRow(row))">{{ row.att ? 'Fix' : 'Add' }}</button>
+                      <button type="button" class="btn btn-sm at-m-fix" v-if="canFix(row)" @click.stop="openFix(fixRow(row))">{{ row.att ? 'Fix' : 'Add' }}</button><small class="muted" v-else-if="ownNoFix(row)">Your own record: another HR person or a Director can fix it.</small>
                     </div></td>
                   </tr>
                 </template>
@@ -658,7 +659,10 @@ export default {
     },
     requiredMinutes,
     // Fix / Add: not your own, not a day still running, not rest days with nothing to fix, not the future
-    canFix(row) { return row.uid !== this.myUid && row.key <= this.today && !(row.att && row.att.open && row.key === this.today) && (row.type === 'work' || row.type === 'absent' || ((row.type === 'blank' || row.type === 'leave') && row.key < this.today)); },
+    canFix(row) { return row.uid !== this.myUid && this.fixable(row); },
+    // 10 Dec 2026: on your own record Fix is replaced by a short "Your own" note, so it doesn't look missing
+    ownNoFix(row) { return row.uid === this.myUid && this.fixable(row); },
+    fixable(row) { return row.key <= this.today && !(row.att && row.att.open && row.key === this.today) && (row.type === 'work' || row.type === 'absent' || ((row.type === 'blank' || row.type === 'leave') && row.key < this.today)); },
     fixRow(row) { return { uid: row.uid, name: row.name, role: row.role, date: row.key, rec: row.att }; },
     dateText(k) { if (!k) return ''; const [y, m, d] = k.split('-'); return `${+d} ${MON[+m - 1]} ${y}`; },
     deptOf(r) { const s = this.staff.find(x => x.uid === r.uid); return r.rec?.department || ROLE_LABEL[r.role || s?.role] || r.role || ''; },
@@ -920,6 +924,7 @@ export default {
 .at-table .at-group td { background: var(--head); font-weight: 600; font-size: 13px; padding-top: 14px; z-index: 1; }
 .at-table .at-today td { background: var(--accent-soft); }
 .at-table .at-act { white-space: nowrap; }
+.at-own { font-size: 11px; white-space: normal; display: inline-block; max-width: 70px; line-height: 1.3; text-align: right; }
 .at-red-text { color: var(--red); }
 .at-fixed { display: block; font-size: 10px; color: var(--blue); }
 .at-table .at-person { cursor: pointer; }
