@@ -70,6 +70,8 @@ Email settings (saved in `applicationSettings/rejectEmail`, rules Draft 1.53). I
 - The server sends it only to the address on that application, only while the application is rejected, and once for each rejection.
 - HR's script refuses to send more than 60 applicant emails a day.
 - The reason HR picks for the rejection is never put in the email.
+- The email is a simple designed message with an optional signature card (a picture HR uploads in Email settings; rules Draft 1.54).
+  HR's script needs the `Code.gs` from this version (it reports itself as "mail-3" in "Check the connections"); an older one still sends plain text.
 
 If a script is not updated or `NOTIFY_TO` is empty, the application is still saved and HR still gets the bell notification; for the
 note to HR the failure only shows in the Vercel log, and for the rejection email the page says the email was not sent.

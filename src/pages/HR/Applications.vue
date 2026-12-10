@@ -172,7 +172,7 @@
           <p class="help">{{ `It goes to ${sel.email} from the HR account. The reason above is not in it.` }}</p>
           <details v-if="rej.email">
             <summary>See the message</summary>
-            <div class="ap-mailprev"><b>{{ mailPreview.subject }}</b><pre>{{ mailPreview.text }}</pre><router-link to="/HR/applications/email">Change the message</router-link></div>
+            <div class="ap-mailprev"><b>{{ mailPreview.subject }}</b><pre>{{ mailPreview.text }}</pre><img class="ap-mailcard" v-if="emailSettings && emailSettings.signature" :src="emailSettings.signature" alt="Signature card"><router-link to="/HR/applications/email">Change the message</router-link></div>
           </details>
         </div>
         <p class="help" v-else-if="sel && sel.email">The rejection email is switched off in Email settings.</p>
@@ -276,7 +276,7 @@ export default {
         return { key: k, label: STATUSES[k][0], sub, state };
       });
       if (rejected) {
-        const stop = { key: 'rejected', label: 'Rejected', sub: [day(rej?.at), rej?.byName].filter(Boolean).join(' · '), reason: [rej?.reason, rej?.reasonNote].filter(Boolean).join(': '), mailed: a.rejectEmailAt instanceof Object && !!toDate(a.rejectEmailAt), state: 'stop' };
+        const stop = { key: 'rejected', label: 'Rejected', sub: [day(rej?.at), rej?.byName].filter(Boolean).join(' · '), reason: [rej?.reason, rej?.reasonNote].filter(Boolean).join(': '), mailed: !!(toDate(a.rejectEmailAt) && toDate(rej?.at) && toDate(a.rejectEmailAt) >= toDate(rej.at)), state: 'stop' };
         if (stood + 1 < out.length) out.splice(stood + 1, 1, stop); else out.push(stop);
       }
       return out;
@@ -408,7 +408,7 @@ export default {
       const ok = await this.pickStatus('rejected', { reason: r.reason, reasonNote: r.note.trim() });
       if (ok && r.email && a) {
         try { await sendRejectEmail(a.id); toast.ok('Rejection email sent'); }
-        catch (e) { this.actErr = `${a.ref} is rejected, but the email was not sent: ${e.message}`; }
+        catch (e) { this.actErr = `${a.ref} is rejected. ${e.message}`; }
       }
     },
     // Back to the step it was at before it was rejected
@@ -492,6 +492,7 @@ export default {
 .ap-mailopt .help { margin: 0.25rem 0 0; }
 .ap-mailopt summary { cursor: pointer; font-size: 0.8125rem; color: var(--accent); font-weight: 600; margin-top: 0.375rem; }
 .ap-mailprev { margin-top: 0.5rem; padding: 0.625rem 0.75rem; background: var(--bg); border-radius: 0.625rem; font-size: 0.8125rem; max-height: 14rem; overflow: auto; }
+.ap-mailcard { display: block; max-width: 100%; height: auto; margin-bottom: 0.375rem; }
 .ap-mailprev pre { margin: 0.375rem 0; white-space: pre-wrap; overflow-wrap: anywhere; font: inherit; line-height: 1.5; }
 /* the reason drop-down fills the popup, and its list is as wide as the box */
 .ap-rej :deep(.op) { display: block; }

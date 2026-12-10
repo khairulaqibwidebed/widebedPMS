@@ -29,6 +29,18 @@
               </div>
               <span class="help">{{ d.body.length }} of {{ limits.body }} characters. The tags in curly brackets are filled in for each person.</span>
             </div>
+            <div class="field">
+              <label for="ae-card">Signature card (a picture at the bottom of the email)</label>
+              <input id="ae-card" ref="file" type="file" accept="image/jpeg,image/png" hidden @change="pickCard">
+              <div class="ae-cardbox">
+                <img v-if="d.signature" :src="d.signature" alt="Your signature card">
+                <span class="help" v-else>No card yet. Upload your own, as a JPG or PNG.</span>
+              </div>
+              <div class="ae-cardbtns">
+                <button class="btn" type="button" :disabled="reading" @click="$refs.file.click()">{{ reading ? 'Reading…' : d.signature ? 'Change picture' : 'Upload picture' }}</button>
+                <button class="btn" type="button" v-if="d.signature" @click="d.signature = ''">Remove</button>
+              </div>
+            </div>
             <div class="ae-acts">
               <button class="btn" type="button" :disabled="saving" @click="reset">Use the standard message</button>
               <span class="ae-grow"></span>
@@ -44,6 +56,7 @@
               <div class="ae-mail-top"><span>To</span><b>Ahmad bin Abdullah</b></div>
               <div class="ae-mail-sub">{{ preview.subject || '(no subject)' }}</div>
               <pre class="ae-mail-body">{{ preview.text }}</pre>
+              <img class="ae-mail-card" v-if="d.signature" :src="d.signature" alt="Signature card">
             </div>
             <p class="help">Shown with the sample name "Ahmad bin Abdullah" and position "Site Supervisor".</p>
           </div>
@@ -82,7 +95,7 @@
 // HR > Applications > Email messages (9 Dec 2026, Khairul): the rejection email's subject and message.
 // Saved in applicationSettings/rejectEmail (rules Draft 1.53); the server (api/apply.js, action rejectEmail) reads it when HR rejects.
 import { loadEmailSettings, saveEmailSettings, checkEmailConnections } from './applications.js';
-import { DEFAULT_REJECT, MAIL_LIMITS, PLACEHOLDERS, rejectMail } from '@/lib/application-email.js';
+import { DEFAULT_REJECT, MAIL_LIMITS, PLACEHOLDERS, SIGNATURE_MAX, rejectMail } from '@/lib/application-email.js';
 import { friendlyError } from '@/lib/finance-data.js';
 import { askConfirm } from '@/lib/confirm.js';
 import { toast } from '@/lib/toast.js';
@@ -91,7 +104,7 @@ import { useSession } from '@/stores/session.js';
 const me = useSession();
 
 export default {
-  data() { return { checking: false, checkErr: '', groups: [], loading: true, err: '', saving: false, saved: false, d: { enabled: true, subject: '', body: '' }, snap: '', limits: MAIL_LIMITS, placeholders: PLACEHOLDERS }; },
+  data() { return { checking: false, checkErr: '', groups: [], loading: true, err: '', saving: false, saved: false, reading: false, d: { enabled: true, subject: '', body: '', signature: '' }, snap: '', limits: MAIL_LIMITS, placeholders: PLACEHOLDERS }; },
   computed: {
     dirty() { return JSON.stringify(this.d) !== this.snap; },
     preview() { return rejectMail(this.d, { name: 'Ahmad bin Abdullah', position: 'Site Supervisor' }); }
@@ -101,8 +114,8 @@ export default {
     window.addEventListener('beforeunload', this.stay);
     try {
       const s = await loadEmailSettings();
-      this.set({ enabled: s ? s.enabled !== false : true, subject: s?.subject || DEFAULT_REJECT.subject, body: s?.body || DEFAULT_REJECT.body });
-    } catch (e) { this.err = friendlyError(e, 'load the email settings'); this.set({ enabled: true, subject: DEFAULT_REJECT.subject, body: DEFAULT_REJECT.body }); }
+      this.set({ enabled: s ? s.enabled !== false : true, subject: s?.subject || DEFAULT_REJECT.subject, body: s?.body || DEFAULT_REJECT.body, signature: s?.signature || '' });
+    } catch (e) { this.err = friendlyError(e, 'load the email settings'); this.set({ enabled: true, subject: DEFAULT_REJECT.subject, body: DEFAULT_REJECT.body, signature: '' }); }
     this.loading = false;
   },
   beforeUnmount() { window.removeEventListener('beforeunload', this.stay); },
@@ -115,6 +128,32 @@ export default {
       try { this.groups = (await checkEmailConnections()).groups; }
       catch (e) { this.checkErr = e.message || 'The check could not run.'; }
       this.checking = false;
+    },
+    // The picture is made small in the browser (at most 960 wide, on white) so it fits in the settings and loads fast in the email
+    async pickCard(e) {
+      const file = e.target.files[0];
+      e.target.value = '';
+      if (!file) return;
+      this.err = '';
+      if (!/^image\/(jpeg|png)$/.test(file.type) || file.size > 8 * 1024 * 1024) { this.err = 'Pick a JPG or PNG picture, 8 MB at most.'; return; }
+      this.reading = true;
+      try {
+        const bmp = await createImageBitmap(file);
+        let out = '';
+        for (let width = Math.min(960, bmp.width); width >= 320; width = Math.round(width * 0.8)) {
+          const c = document.createElement('canvas');
+          c.width = width; c.height = Math.max(1, Math.round(bmp.height * width / bmp.width));
+          const x = c.getContext('2d');
+          x.fillStyle = '#fff'; x.fillRect(0, 0, c.width, c.height);
+          x.drawImage(bmp, 0, 0, c.width, c.height);
+          out = c.toDataURL('image/jpeg', 0.9);
+          if (out.length <= SIGNATURE_MAX) break;
+        }
+        bmp.close?.();
+        if (!out || out.length > SIGNATURE_MAX) throw new Error('too big');
+        this.d.signature = out;
+      } catch { this.err = 'That picture could not be used. Try another one.'; }
+      this.reading = false;
     },
     set(d) { this.d = { ...d }; this.snap = JSON.stringify(this.d); },
     // Puts {name} or {position} where the cursor is in the message
@@ -132,7 +171,7 @@ export default {
       if (!this.d.subject.trim() || !this.d.body.trim()) { this.err = 'The subject and the message cannot be empty.'; return; }
       this.saving = true;
       try {
-        await saveEmailSettings(me, { enabled: this.d.enabled, subject: this.d.subject.trim(), body: this.d.body.trim() });
+        await saveEmailSettings(me, { enabled: this.d.enabled, subject: this.d.subject.trim(), body: this.d.body.trim(), signature: this.d.signature });
         this.set({ ...this.d, subject: this.d.subject.trim(), body: this.d.body.trim() });
         this.saved = true;
         toast.ok('Email settings saved');
@@ -171,5 +210,9 @@ export default {
 .ae-mail-top span { width: 2.5rem; color: var(--muted); }
 .ae-mail-sub { padding: 0.75rem 0.875rem 0.25rem; font-weight: 700; font-size: 0.9375rem; overflow-wrap: anywhere; }
 .ae-mail-body { margin: 0; padding: 0.5rem 0.875rem 0.875rem; white-space: pre-wrap; overflow-wrap: anywhere; font: inherit; font-size: 0.875rem; line-height: 1.55; }
+.ae-cardbox { border: 1px dashed var(--border); border-radius: 0.75rem; padding: 0.625rem; background: #fff; min-height: 3.5rem; display: grid; place-items: center; }
+.ae-cardbox img, .ae-mail-card { max-width: 100%; height: auto; }
+.ae-cardbtns { display: flex; gap: 0.5rem; margin-top: 0.5rem; }
+.ae-mail-card { display: block; margin: 0 0.875rem 0.875rem; max-width: calc(100% - 1.75rem); }
 @media (max-width: 900px) { .ae-grid { grid-template-columns: minmax(0, 1fr); } }
 </style>

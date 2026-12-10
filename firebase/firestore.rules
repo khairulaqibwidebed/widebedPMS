@@ -1,4 +1,5 @@
 rules_version = '2';
+// Draft 1.54, 10 Dec 2026 (Khairul): applicationSettings/rejectEmail may hold a signature picture (data URL, 400000 characters at most).
 // Draft 1.53, 9 Dec 2026 (Khairul): applicationSettings/rejectEmail (the rejection email's subject, message and on/off): HR and Directors read and write.
 // Draft 1.52, 9 Dec 2026 (Khairul): applications may also have the status offered (statuses: new, shortlisted, interview, offered, hired, rejected).
 // Draft 1.51, 9 Dec 2026 (Khairul): applicationForms/{id} (the editable application form): HR and Directors read; server writes only.
@@ -2857,7 +2858,8 @@ service cloud.firestore {
     match /applicationSettings/{id} {
       allow read: if hrOrDir();
       allow create, update: if hrOrDir() && id == 'rejectEmail'
-        && request.resource.data.keys().hasOnly(['subject', 'body', 'enabled', 'updatedAt', 'updatedBy', 'updatedByName'])
+        && request.resource.data.keys().hasOnly(['subject', 'body', 'enabled', 'signature', 'updatedAt', 'updatedBy', 'updatedByName'])
+        && request.resource.data.get('signature', '') is string && request.resource.data.get('signature', '').size() <= 400000
         && request.resource.data.enabled is bool
         && sMax(request.resource.data.subject, 150) && sMax(request.resource.data.body, 3000);
       allow delete: if false;

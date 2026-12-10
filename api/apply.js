@@ -16,7 +16,7 @@ import { audienceOf } from './_audience.js';
 import { applicationDrive } from './drive.js';
 import { FILE_KINDS, FILE_MAX, FILE_MB, FILE_EXT } from '../src/lib/application-fields.js';
 import { cleanAnswers, problems, cleanForm, fileKinds, DEFAULT_FORM } from '../src/lib/application-form.js';
-import { rejectMail, validEmail } from '../src/lib/application-email.js';
+import { rejectMail, validEmail, mailHtml, signatureParts } from '../src/lib/application-email.js';
 
 class HttpError extends Error { constructor(status, message) { super(message); this.status = status; } }
 const b64 = v => Buffer.from(typeof v === 'string' ? v : JSON.stringify(v)).toString('base64url');
@@ -233,7 +233,8 @@ async function rejectEmail(req, b) {
   const s = await db.get('applicationSettings/rejectEmail');
   if (s && s.enabled === false) throw new HttpError(409, 'The rejection email is switched off in the email settings.');
   const m = rejectMail(s, a);
-  await hrScriptMail({ to: String(a.email).trim(), subject: m.subject, text: m.text });
+  const card = signatureParts(s?.signature);
+  await hrScriptMail({ to: String(a.email).trim(), subject: m.subject, text: m.text, html: mailHtml(m.text, !!card), ...(card ? { image: card } : {}) });
   await db.transaction(async (read, write) => write(`applications/${id}`, { rejectEmailAt: new Date(), rejectEmailBy: uid }, ['rejectEmailAt', 'rejectEmailBy']));
   return { sent: true };
 }

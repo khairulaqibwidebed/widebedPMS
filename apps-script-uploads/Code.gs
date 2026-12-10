@@ -32,7 +32,7 @@ function doPost(e) {
       out = { ok: true };
     } else if (body.action === 'ping') {
       // Used by HR > Applications > Email settings > "Check the connections". Only answers when the key is right; shows no secret.
-      var info = { ok: true, version: 'mail-2', project: ScriptApp.getScriptId().slice(0, 6) + '...', notifyTo: !!props.getProperty('NOTIFY_TO'), driveFolder: !!props.getProperty('ROOT_FOLDER_ID') };
+      var info = { ok: true, version: 'mail-3', project: ScriptApp.getScriptId().slice(0, 6) + '...', notifyTo: !!props.getProperty('NOTIFY_TO'), driveFolder: !!props.getProperty('ROOT_FOLDER_ID') };
       try { info.account = Session.getEffectiveUser().getEmail(); } catch (accErr) { info.account = ''; }
       try { info.mailLeft = MailApp.getRemainingDailyQuota(); } catch (mailErr) { info.mailError = String((mailErr && mailErr.message) || mailErr).slice(0, 160); }
       out = info;
@@ -48,7 +48,15 @@ function doPost(e) {
       var rec = JSON.parse(props.getProperty('APPLICANT_MAIL') || '{}');
       var used = rec.day === day ? Number(rec.n) || 0 : 0;
       if (used >= 60) throw new Error('The limit of 60 applicant emails a day is used up.');
-      MailApp.sendEmail({ to: addr, subject: subj, body: msg, name: 'Widebed HR' });
+      // The designed version, with the signature card attached inside the email (so it shows without being downloaded)
+      var mail = { to: addr, subject: subj, body: msg, name: 'Widebed HR' };
+      var html = String(body.html || '').slice(0, 30000);
+      if (html) mail.htmlBody = html;
+      var img = body.image;
+      if (html && img && /^image\/(jpeg|png)$/.test(img.type) && String(img.data || '').length <= 400000) {
+        mail.inlineImages = { card: Utilities.newBlob(Utilities.base64Decode(img.data), img.type, 'signature') };
+      }
+      MailApp.sendEmail(mail);
       props.setProperty('APPLICANT_MAIL', JSON.stringify({ day: day, n: used + 1 }));
       out = { ok: true };
     } else if (body.action === 'token') {
