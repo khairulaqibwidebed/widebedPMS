@@ -19,60 +19,63 @@
     </div>
 
     <!-- 2 Dec 2026: assigned cleanings, full width -->
-    <section class="card mc-sec mc-top">
-      <div class="mc-head"><h2>Assigned cleanings</h2><span class="mc-count" v-if="todo.length">{{ todo.length }}</span></div>
-      <div class="mc-empty" v-if="!todo.length">Nothing assigned to you right now.</div>
-      <article class="mc-task" v-for="r in todo" :key="r.id" :class="{ late: r.date < today, now: r.date === today }">
-        <div class="mc-date" aria-hidden="true">
+    <section class="card myc-sec myc-top">
+      <div class="myc-head"><h2>Assigned cleanings</h2><span class="myc-count" v-if="todo.length">{{ todo.length }}</span></div>
+      <div class="myc-empty" v-if="!todo.length">Nothing assigned to you right now.</div>
+      <article class="myc-task" v-for="r in todo" :key="r.id" :class="{ late: r.date < today, now: r.date === today }">
+        <div class="myc-date" aria-hidden="true">
           <span>{{ r.date === today ? 'Today' : weekday(r.date) }}</span><b>{{ +r.date.slice(8, 10) }}</b><small>{{ monthShort(r.date) }}</small>
         </div>
-        <div class="mc-body">
-          <div class="mc-unit">{{ r.unitCode }} <span class="mc-soft">· {{ r.propertyName }}</span></div>
-          <div class="mc-when">
+        <div class="myc-body">
+          <div class="myc-unit">{{ r.unitCode }} <span class="myc-soft">· {{ r.propertyName }}</span></div>
+          <div class="myc-when">
             {{ (r.date === today ? 'Today' : dayLabel(r.date)) + ', ' + r.slotLabel + (r.slotTime ? ' · ' + r.slotTime : '') }}
             <span class="pill red" v-if="r.date < today">Past day</span>
           </div>
-          <div class="mc-tags">
+          <div class="myc-tags">
             <span class="pill">{{ r.typeLabel }}</span>
             <span class="pill">{{ (r.points || 0) + ' points' }}</span>
             <span class="pill green" v-if="r.payMethod === 'qr' || r.payMethod === 'bank'">{{ r.payMethod === 'bank' ? 'Bank transfer' : 'QR' }}, already paid</span>
             <span class="pill amber" v-else-if="r.payMethod === 'cash'">{{ 'Collect ' + money(r.amount) + ' cash' }}</span>
           </div>
-          <div class="mc-tenant">{{ r.tenantName }}<template v-if="r.phone"> · <a :href="'tel:' + r.phone">{{ r.phone }}</a></template></div>
-          <div class="mc-notes" v-if="r.notes">{{ r.notes }}</div>
+          <div class="myc-tenant">{{ r.tenantName }}<template v-if="r.phone"> · <a :href="'tel:' + r.phone">{{ r.phone }}</a></template></div>
+          <div class="myc-notes" v-if="r.notes">{{ r.notes }}</div>
         </div>
-        <div class="mc-act">
+        <div class="myc-act">
           <button type="button" class="btn btn-primary" @click="doneFor = { r, note: '', error: '', photos: 0, photoLink: '' }">Mark done</button>
         </div>
       </article>
     </section>
 
-    <div class="mc-grid">
-      <div class="mc-main">
+    <!-- 10 Dec 2026: every check-out at their properties, whoever it is assigned to -->
+    <CheckoutList class="myc-top" />
 
-        <section class="card mc-sec">
-          <div class="mc-head"><h2>Done recently</h2></div>
-          <div class="mc-empty" v-if="!doneList.length">No cleanings done yet.</div>
-          <div class="mc-done" v-for="r in doneList" :key="r.id">
-            <span class="mc-done-d">{{ dayLabel(r.date) }}</span>
-            <span class="mc-done-u"><b>{{ r.unitCode }}</b> <span class="mc-soft">{{ r.typeLabel }}</span></span>
-            <b class="mc-plus">{{ '+' + (r.points || 0) }}</b>
+    <div class="myc-grid">
+      <div class="myc-main">
+
+        <section class="card myc-sec">
+          <div class="myc-head"><h2>Done recently</h2></div>
+          <div class="myc-empty" v-if="!doneList.length">No cleanings done yet.</div>
+          <div class="myc-done" v-for="r in doneList" :key="r.id">
+            <span class="myc-done-d">{{ dayLabel(r.date) }}</span>
+            <span class="myc-done-u"><b>{{ r.unitCode }}</b> <span class="myc-soft">{{ r.typeLabel }}</span></span>
+            <b class="myc-plus">{{ '+' + (r.points || 0) }}</b>
           </div>
         </section>
       </div>
 
-      <section class="card mc-sec mc-week">
-        <div class="mc-head"><h2>My duty</h2><span class="mc-soft mc-small">Next 7 days</span></div>
-        <div class="mc-strip" role="tablist" aria-label="Day">
-          <button v-for="d in days" :key="d" type="button" role="tab" class="mc-chip" :class="{ on: d === dutyDay, off: !dutyOn(d).length }"
+      <section class="card myc-sec myc-week">
+        <div class="myc-head"><h2>My duty</h2><span class="myc-soft myc-small">Next 7 days</span></div>
+        <div class="myc-strip" role="tablist" aria-label="Day">
+          <button v-for="d in days" :key="d" type="button" role="tab" class="myc-chip" :class="{ on: d === dutyDay, off: !dutyOn(d).length }"
             :aria-selected="String(d === dutyDay)" @click="dutyDay = d">
             <span>{{ d === today ? 'Today' : weekday(d) }}</span><b>{{ +d.slice(8, 10) }}</b>
             <i :title="dutyOn(d).length ? dutyOn(d).length + ' places' : 'Off'">{{ dutyOn(d).length || '–' }}</i>
           </button>
         </div>
-        <div class="mc-dayname">{{ (dutyDay === today ? 'Today, ' : '') + dayLabel(dutyDay) }}</div>
-        <div class="mc-empty" v-if="!dutyOn(dutyDay).length">Off, no duty this day.</div>
-        <ul class="mc-places" v-else>
+        <div class="myc-dayname">{{ (dutyDay === today ? 'Today, ' : '') + dayLabel(dutyDay) }}</div>
+        <div class="myc-empty" v-if="!dutyOn(dutyDay).length">Off, no duty this day.</div>
+        <ul class="myc-places" v-else>
           <li v-for="(e, i) in dutyOn(dutyDay)" :key="i"><span>{{ e.propertyName }}</span><span class="pill">{{ shiftLabel(e.shift) }}</span></li>
         </ul>
       </section>
@@ -85,7 +88,7 @@
           <div>
             <h2 id="hkDoneTitle">Mark as done</h2>
             <div class="dn-sub"><b>{{ doneFor.r.unitCode }}</b> · {{ doneFor.r.propertyName }}</div>
-            <div class="dn-sub mc-soft">{{ dayLabel(doneFor.r.date) + ', ' + doneFor.r.slotLabel + ' · ' + doneFor.r.typeLabel }}</div>
+            <div class="dn-sub myc-soft">{{ dayLabel(doneFor.r.date) + ', ' + doneFor.r.slotLabel + ' · ' + doneFor.r.typeLabel }}</div>
           </div>
           <span class="pill green">{{ '+' + (doneFor.r.points || 0) + ' points' }}</span>
         </div>
@@ -134,12 +137,13 @@ import { friendlyError } from '@/lib/finance-data.js';
 import { toast } from '@/lib/toast.js';
 import { loadHkConfig, loadRoster, markDone, pointsByPerson, myDay, addDays, dayLabel } from '@/lib/cleaning.js';
 import DriveFiles from '@/components/DriveFiles.vue';
+import CheckoutList from '@/pages/Operations/housekeeping/CheckoutList.vue';
 
 const me = useSession();
 const prevMonth = ym => { const [y, m] = ym.split('-').map(Number); return m === 1 ? `${y - 1}-12` : `${y}-${String(m - 1).padStart(2, '0')}`; };
 
 export default {
-  components: { DriveFiles },
+  components: { DriveFiles, CheckoutList },
   mixins: [liveMixin],
   data() {
     const today = myDay();
@@ -185,62 +189,62 @@ export default {
 <style scoped>
 /* 2 Dec 2026 (redesign): theme colours only */
 .kpis.k3 { grid-template-columns: repeat(3, minmax(0,1fr)); }
-.mc-soft { color: var(--text-2); }
-.mc-small { font-size: 13px; }
-.mc-grid { display: grid; grid-template-columns: minmax(0, 1fr) min(360px, 38%); gap: 16px; align-items: start; }
-.mc-main { min-width: 0; }
-.mc-sec { margin-bottom: 16px; }
-.mc-top { margin-bottom: 1.5rem; }
-.mc-head { display: flex; align-items: center; gap: 8px; margin-bottom: 12px; }
-.mc-head h2 { font-size: 16px; margin: 0; }
-.mc-head .mc-small { margin-left: auto; }
-.mc-count { min-width: 22px; padding: 1px 8px; border-radius: 999px; background: var(--head, #eef0f2); color: var(--text-2); font-size: 12px; font-weight: 700; text-align: center; }
-.mc-empty { padding: 18px; border: 1px dashed var(--border); border-radius: 10px; color: var(--text-2); font-size: 14px; text-align: center; }
+.myc-soft { color: var(--text-2); }
+.myc-small { font-size: 13px; }
+.myc-grid { display: grid; grid-template-columns: minmax(0, 1fr) min(360px, 38%); gap: 16px; align-items: start; }
+.myc-main { min-width: 0; }
+.myc-sec { margin-bottom: 16px; }
+.myc-top { margin-bottom: 1.5rem; }
+.myc-head { display: flex; align-items: center; gap: 8px; margin-bottom: 12px; }
+.myc-head h2 { font-size: 16px; margin: 0; }
+.myc-head .myc-small { margin-left: auto; }
+.myc-count { min-width: 22px; padding: 1px 8px; border-radius: 999px; background: var(--head, #eef0f2); color: var(--text-2); font-size: 12px; font-weight: 700; text-align: center; }
+.myc-empty { padding: 18px; border: 1px dashed var(--border); border-radius: 10px; color: var(--text-2); font-size: 14px; text-align: center; }
 
 /* Cleanings to do */
-.mc-task { display: grid; grid-template-columns: 64px minmax(0, 1fr) auto; gap: 16px; align-items: center; padding: 16px; border: 1px solid var(--border); border-left: 3px solid var(--border);
+.myc-task { display: grid; grid-template-columns: 64px minmax(0, 1fr) auto; gap: 16px; align-items: center; padding: 16px; border: 1px solid var(--border); border-left: 3px solid var(--border);
   border-radius: 12px; margin-bottom: 10px; transition: box-shadow .15s ease; }
-.mc-task:hover { box-shadow: 0 4px 14px rgba(0,0,0,.05); }
-.mc-task.now { border-left-color: var(--accent); }
-.mc-task.late { border-left-color: var(--red); }
-.mc-date { display: flex; flex-direction: column; align-items: center; justify-content: center; height: 64px; border-radius: 10px; background: var(--head, #f3f4f6); line-height: 1.1; }
-.mc-date span, .mc-date small { font-size: 11px; color: var(--text-2); }
-.mc-date b { font-size: 22px; }
-.mc-task.now .mc-date { background: var(--accent-soft); color: var(--accent); }
-.mc-task.now .mc-date span, .mc-task.now .mc-date small { color: var(--accent); }
-.mc-body { min-width: 0; display: grid; gap: 5px; }
-.mc-unit { font-size: 15px; font-weight: 700; overflow-wrap: anywhere; }
-.mc-unit .mc-soft { font-weight: 400; }
-.mc-when { font-size: 14px; display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
-.mc-tags { display: flex; gap: 6px; flex-wrap: wrap; }
-.mc-tenant { font-size: 13px; color: var(--text-2); }
-.mc-notes { font-size: 13px; padding: 8px 10px; border-radius: 8px; background: var(--head, #f6f7f9); white-space: pre-line; overflow-wrap: anywhere; }
+.myc-task:hover { box-shadow: 0 4px 14px rgba(0,0,0,.05); }
+.myc-task.now { border-left-color: var(--accent); }
+.myc-task.late { border-left-color: var(--red); }
+.myc-date { display: flex; flex-direction: column; align-items: center; justify-content: center; height: 64px; border-radius: 10px; background: var(--head, #f3f4f6); line-height: 1.1; }
+.myc-date span, .myc-date small { font-size: 11px; color: var(--text-2); }
+.myc-date b { font-size: 22px; }
+.myc-task.now .myc-date { background: var(--accent-soft); color: var(--accent); }
+.myc-task.now .myc-date span, .myc-task.now .myc-date small { color: var(--accent); }
+.myc-body { min-width: 0; display: grid; gap: 5px; }
+.myc-unit { font-size: 15px; font-weight: 700; overflow-wrap: anywhere; }
+.myc-unit .myc-soft { font-weight: 400; }
+.myc-when { font-size: 14px; display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
+.myc-tags { display: flex; gap: 6px; flex-wrap: wrap; }
+.myc-tenant { font-size: 13px; color: var(--text-2); }
+.myc-notes { font-size: 13px; padding: 8px 10px; border-radius: 8px; background: var(--head, #f6f7f9); white-space: pre-line; overflow-wrap: anywhere; }
 
 /* Done recently */
-.mc-done { display: grid; grid-template-columns: 110px minmax(0, 1fr) auto; gap: 12px; align-items: center; padding: 10px 0; border-bottom: 1px solid var(--border); font-size: 14px; }
-.mc-done:last-child { border-bottom: 0; }
-.mc-done-d { color: var(--text-2); font-size: 13px; }
-.mc-done-u { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.mc-plus { color: var(--green); }
+.myc-done { display: grid; grid-template-columns: 110px minmax(0, 1fr) auto; gap: 12px; align-items: center; padding: 10px 0; border-bottom: 1px solid var(--border); font-size: 14px; }
+.myc-done:last-child { border-bottom: 0; }
+.myc-done-d { color: var(--text-2); font-size: 13px; }
+.myc-done-u { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.myc-plus { color: var(--green); }
 
 /* My duty: day strip + the chosen day's places */
-.mc-week { position: sticky; top: 16px; }
-.mc-strip { display: grid; grid-template-columns: repeat(7, minmax(0, 1fr)); gap: 4px; margin-bottom: 14px; }
-.mc-chip { display: flex; flex-direction: column; align-items: center; gap: 2px; padding: 8px 0; border: 1px solid var(--border); border-radius: 10px; background: var(--surface, #fff);
+.myc-week { position: sticky; top: 16px; }
+.myc-strip { display: grid; grid-template-columns: repeat(7, minmax(0, 1fr)); gap: 4px; margin-bottom: 14px; }
+.myc-chip { display: flex; flex-direction: column; align-items: center; gap: 2px; padding: 8px 0; border: 1px solid var(--border); border-radius: 10px; background: var(--surface, #fff);
   font: inherit; color: var(--text); cursor: pointer; transition: background .15s ease, border-color .15s ease; }
-.mc-chip span { font-size: 10px; color: var(--text-2); }
-.mc-chip b { font-size: 16px; }
-.mc-chip i { font-style: normal; font-size: 11px; font-weight: 600; color: var(--accent); }
-.mc-chip.off i { color: var(--muted, #9aa0a6); }
-.mc-chip:hover { border-color: var(--accent); }
-.mc-chip.on { background: var(--accent); border-color: var(--accent); color: #fff; }
-.mc-chip.on span, .mc-chip.on i { color: #fff; }
-.mc-dayname { font-size: 13px; font-weight: 700; margin-bottom: 8px; }
-.mc-places { list-style: none; margin: 0; padding: 0; }
-.mc-places li { display: flex; justify-content: space-between; align-items: center; gap: 10px; padding: 9px 0; border-bottom: 1px solid var(--border); font-size: 14px; }
-.mc-places li:last-child { border-bottom: 0; }
-.mc-places li > span:first-child { min-width: 0; overflow-wrap: anywhere; }
-.mc-places .pill { flex: none; }
+.myc-chip span { font-size: 10px; color: var(--text-2); }
+.myc-chip b { font-size: 16px; }
+.myc-chip i { font-style: normal; font-size: 11px; font-weight: 600; color: var(--accent); }
+.myc-chip.off i { color: var(--muted, #9aa0a6); }
+.myc-chip:hover { border-color: var(--accent); }
+.myc-chip.on { background: var(--accent); border-color: var(--accent); color: #fff; }
+.myc-chip.on span, .myc-chip.on i { color: #fff; }
+.myc-dayname { font-size: 13px; font-weight: 700; margin-bottom: 8px; }
+.myc-places { list-style: none; margin: 0; padding: 0; }
+.myc-places li { display: flex; justify-content: space-between; align-items: center; gap: 10px; padding: 9px 0; border-bottom: 1px solid var(--border); font-size: 14px; }
+.myc-places li:last-child { border-bottom: 0; }
+.myc-places li > span:first-child { min-width: 0; overflow-wrap: anywhere; }
+.myc-places .pill { flex: none; }
 /* Mark done popup (2 Dec 2026) */
 .dn { max-width: 600px; }
 .dn-head { display: flex; justify-content: space-between; align-items: flex-start; gap: 12px; padding-bottom: 14px; margin-bottom: 4px; border-bottom: 1px solid var(--border); }
@@ -262,17 +266,17 @@ export default {
 .hk-soft { color: var(--text-2); }
 
 @media (max-width: 980px) {
-  .mc-grid { grid-template-columns: 1fr; }
-  .mc-week { position: static; order: -1; }
+  .myc-grid { grid-template-columns: 1fr; }
+  .myc-week { position: static; order: -1; }
 }
 @media (max-width: 600px) {
   .kpis.k3 > .kpi:nth-child(3) { grid-column: 1 / -1; }
-  .mc-task { grid-template-columns: 56px minmax(0, 1fr); padding: 14px; gap: 12px; }
-  .mc-date { height: 56px; }
-  .mc-act { grid-column: 1 / -1; }
-  .mc-act .btn { width: 100%; }
-  .mc-done { grid-template-columns: 1fr auto; }
-  .mc-done-d { grid-column: 1 / -1; }
+  .myc-task { grid-template-columns: 56px minmax(0, 1fr); padding: 14px; gap: 12px; }
+  .myc-date { height: 56px; }
+  .myc-act { grid-column: 1 / -1; }
+  .myc-act .btn { width: 100%; }
+  .myc-done { grid-template-columns: 1fr auto; }
+  .myc-done-d { grid-column: 1 / -1; }
 }
-@media (prefers-reduced-motion: reduce) { .mc-task, .mc-chip { transition: none; } }
+@media (prefers-reduced-motion: reduce) { .myc-task, .myc-chip { transition: none; } }
 </style>

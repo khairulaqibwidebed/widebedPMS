@@ -12,17 +12,17 @@
 import { createSign } from 'node:crypto';
 import { audienceOf } from './_audience.js';
 
-class HttpError extends Error { constructor(status, message) { super(message); this.status = status; } }
+export class HttpError extends Error { constructor(status, message) { super(message); this.status = status; } }
 const b64 = v => Buffer.from(typeof v === 'string' ? v : JSON.stringify(v)).toString('base64url');
 const FRESH_MS = 5 * 60 * 1000;    // only a notification written in the last 5 minutes can be pushed (no replays)
 
-function adminKey() {
+export function adminKey() {
   try { const k = JSON.parse(process.env.FIREBASE_ADMIN_JSON || ''); if (k.client_email && k.private_key && k.project_id) return k; } catch { /* below */ }
   throw new HttpError(500, 'FIREBASE_ADMIN_JSON is missing or not valid on the server.');
 }
 
 let cached = { token: '', exp: 0 };
-async function googleToken(key) {
+export async function googleToken(key) {
   if (cached.token && cached.exp > Date.now() + 60000) return cached.token;
   const now = Math.floor(Date.now() / 1000);
   const head = b64({ alg: 'RS256', typ: 'JWT' });
@@ -38,7 +38,7 @@ async function googleToken(key) {
 }
 
 // Who is calling (their uid), from their Firebase ID token
-async function caller(req) {
+export async function caller(req) {
   const m = /^Bearer (.+)$/.exec(req.headers.authorization || '');
   if (!m) throw new HttpError(401, 'Sign in again.');
   const apiKey = process.env.FIREBASE_API_KEY || process.env.VITE_FIREBASE_API_KEY;
@@ -57,24 +57,24 @@ const val = v => v == null ? null : 'stringValue' in v ? v.stringValue : 'boolea
 const plain = doc => Object.fromEntries(Object.entries(doc.fields || {}).map(([k, v]) => [k, val(v)]));
 const base = key => `https://firestore.googleapis.com/v1/projects/${key.project_id}/databases/(default)/documents`;
 
-async function getDoc(key, tok, path) {
+export async function getDoc(key, tok, path) {
   const r = await fetch(`${base(key)}/${path}`, { headers: { Authorization: `Bearer ${tok}` } });
   if (r.status === 404) return null;
   if (!r.ok) throw new HttpError(502, `Firestore refused (${r.status}).`);
   return plain(await r.json());
 }
-async function query(key, tok, collectionId, filters) {
+export async function query(key, tok, collectionId, filters) {
   const where = filters.length === 1 ? { fieldFilter: filters[0] } : { compositeFilter: { op: 'AND', filters: filters.map(f => ({ fieldFilter: f })) } };
   const r = await fetch(`${base(key)}:runQuery`, { method: 'POST', headers: { Authorization: `Bearer ${tok}`, 'Content-Type': 'application/json' },
     body: JSON.stringify({ structuredQuery: { from: [{ collectionId }], where, limit: 500 } }) });
   if (!r.ok) throw new HttpError(502, `Firestore refused (${r.status}).`);
   return (await r.json()).filter(x => x.document).map(x => ({ id: x.document.name.split('/').pop(), ...plain(x.document) }));
 }
-const eq = (field, value) => ({ field: { fieldPath: field }, op: 'EQUAL', value: typeof value === 'boolean' ? { booleanValue: value } : { stringValue: value } });
+export const eq = (field, value) => ({ field: { fieldPath: field }, op: 'EQUAL', value: typeof value === 'boolean' ? { booleanValue: value } : { stringValue: value } });
 const inList = (field, values) => ({ field: { fieldPath: field }, op: 'IN', value: { arrayValue: { values: values.map(v => ({ stringValue: v })) } } });
 
 // Every document in a collection (staff records, roles): a few hundred at most
-async function listAll(key, tok, collectionId) {
+export async function listAll(key, tok, collectionId) {
   const r = await fetch(`${base(key)}:runQuery`, { method: 'POST', headers: { Authorization: `Bearer ${tok}`, 'Content-Type': 'application/json' },
     body: JSON.stringify({ structuredQuery: { from: [{ collectionId }], limit: 1000 } }) });
   if (!r.ok) throw new HttpError(502, `Firestore refused (${r.status}).`);
