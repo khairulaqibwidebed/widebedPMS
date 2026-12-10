@@ -98,6 +98,9 @@
         <!-- 24 Nov 2026 (Khairul): the agent's commission for this booking (agentCommissions/{id}), read-only; paid on the Agents page -->
         <div class="field" v-if="comm"><label>Agent commission<FormulaInfo :steps="commSteps" heading="Commission: how it is worked out" /></label>
           <input class="input" :value="commText" disabled></div>
+        <div class="field" v-if="bk.agentName && canRentalForm"><label>Rental Submission Form</label>
+          <button type="button" class="btn btn-sm" @click="rentalForm = true">View form</button></div>
+        <RentalFormDialog v-if="rentalForm" :booking-id="booking.id" @close="rentalForm = false" />
         <div class="field"><label>Rental status</label><input class="input" v-model="bk.f.rentalStatus" :disabled="!editable"></div>
         <div class="field"><label>eZee reservation no.</label><input class="input" v-model="bk.f.ezeeReservationNo" :disabled="!editable"></div>
         <div class="field"><label>Remark</label><textarea class="input" rows="2" v-model="bk.f.remark" :disabled="!editable"></textarea></div>
@@ -312,7 +315,7 @@
 
 <script>
 import { leaseLabel } from '@/lib/lease-term.js';
-import { payCounts, withCarry, rentalOf, rentalParts } from '@/lib/booking-pay.js';
+import { payCounts, withCarry, duePaidParts, duePaidOf, isCommissionPart } from '@/lib/booking-pay.js';
 import { PILL, datesText, statusPill, kindLabel, KINDS, partsOf, billMailLink, saveBillEdit, deleteBill, noteEmailed, linesProblem } from '@/lib/utility-bills.js';
 import DriveFiles from '@/components/DriveFiles.vue';
 // Booking drawer (Portfolio › Bookings): an offline booking's details, rent summary and payments; Accounting,
@@ -333,7 +336,9 @@ import { sourcesForForms, feesForForms, sourceOptions, normSources, normFees } f
 import FileViewer from '@/components/FileViewer.vue';
 import FormulaInfo from '@/components/FormulaInfo.vue';
 import TenantPortalBox from './TenantPortalBox.vue';
-import { loadBookingLines, stepsOf, STATUS_LABEL } from '@/lib/agent-commission.js';
+import RentalFormDialog from '@/components/RentalFormDialog.vue';
+import { canMakeRentalForm } from '@/lib/rental-form.js';
+import { loadBookingLines, stepsOf, STATUS_LABEL, withCommission, hasCommissionCharge } from '@/lib/agent-commission.js';
 import { uploadForLink } from '@/lib/drive.js';
 import { loadAllBookings, guestNames, forgetBookings } from '@/lib/booking-search.js';
 import { writeBatch, deleteField } from 'firebase/firestore';
@@ -363,7 +368,7 @@ export default {
     booking: { type: Object, required: true },   // the row from the bookings list
     acc: { type: Object, required: true }
   },
-  components: { DateInput, InvoiceDialog, FileViewer, OptionPicker, DriveFiles, FormulaInfo, TenantPortalBox },
+  components: { RentalFormDialog, DateInput, InvoiceDialog, FileViewer, OptionPicker, DriveFiles, FormulaInfo, TenantPortalBox },
   emits: ['close', 'saved', 'deleted', 'patched'],
   // 4 Dec 2026 (lib/drafts.js): after a reload or update the open tab and anything typed (details, reason, cancel, end of
   // tenancy, refund) come back. Files picked for the end of tenancy are not kept. If the booking was saved by someone else
@@ -401,7 +406,7 @@ export default {
       arrival: r.arrival || '', departure: r.departure || '', rent: rm(r.longTerm ? r.monthlyRent : ''), extraNight: !!r.extraNight,
       bookingSource: r.bookingSource || '', rentalStatus: r.rentalStatus || '', ezeeReservationNo: r.ezeeReservationNo || '', remark: r.remark || '',
       monthCharges: cleanCharges(allMonthCharges(r)) };
-    return { startF: '', comm: null, commLines: [], group: null, grpAdding: false, grpQ: '', grpPicked: [], grpAll: [], grpLoading: false, grpBusy: false, PILL, billOpen: '', billEd: null, billBusy: false, billErr: '', MONTH_PAY, FEE_LABELS, sources: normSources(null), feeSet: normFees(null), tab: 'details', chargesOpen: false, mpFilter: 'all', yearsShut: {}, add: { m: '', key: '', amount: '', note: '' }, canForms: can(me, 'bookingForms.view'), invoice: null, invBusy: false, cancelling: false, cancelReason: '',
+    return { startF: '', rentalForm: false, canRentalForm: canMakeRentalForm(me), comm: null, commLines: [], group: null, grpAdding: false, grpQ: '', grpPicked: [], grpAll: [], grpLoading: false, grpBusy: false, PILL, billOpen: '', billEd: null, billBusy: false, billErr: '', MONTH_PAY, FEE_LABELS, sources: normSources(null), feeSet: normFees(null), tab: 'details', chargesOpen: false, mpFilter: 'all', yearsShut: {}, add: { m: '', key: '', amount: '', note: '' }, canForms: can(me, 'bookingForms.view'), invoice: null, invBusy: false, cancelling: false, cancelReason: '',
       terminating: false, term: { date: '', type: '', noticeDate: '', reason: '', files: [], upBusy: false, progress: 0 }, refund: { open: false, charges: '', note: '' }, bk: { ...r, f, hasPrivate: false, bills: null, reason: '', error: '', busy: false, loaded: false } };
   },
   computed: {
@@ -521,7 +526,7 @@ export default {
         const ms = leaseMonths({ arrival: f.arrival, departure: f.departure, earlyTermination: this.et, extraNight: !!f.extraNight }, rent);
         if (!ms.length) return [];
         const rows = ms.map((x, i) => ({ m: x.m, k: leaseKey(ms, i), from: x.from, to: x.to, label: x.label, paid: 0, due: x.rent, extra: 0, charges: [] }));   // 27 Nov 2026: k = this month's own key (two lease months can start in one calendar month)
-        b.payments.filter(payCounts).forEach(x => rentalParts(x).forEach(p => { rows[leaseSlot(ms, p.m)].paid += p.amount; }));   // Checked only, Rental part only; 24 Nov 2026: each Rental line in its own month
+        b.payments.filter(payCounts).forEach(x => duePaidParts(x).forEach(p => { rows[leaseSlot(ms, p.m)].paid += p.amount; }));   // Checked only, Rental part only; 24 Nov 2026: each Rental line in its own month
         Object.entries(f.monthCharges || {}).sort(([p], [q]) => p.localeCompare(q)).forEach(([m, list]) => (list || []).forEach((x, j) => {
           const r = rows[leaseSlot(ms, m)]; r.extra += Number(x.amount) || 0; r.charges.push({ m, j, x });
         }));
@@ -532,7 +537,7 @@ export default {
       for (let i = 0; i < 48; i++, mo++) {
         if (mo > 12) { mo = 1; y++; }
         const m = `${y}-${String(mo).padStart(2, '0')}`; if (m > last) break;
-        const paid = b.payments.filter(x => payCounts(x) && (long || i === 0)).reduce((s, x) => s + (long ? rentalParts(x).filter(p => p.m === m).reduce((a, p) => a + p.amount, 0) : rentalOf(x)), 0);   // 24 Nov 2026: per Rental line   // Checked only (19 Nov 2026); Rental part only (23 Nov 2026)
+        const paid = b.payments.filter(x => payCounts(x) && (long || i === 0)).reduce((s, x) => s + (long ? duePaidParts(x).filter(p => p.m === m).reduce((a, p) => a + p.amount, 0) : duePaidOf(x)), 0);   // 24 Nov 2026: per Rental line   // Checked only (19 Nov 2026); Rental part only (23 Nov 2026)
         let due = long ? rent : (i === 0 ? rental : 0);
         // 20 Nov 2026: terminated early with notice: the last part month is rent / 30 x days (sudden: in full)
         if (long && m === last && this.et?.type === 'notice') { const d = partDays(f.arrival, f.departure); if (d > 0) due = Math.round(rent / 30 * d * 100) / 100; }
@@ -563,10 +568,10 @@ export default {
     calShown() { const f = this.mpFilter; return f === 'all' ? this.cal : f === 'charges' ? this.cal.filter(c => c.extra > 0) : this.cal.filter(c => c.status === f); },
     extraTotal() { return this.cal.reduce((a, c) => a + c.extra, 0); },
     chargesChanged() { return JSON.stringify(cleanCharges(this.bk.f.monthCharges)) !== JSON.stringify(cleanCharges(allMonthCharges(this.bk))); },
-    totalPaid() { return (this.bk.payments || []).filter(payCounts).reduce((a, x) => a + rentalOf(x), 0); },
+    totalPaid() { return (this.bk.payments || []).filter(payCounts).reduce((a, x) => a + duePaidOf(x), 0); },
     // 24 Nov 2026 (Khairul): Charges payments, shown on their own (lib/utility-bills.js partsOf); Checked ones are paid
     // 24 Nov 2026: one row per Charges line (a payment may have several)
-    chargePays() { return (this.bk.payments || []).flatMap(p => (Array.isArray(p.parts) ? p.parts : []).map((x, j) => ({ x, j })).filter(({ x }) => x.type === 'charges' && Number(x.amount) > 0).map(({ x, j }) => ({ id: `${p.id}-${j}`, date: p.date, status: p.status, amount: Number(x.amount) || 0, note: x.note || p.purpose || '' }))).sort((a, b) => String(a.date).localeCompare(String(b.date))); },
+    chargePays() { return (this.bk.payments || []).flatMap(p => (Array.isArray(p.parts) ? p.parts : []).map((x, j) => ({ x, j })).filter(({ x }) => x.type === 'charges' && Number(x.amount) > 0 && !isCommissionPart(x)).map(({ x, j }) => ({ id: `${p.id}-${j}`, date: p.date, status: p.status, amount: Number(x.amount) || 0, note: x.note || p.purpose || '' }))).sort((a, b) => String(a.date).localeCompare(String(b.date))); },
     chargesPaid() { return this.chargePays.filter(payCounts).reduce((a, x) => a + x.amount, 0); },
     totalChecked() { return (this.bk.payments || []).filter(payCounts).reduce((a, x) => a + (Number(x.amount) || 0), 0); },
     // 23 Nov 2026: utility bills. Edit as today: Accounting (finance edit ticks), Directors and the Booking forms tick (rules Draft 1.03)
@@ -927,6 +932,10 @@ export default {
       const main = { arrival: f.arrival, departure: f.departure, nights, longTerm, extraNight: longTerm && !!f.extraNight, monthlyRent: longTerm ? c(f.rent) : 0,
         bookingSource: String(f.bookingSource || '').trim(), rentalStatus: f.rentalStatus.trim(), ezeeReservationNo: f.ezeeReservationNo.trim(), remark: f.remark.trim(),
         monthCharges: cleanCharges(f.monthCharges) };
+      // 10 Dec 2026: new dates move the agent commission charges with the months (only a booking that has them)
+      if ((f.arrival !== b.arrival || f.departure !== b.departure) && hasCommissionCharge(main.monthCharges)) {
+        main.monthCharges = cleanCharges(withCommission(main.monthCharges, { ...b, arrival: f.arrival, departure: f.departure, extraNight: main.extraNight, monthlyRent: main.monthlyRent }, b.agentCommission));
+      }
       // monthCharges is compared as text; the audit log keeps a short summary ("2026-03: Cleaning fees 80.00")
       const sum = mc => Object.entries(mc || {}).map(([m, l]) => `${m}: ${l.map(x => `${chargeLabel(x)} ${(+x.amount).toFixed(2)}`).join(', ')}`).join('; ');
       // An older booking's deposit and fee fields count as month charges (allMonthCharges), so moving them is not a change on its own

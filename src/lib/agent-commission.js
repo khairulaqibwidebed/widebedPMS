@@ -21,7 +21,7 @@ import { db } from '@/lib/firebase.js';
 import { audit } from '@/lib/finance-data.js';
 import { sourcesForForms, isAgentSource } from '@/lib/booking-settings.js';
 import { can, dirLike } from '@/lib/access.js';
-import { leaseMonths } from '@/lib/booking-invoice.js';
+import { leaseMonths, addInto } from '@/lib/booking-invoice.js';
 
 // Who marks a commission paid: Accounting (finance edit ticks, as finEdit() in the rules) and Directors. Undo: Directors.
 export const canPayCommission = me => dirLike(me) || ['ezeeUpload.edit', 'expenses.edit', 'monthEnd.edit', 'invoices.edit', 'offlinePayments.edit'].some(p => can(me, p));
@@ -53,6 +53,23 @@ export const commHint = (rentType, nights) => (!commissionRequired(rentType, nig
 export function commissionMonths(b) {
   const months = leaseMonths(b, b.monthlyRent).map((m, i) => ({ no: i + 1, from: m.from, days: m.days })).filter(m => !m.days);
   return !months.length && b.earlyTermination?.type === 'sudden' ? [{ no: 1, from: b.arrival || '', days: 0 }] : months;
+}
+
+// 10 Dec 2026 (Khairul): the tenant pays rent + commission. The commission is a month charge on the booking (not rent, so the
+// owner's figures don't change): on every full month of a Monthly rental, otherwise once on the check-in month.
+// Returns monthCharges with the commission charges made again from `amount` (0 = taken off).
+export const CHARGE_KEY = 'agentCommission';
+export const hasCommissionCharge = charges => Object.values(charges || {}).some(l => (l || []).some(c => c.key === CHARGE_KEY));
+export function withCommission(charges, b, amount) {
+  const out = {};
+  Object.entries(charges || {}).forEach(([m, l]) => { const rest = (l || []).filter(c => c.key !== CHARGE_KEY); if (rest.length) out[m] = rest; });
+  if (!(Number(amount) > 0) || !b.arrival) return out;
+  const months = b.rentType === 'Monthly' ? commissionMonths(b) : [];
+  (months.length ? months.map(m => m.from) : [b.arrival]).forEach(from => {
+    const m = String(from).slice(0, 7);
+    out[m] = addInto(out[m], { key: CHARGE_KEY, label: 'Agent commission', amount: r2(amount) });
+  });
+  return out;
 }
 
 const lineIdOf = (bookingId, monthNo) => (monthNo ? `${bookingId}_${monthNo}` : bookingId);

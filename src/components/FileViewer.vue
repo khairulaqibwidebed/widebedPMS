@@ -1,8 +1,8 @@
 <template>
   <Teleport to="body">
-    <div class="modal-back fv-back" v-if="file" @click.self="close" v-esc="close">
+    <div class="modal-back fv-back" :class="{ top: file.local }" v-if="file" @click.self="close" v-esc="close">
       <div class="modal vwr" role="dialog" :aria-label="file.name">
-        <div class="vwr-head"><b>{{ file.name }}</b><span><a class="btn" v-if="file.url" :href="file.url" target="_blank" rel="noopener">Open in Drive</a> <button type="button" class="btn" v-if="file.download && src" :disabled="saving" @click="save">{{ saving ? 'Downloading…' : 'Download' }}</button> <button type="button" class="btn" @click="close">Close</button></span></div>
+        <div class="vwr-head"><b>{{ file.name }}</b><span><a class="btn" v-if="file.url" :href="file.url" target="_blank" rel="noopener">Open in Drive</a> <button type="button" class="btn" v-if="(file.download || file.local) && src" :disabled="saving" @click="save">{{ saving ? 'Downloading…' : 'Download' }}</button> <button type="button" class="btn" @click="close">Close</button></span></div>
         <div class="vwr-body">
           <p class="help loading-line" v-if="loading">Loading…</p>
           <div class="notice error" v-else-if="error">{{ error }}</div>
@@ -40,9 +40,16 @@ export default {
       } catch (e) { this.error = f.url ? `${e.message} Use Open in Drive.` : e.message; }
       if (this.seq === seq) this.loading = false;
     },
+    // 10 Dec 2026: a file made here in the browser (a PDF not saved anywhere): shown from memory, downloaded as is
+    openLocal(blob, name) {
+      this.close();
+      this.file = { name, local: true }; this.src = URL.createObjectURL(blob); this.error = ''; this.loading = false;
+      this.type = blob.type === 'application/pdf' ? 'pdf' : this.guess(name);
+    },
     // The screen shows a resized copy of a photo, so Download fetches the original
     async save() {
       const f = this.file;
+      if (f.local) { const a = document.createElement('a'); a.href = this.src; a.download = f.name; a.click(); return; }
       this.saving = true;
       try { await downloadFile(f.kind, f.id || driveId(f.url), f.name, f.recordId || ''); } catch (e) { toast(e.message); }
       this.saving = false;
@@ -54,6 +61,7 @@ export default {
 </script>
 
 <style scoped>
+.fv-back.top { z-index: 1300; }   /* over the popup that made the file */
 .vwr { max-width: 960px; width: 100%; padding: 14px 18px; }
 .vwr-head { display: flex; justify-content: space-between; align-items: center; gap: 12px; margin-bottom: 10px; }
 .vwr-body { display: flex; justify-content: center; align-items: center; min-height: 200px; }

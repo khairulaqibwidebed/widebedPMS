@@ -1,7 +1,7 @@
 // Portfolio (Owners, Properties, Bookings): every Firestore read and write the Portfolio pages make, plus the
 // constants and small helpers they share. The pages and drawers keep only screen logic and form checks.
 // Moved out of the old single pages/Portfolio/Portfolio.vue on 4 Nov 2026; the reads and writes are unchanged.
-import { payCounts, rentalOf, rentalParts } from '@/lib/booking-pay.js';
+import { payCounts, duePaidOf, duePaidParts } from '@/lib/booking-pay.js';
 import { loadBills } from '@/lib/utility-bills.js';
 import { markRaw } from 'vue';
 import { setDoc, collection, doc, getDoc, getDocs, query, where, orderBy, limit, startAfter, writeBatch, updateDoc, arrayUnion, arrayRemove, serverTimestamp, deleteField } from 'firebase/firestore';
@@ -18,11 +18,11 @@ import { cached, clearCache, patchCache, keepFresh, TTL } from '@/lib/cache.js';
 import { propertyFields, normState, stateFor, rememberStates } from '@/lib/states.js';
 import { scoped, scopedOrBlank, getScoped, myProperties, giveMeProperties } from '@/lib/property-scope.js';
 import { useSession } from '@/stores/session.js';
-import { can } from '@/lib/access.js';
+import { can, dirLike } from '@/lib/access.js';
 import { guestContact } from '@/lib/offline.js';
 import { ownersFull } from '@/lib/portfolio-access.js';
 import { loadSharedVersions, forgetShared, mergeVersions, sharedList } from '@/lib/shared-rates.js';
-import { loadBookingLines, writeChanges, agentSource } from '@/lib/agent-commission.js';
+import { loadBookingLines, writeChanges, agentSource, withCommission, hasCommissionCharge } from '@/lib/agent-commission.js';
 
 // ---------- constants ----------
 export const MONTH_PAY = { paid: { label: 'Paid', cls: 'green' }, part: { label: 'Part paid', cls: 'amber' }, unpaid: { label: 'Unpaid', cls: 'red' } };
@@ -318,10 +318,10 @@ export async function hasRefs(list, id) {
 // A booking with linked payments none of which is Checked yet shows 0 paid (not the older booking amount).
 function addPay(paid, pays, x) {
   if (!x.bookingId) return;
-  const amt = payCounts(x) ? rentalOf(x) : 0;   // 23 Nov 2026: only the Rental part of a Rental + Utilities payment
+  const amt = payCounts(x) ? duePaidOf(x) : 0;   // 23 Nov 2026: only the Rental part of a Rental + Utilities payment
   paid[x.bookingId] = (paid[x.bookingId] || 0) + amt;
   // 24 Nov 2026: a payment with several Rental lines counts each in its own month
-  if (amt) rentalParts(x).filter(p => p.amount).forEach(p => (pays[x.bookingId] ||= []).push({ date: x.date || '', month: p.m, amount: p.amount }));
+  if (amt) duePaidParts(x).filter(p => p.amount).forEach(p => (pays[x.bookingId] ||= []).push({ date: x.date || '', month: p.m, amount: p.amount }));
 }
 export async function loadOfflineBookings(propertyId) {
   const col = collection(db, 'offlineBookings');
@@ -438,6 +438,10 @@ export async function setBookingCancelled(me, b, cancel, reason) {
 const nightsBetween = (a, d) => Math.max(1, Math.round((Date.parse(d) - Date.parse(a)) / 86400000));
 // 10 Dec 2026: only typed commission lines move with the stay; older % lines are left as before
 async function followStay(batch, me, after, reason) {
+  // The tenant's commission charges follow too, when this person may edit bookings (the Early termination tick alone can't)
+  if (hasCommissionCharge(after.monthCharges) && (dirLike(me) || can(me, 'bookings.edit'))) {
+    batch.update(doc(db, 'offlineBookings', after.id), { monthCharges: withCommission(after.monthCharges, after, after.agentCommission), updatedAt: serverTimestamp(), updatedBy: me.user.uid });
+  }
   const lines = after.agentId ? (await loadBookingLines(after.id)).filter(l => l.manual) : [];
   if (lines.length) writeChanges(batch, me, lines, after, { reason });
 }

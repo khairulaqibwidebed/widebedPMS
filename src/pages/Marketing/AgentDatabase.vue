@@ -119,41 +119,51 @@
             <p class="help" v-if="drawer.linesLoading">Loading…</p>
             <p class="help" v-else-if="drawer.linesError">{{ drawer.linesError }}</p>
             <template v-else>
-            <div class="ag-rates">
-              <div class="ag-rate"><span>Unpaid</span><b>{{ rm(drawer.sum.unpaid) }}</b><span class="muted small">{{ `${drawer.sum.nUnpaid} payment${drawer.sum.nUnpaid === 1 ? '' : 's'}` }}</span></div>
-              <div class="ag-rate"><span>Paid</span><b>{{ rm(drawer.sum.paid) }}</b><span class="muted small">{{ `${drawer.sum.nPaid} payment${drawer.sum.nPaid === 1 ? '' : 's'}` }}</span></div>
-            </div>
-            <div class="pills ag-cfilter" role="group" aria-label="Filter commissions">
-              <button type="button" class="pill-btn" v-for="t in lineFilters" :key="t.id" :class="{ on: drawer.cFilter === t.id }" :aria-pressed="String(drawer.cFilter === t.id)" @click="drawer.cFilter = t.id">{{ `${t.label} · ${t.n}` }}</button>
+            <!-- 10 Dec 2026 (Khairul, layout B): totals and filters on one line, then one collapsible card per booking -->
+            <div class="cm-top">
+              <div class="cm-totals">
+                <div><span>Unpaid</span><b>{{ rm(drawer.sum.unpaid) }}</b></div>
+                <div><span>Paid</span><b class="cm-quiet">{{ rm(drawer.sum.paid) }}</b></div>
+                <FormulaInfo :steps="RULE_STEPS" heading="Commission: how it is worked out" note="The amount is kept on each line, so later changes never change a paid one." />
+              </div>
+              <div class="pills cm-filter" role="group" aria-label="Filter commissions">
+                <button type="button" class="pill-btn" v-for="t in lineFilters" :key="t.id" :class="{ on: drawer.cFilter === t.id }" :aria-pressed="String(drawer.cFilter === t.id)" @click="drawer.cFilter = t.id">{{ `${t.label} · ${t.n}` }}</button>
+              </div>
             </div>
             <p class="help" v-if="!shownLines.length">{{ drawer.lines.length ? 'No commissions with this status.' : 'No bookings with this agent yet. A line is added when a booking is saved with booking source Agent and this agent picked.' }}</p>
-            <div class="table-wrap" v-else>
-              <!-- 24 Nov 2026 (Khairul): fixed column widths, so nothing shifts between agents or filters -->
-              <table class="table ag-hist-table ag-comm-table">
-                <colgroup><col style="width:22%"><col style="width:21%"><col style="width:14%"><col style="width:8%"><col style="width:14%"><col style="width:10%"><col style="width:11%"></colgroup>
-                <thead><tr><th>Booking</th><th>Stay</th><th class="ag-mid">Taken from</th><th class="ag-mid">%</th><th class="ag-mid">Commission<FormulaInfo :steps="RULE_STEPS" heading="Commission: how it is worked out" note="The amount is kept on each line, so later changes never change a paid one." /></th><th class="ag-st">Status</th><th></th></tr></thead>
-                <tbody>
-                  <tr v-for="l in shownLines" :key="l.id">
-                    <td class="ag-cut"><div class="strong">{{ l.bookingNo || l.bookingId }}</div><div class="muted small" :title="[l.unitCode, l.propertyName].filter(Boolean).join(' · ')">{{ [l.unitCode, l.propertyName].filter(Boolean).join(' · ') }}</div></td>
-                    <td class="nowrap">{{ `${dateText(l.arrival)} to ${dateText(l.departure)}` }}<div class="muted small">{{ typeLabel(l.rentType) }}</div></td>
-                    <td class="ag-mid nowrap">{{ rm(l.base) }}<div class="muted small">{{ l.rentType === 'Daily' ? 'total rental' : '1 month\'s rent' }}</div><div class="muted small" v-if="l.monthNo">{{ `Month ${l.monthNo}, from ${dateText(l.monthFrom)}` }}</div></td>
-                    <td class="ag-mid">{{ l.manual ? 'Typed' : l.rate == null ? 'Not set' : `${l.rate}%` }}</td>
-                    <td class="ag-mid nowrap"><b>{{ rm(l.amount) }}</b></td>
-                    <td class="ag-st">
-                      <span class="pill" :class="STATUS_PILL[l.status]">{{ STATUS_LABEL[l.status] || l.status }}</span>
-                      <div class="muted small" v-if="l.status === 'paid' && l.paid">{{ `${dateText(l.paid.date)} · ${rm(l.paid.amount)} · ${l.paid.bankRef}` }}</div>
-                      <div class="muted small" v-if="l.status === 'cancelled' && l.cancelReason">{{ l.cancelReason }}</div>
-                      <div class="ag-warn small" v-if="l.status === 'paid' && l.bookingChanged">{{ `Booking changed after payment${l.bookingChangeNote ? ': ' + l.bookingChangeNote : ''}` }}</div>
-                      <div class="muted small" v-if="l.status === 'unpaid' && l.lastUndo">{{ `Payment undone: ${l.lastUndo.reason}` }}</div>
-                    </td>
-                    <td class="num nowrap">
-                      <button type="button" class="btn btn-sm" v-if="canPay && l.status === 'unpaid'" @click="startPay(l)">Mark paid</button>
-                      <button type="button" class="link" v-if="l.status === 'paid' && l.paid?.slip" @click="viewSlip(l.paid.slip)">Pay slip</button>
-                      <template v-if="isDirector && l.status === 'paid'"> · <button type="button" class="link" @click="startUndo(l)">Undo</button></template>
-                    </td>
-                  </tr>
-                </tbody>
-              </table>
+            <div class="cm-card" v-for="g in cards" :key="g.id">
+              <div class="cm-head" @click="toggleCard(g.id)">
+                <button type="button" class="cm-toggle" :aria-expanded="String(isOpen(g.id))">
+                  <svg class="cm-chev" :class="{ open: isOpen(g.id) }" viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M9 6l6 6-6 6"/></svg>
+                  <span class="cm-what"><span><b>{{ g.first.bookingNo || g.id }}</b> {{ [g.first.unitCode, g.first.propertyName].filter(Boolean).join(' · ') }}</span>
+                    <span class="muted small">{{ `${dateText(g.first.arrival)} to ${dateText(g.first.departure)} · ${typeLabel(g.first.rentType)}` }}</span></span>
+                </button>
+                <div class="cm-total">
+                  <template v-if="g.monthly != null"><b>{{ rm(g.monthly) }} a month</b><span class="muted small">{{ `${rm(g.total)} total` }}</span></template>
+                  <b v-else>{{ rm(g.total) }}</b>
+                </div>
+                <span class="pill cm-count" :class="g.pill">{{ g.count }}</span>
+                <button type="button" class="btn btn-sm cm-eye" v-if="canRentalForm && g.live" @click.stop="rentalFor = g.id" aria-label="View Rental Submission Form" title="View Rental Submission Form"><svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M2 12s3.5-7 10-7 10 7 10 7-3.5 7-10 7-10-7-10-7z"/><circle cx="12" cy="12" r="3"/></svg></button>
+              </div>
+              <div v-show="isOpen(g.id)">
+                <div class="cm-line" v-for="l in g.lines" :key="l.id">
+                  <div class="cm-label">{{ monthText(l) }}
+                    <div class="muted small" v-if="!l.manual">{{ l.rate == null ? 'No % set' : `${l.rate}% of ${rm(l.base)}` }}</div></div>
+                  <b class="cm-amt">{{ rm(l.amount) }}</b>
+                  <div>
+                    <span class="pill" :class="STATUS_PILL[l.status]">{{ STATUS_LABEL[l.status] || l.status }}</span>
+                    <div class="muted small" v-if="l.status === 'paid' && l.paid">{{ `${dateText(l.paid.date)} · ${rm(l.paid.amount)} · ${l.paid.bankRef}` }}</div>
+                    <div class="muted small" v-if="l.status === 'cancelled' && l.cancelReason">{{ l.cancelReason }}</div>
+                    <div class="ag-warn small" v-if="l.status === 'paid' && l.bookingChanged">{{ `Booking changed after payment${l.bookingChangeNote ? ': ' + l.bookingChangeNote : ''}` }}</div>
+                    <div class="muted small" v-if="l.status === 'unpaid' && l.lastUndo">{{ `Payment undone: ${l.lastUndo.reason}` }}</div>
+                  </div>
+                  <div class="cm-act">
+                    <button type="button" class="btn btn-sm" v-if="canPay && l.status === 'unpaid'" @click="startPay(l)">Mark paid</button>
+                    <button type="button" class="link" v-if="l.status === 'paid' && l.paid?.slip" @click="viewSlip(l.paid.slip)">Pay slip</button>
+                    <button type="button" class="link" v-if="isDirector && l.status === 'paid'" @click="startUndo(l)">Undo</button>
+                  </div>
+                </div>
+              </div>
             </div>
             </template>
 
@@ -328,6 +338,7 @@
     </div>
 
     <FileViewer ref="viewer" />
+    <RentalFormDialog v-if="rentalFor" :booking-id="rentalFor" @close="rentalFor = ''" />
   </main>
 </template>
 
@@ -348,6 +359,8 @@ import { AGENCIES, BANKS, agencyLabel, agencyColor, loadAgents, loadBank, loadCo
 import FormulaInfo from '@/components/FormulaInfo.vue';
 import OptionPicker from '@/components/OptionPicker.vue';
 import { loadAllLines, loadAgentLines, totals, stepsOf, markPaid, undoPaid, canPayCommission, STATUS_LABEL, COMM_TYPES, todayYmd } from '@/lib/agent-commission.js';
+import RentalFormDialog from '@/components/RentalFormDialog.vue';
+import { canMakeRentalForm } from '@/lib/rental-form.js';
 import DateInput from '@/components/DateInput.vue';
 
 // 24 Nov 2026: the general rule, on the (i) of the booking commissions popup
@@ -377,7 +390,7 @@ function blankForm() {
 }
 
 export default {
-  components: { DateInput, RefreshButton, FileViewer, FormulaInfo, OptionPicker },
+  components: { RentalFormDialog, DateInput, RefreshButton, FileViewer, FormulaInfo, OptionPicker },
   // 4 Dec 2026 (lib/drafts.js): after a reload or update the open agent (and its tab) opens again, and an unsaved add or
   // edit comes back. The bank account holder and number are never kept (an edit reads them again). An edit is dropped
   // with a warning if someone saved the agent in between.
@@ -404,7 +417,7 @@ export default {
     discard() { if (this.drawer?.mode === 'edit') this.openForm(this.drawer.agent); }
   },
   data() {
-    return { VIEW_TABS, RULE_STEPS, STATUS_PILL, STATUS_LABEL, lines: null, pay: { line: null }, AGENCIES, BANKS, SIDES, branchList: [], isBD: me.role === 'branchDirector', agents: [], loading: true, busy: false, error: '', okMsg: '', filter: 'all', search: '', drawer: null, f: blankForm() };
+    return { VIEW_TABS, RULE_STEPS, STATUS_PILL, STATUS_LABEL, lines: null, openCards: {}, rentalFor: '', canRentalForm: canMakeRentalForm(me), pay: { line: null }, AGENCIES, BANKS, SIDES, branchList: [], isBD: me.role === 'branchDirector', agents: [], loading: true, busy: false, error: '', okMsg: '', filter: 'all', search: '', drawer: null, f: blankForm() };
   },
   computed: {
     canEdit() { return can(me, 'agents.edit'); },
@@ -416,6 +429,20 @@ export default {
       return [{ id: 'all', label: 'All', n: ls.length }, ...['unpaid', 'paid', 'cancelled'].map(s => ({ id: s, label: STATUS_LABEL[s], n: ls.filter(l => l.status === s).length }))];
     },
     shownLines() { const d = this.drawer; return d ? d.lines.filter(l => d.cFilter === 'all' || l.status === d.cFilter) : []; },
+    // One card per booking. The count is of all the booking's payments, whatever the filter shows
+    cards() {
+      const out = new Map();
+      this.shownLines.forEach(l => {
+        const id = l.bookingId || l.id;
+        if (!out.has(id)) out.set(id, { id, first: l, lines: [] });
+        out.get(id).lines.push(l);
+      });
+      return [...out.values()].map(g => {
+        const live = this.drawer.lines.filter(l => (l.bookingId || l.id) === g.id && l.status !== 'cancelled');
+        const months = g.lines.filter(l => l.monthNo), monthly = months.length && months.every(l => l.amount === months[0].amount) ? months[0].amount : null;
+        return { ...g, monthly, total: g.lines.reduce((a, l) => a + (Number(l.amount) || 0), 0), live: live.length, count: live.length ? `${live.filter(l => l.status === 'paid').length} of ${live.length} paid` : 'Cancelled', pill: !live.length ? 'grey' : live.every(l => l.status === 'paid') ? 'green' : 'amber' };
+      });
+    },
     isDirector() { return ['director', 'branchDirector'].includes(me.role); },
     filters() {
       return [{ id: 'all', label: 'All', n: this.agents.length }, ...AGENCIES.map(t => ({ id: t.id, label: t.label, n: this.agents.filter(a => a.agency === t.id).length }))];
@@ -515,6 +542,17 @@ export default {
       } catch (e) { d.linesError = friendlyError(e, 'load the booking commissions'); }
       d.linesLoading = false;
     },
+    // Cards start closed, except when the agent has only one booking
+    // "Month 1 · 13 Dec to 11 Jan": up to the day before the booking's next month, the last one up to check-out
+    monthText(l) {
+      if (!l.monthNo) return 'One payment';
+      const next = this.drawer.lines.find(x => x.bookingId === l.bookingId && x.monthNo === l.monthNo + 1);
+      const end = next ? new Date(Date.parse(next.monthFrom) - 86400000).toISOString().slice(0, 10) : l.departure;
+      const short = d => String(this.dateText(d)).replace(/ \d{4}$/, '');
+      return `Month ${l.monthNo} · ${short(l.monthFrom)} to ${short(end)}`;
+    },
+    isOpen(id) { return this.openCards[id] ?? this.cards.length === 1; },
+    toggleCard(id) { this.openCards = { ...this.openCards, [id]: !this.isOpen(id) }; },
     startPay(l) { this.pay = { line: l, mode: 'paid', date: todayYmd(), amount: String(l.amount ?? ''), bankRef: '', note: '', slip: null, uploading: false, pct: 0, error: '' }; },
     closePay() { if (!this.pay.uploading && !this.busy) this.pay = { line: null }; },
     startUndo(l) { this.pay = { line: l, mode: 'undo', reason: '', error: '' }; },
@@ -708,12 +746,6 @@ export default {
   .agt-list.table td.ag-multi::before { grid-row: 1 / span 3; max-width: none; white-space: nowrap; }
   .agt-list.table td.ag-multi > * { grid-column: 2; justify-self: end; }
 }
-.ag-comm-table { table-layout: fixed; width: 100%; }
-.ag-comm-table th, .ag-comm-table td { vertical-align: middle; }   /* 24 Nov 2026 (Khairul): centred height-wise too */
-.ag-comm-table .ag-cut > div { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.ag-comm-table .ag-st, .ag-comm-table .ag-mid { text-align: center; }
-.ag-comm-table td.ag-st .small { text-align: center; overflow-wrap: anywhere; }
-.ag-comm-table th .fi { margin-left: 4px; }
 .ag-tabs button { padding: 10px 14px; }
 .ag-tab > .form-sec:first-child, .ag-tab .ag-view-info > .form-sec:first-child, .ag-tab .ag-view-card > .form-sec:first-child { margin-top: 0; }
 .ag-bank-tab { max-width: 560px; }
@@ -721,7 +753,27 @@ export default {
 .ag-rate { display: flex; flex-direction: column; gap: 2px; border: 1px solid var(--border); border-radius: 10px; padding: 10px 14px; font-size: 13px; color: var(--text-2); }
 .ag-rate b { font-size: 18px; color: var(--text); }
 .ag-rate-hist { justify-content: center; align-items: center; align-self: stretch; height: auto; min-height: 0; border-radius: 10px; }
-.ag-cfilter { margin-bottom: 10px; }
+.cm-top { display: flex; flex-wrap: wrap; justify-content: space-between; align-items: center; gap: 0.75rem; margin-bottom: 0.875rem; }
+.cm-totals { display: flex; align-items: flex-end; gap: 1.75rem; }
+.cm-totals span { display: block; font-size: 0.8125rem; color: var(--text-2); }
+.cm-totals b { font-size: 1.375rem; }
+.cm-quiet { color: var(--muted); }
+.cm-card { border: 1px solid var(--border); border-radius: 12px; margin-bottom: 0.625rem; overflow: hidden; }
+.cm-head, .cm-line { display: grid; grid-template-columns: minmax(0, 1fr) 10rem 7rem 6rem; gap: 0.875rem; align-items: center; padding: 0 0.75rem; transition: background var(--fast); }
+.cm-head { cursor: pointer; }
+.cm-head:hover, .cm-line:hover { background: color-mix(in srgb, var(--accent) 8%, transparent); }
+.cm-toggle { min-width: 0; display: flex; align-items: center; gap: 0.75rem; border: 0; background: none; padding: 0.75rem 0; text-align: left; font: inherit; color: var(--text); cursor: pointer; }
+.cm-chev { flex: none; transition: transform var(--fast); }
+.cm-chev.open { transform: rotate(90deg); }
+.cm-what { flex: 1; min-width: 0; display: flex; flex-direction: column; }
+.cm-total { display: flex; flex-direction: column; text-align: right; font-variant-numeric: tabular-nums; }
+.cm-count { justify-self: start; }
+.cm-eye { grid-column: 4; justify-self: end; }
+.cm-line { padding-top: 0.375rem; padding-bottom: 0.375rem; border-top: 1px solid var(--border); }
+.cm-label { padding-left: 1.75rem; }
+.cm-amt { text-align: right; }
+.cm-act { display: flex; justify-content: flex-end; gap: 0.75rem; }
+@media (max-width: 600px) { .cm-head, .cm-line { grid-template-columns: minmax(0, 1fr) auto; } .cm-eye { grid-column: auto; } .cm-label { padding-left: 0; } .cm-act { justify-content: flex-start; } }
 .ag-warn { color: var(--amber); font-weight: 600; }
 .ag-span2 { grid-column: span 2; }
 
@@ -747,4 +799,5 @@ export default {
 .ag-card-none { border: 1.5px dashed var(--border); border-radius: 10px; aspect-ratio: 1.75 / 1; display: flex; align-items: center; justify-content: center; color: var(--muted); font-size: 13px; }
 @media (max-width: 860px) { .ag-view { grid-template-columns: minmax(0, 1fr); gap: 8px; } .ag-view-card { position: static; } }
 @media (max-width: 720px) { .ag-agency, .ag-bank, .ag-cards { grid-template-columns: minmax(0, 1fr); } }
+@media (min-width: 721px) { .drawer.wide.ag-fixed { width: 84rem; } }   /* 10 Dec 2026: room for the commissions table */
 </style>

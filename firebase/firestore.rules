@@ -1,4 +1,6 @@
 rules_version = '2';
+// Draft 1.57, 10 Dec 2026 (Khairul): rentalForms/{bookingId}_{month}: what was typed on an agent booking's Rental Submission
+//   Form. Finance, Directors and Operations read and write; never deleted.
 // Draft 1.56, 10 Dec 2026 (Khairul): agentCommissions: typed commission (manual), one line per month for Monthly rental
 //   ({bookingId}_{monthNo}); the Early termination tick may update lines.
 // Draft 1.55, 10 Dec 2026 (Khairul): checkInGuides/{propertyId or unitId} (the tenant portal's "How to check in"): Directors
@@ -1963,6 +1965,16 @@ service cloud.firestore {
 
     // ================= Agent commission per booking (Draft 1.10) =================
     // agentCommissions/{bookingId}: one line per agent booking (lib/agent-commission.js).
+    match /rentalForms/{formId} {
+      allow read: if !isAI() && (finOrDir() || isOps());
+      allow create, update: if !isAI() && (finOrDir() || isOps())
+        && request.resource.data.keys().hasOnly(['bookingId', 'month', 'values', 'updatedAt', 'updatedBy', 'updatedByName'])
+        && formId == request.resource.data.bookingId + '_' + request.resource.data.month
+        && request.resource.data['values'] is map && request.resource.data['values'].size() <= 40
+        && request.resource.data.updatedBy == request.auth.uid;
+      allow delete: if false;
+    }
+
     match /agentCommissions/{bookingId} {
       function lineKeys() {
         return ['bookingId', 'bookingNo', 'propertyId', 'propertyName', 'unitId', 'unitCode', 'arrival', 'departure', 'rentType',
