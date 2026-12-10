@@ -9,11 +9,19 @@
 // - Booking edited: an unpaid line is worked out again with its saved %. A paid line never changes; it is marked
 //   "booking changed after payment" for Finance.
 // Firestore rules Draft 1.10.
+//
+// 10 Dec 2026 (Khairul): new bookings no longer use the %. Operations types the amount (offlineBookings.agentCommission) and
+// the line is marked manual: true.
+// - Monthly rental: one line per month of the tenancy, agentCommissions/{bookingId}_{monthNo}, each marked paid on its own.
+// - Yearly rental: one line, agentCommissions/{bookingId}, paid once (Operations enters 1.25 x the monthly rent).
+// - Daily rental, or a Monthly rental under 30 nights: the amount is optional; typed = one line, paid once.
+// Older % lines stay as they are. Rules Draft 1.56.
 import { collection, doc, getDoc, getDocs, query, where, writeBatch, serverTimestamp, deleteField } from 'firebase/firestore';
 import { db } from '@/lib/firebase.js';
 import { audit } from '@/lib/finance-data.js';
 import { sourcesForForms, isAgentSource } from '@/lib/booking-settings.js';
 import { can, dirLike } from '@/lib/access.js';
+import { leaseMonths } from '@/lib/booking-invoice.js';
 
 // Who marks a commission paid: Accounting (finance edit ticks, as finEdit() in the rules) and Directors. Undo: Directors.
 export const canPayCommission = me => dirLike(me) || ['ezeeUpload.edit', 'expenses.edit', 'monthEnd.edit', 'invoices.edit', 'offlinePayments.edit'].some(p => can(me, p));
@@ -32,7 +40,42 @@ const pad = n => String(n).padStart(2, '0');
 export const todayYmd = () => { const d = new Date(); return `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}`; };
 const ymdOf = t => { const d = t?.toDate ? t.toDate() : t instanceof Date ? t : null; return d ? `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}` : ''; };
 
-export const lineRef = bookingId => doc(db, 'agentCommissions', bookingId);
+export const lineRef = id => doc(db, 'agentCommissions', id);
+
+// ---- Typed commission (10 Dec 2026) ----
+export const commissionRequired = (rentType, nights) => rentType === 'Yearly' || (rentType === 'Monthly' && nights >= 30);
+export const commHint = (rentType, nights) => (!commissionRequired(rentType, nights) ? 'Optional. Paid once for this stay.'
+  : rentType === 'Yearly' ? 'Paid once. Enter 1.25 x the monthly rent.' : 'Amount per month. Paid for each full month of the tenancy.');
+
+// The months of a Monthly rental that get a commission payment: [{ no, from }]. Full months only (Khairul, 10 Dec 2026):
+// a part month at the end (m.days > 0) pays nothing. A sudden early termination charges the tenant that last month in
+// full (days is 0), so the agent is paid for it too, also when the stay ended inside the first month.
+export function commissionMonths(b) {
+  const months = leaseMonths(b, b.monthlyRent).map((m, i) => ({ no: i + 1, from: m.from, days: m.days })).filter(m => !m.days);
+  return !months.length && b.earlyTermination?.type === 'sudden' ? [{ no: 1, from: b.arrival || '', days: 0 }] : months;
+}
+
+const lineIdOf = (bookingId, monthNo) => (monthNo ? `${bookingId}_${monthNo}` : bookingId);
+
+function manualLine(me, b, agent, amount, month) {
+  return {
+    bookingId: b.id, bookingNo: b.bookingNo || '', propertyId: b.propertyId || '', propertyName: b.propertyName || '', unitId: b.unitId || '', unitCode: b.unitCode || '',
+    arrival: b.arrival || '', departure: b.departure || '', rentType: b.rentType,
+    agentId: b.agentId, agentName: b.agentName || agent?.name || '', agentCompany: b.agentCompany || agent?.company || '',
+    manual: true, ...(month ? { monthNo: month.no, monthFrom: month.from } : {}),
+    rate: null, rateRev: 0, rateFrom: '', rateDate: todayYmd(), base: r2(b.monthlyRent || b.rental), amount: r2(amount),
+    status: 'unpaid', cancelReason: '',
+    createdAt: serverTimestamp(), createdBy: me.user.uid, createdByName: me.name || '',
+    updatedAt: serverTimestamp(), updatedBy: me.user.uid
+  };
+}
+
+// The lines for a booking as saved: [{ id, data }]. [] when there is no agent or no amount.
+export function bookingLines(me, b, agent) {
+  if (!b.agentId || !(Number(b.agentCommission) > 0)) return [];
+  const months = b.rentType === 'Monthly' ? commissionMonths(b) : [];
+  return (months.length ? months : [null]).map(m => ({ id: lineIdOf(b.id, m?.no), data: manualLine(me, b, agent, b.agentCommission, m) }));
+}
 
 // What the % is taken from: Daily = the stay's total rental; Monthly / Yearly = one month's rent
 export function commissionBase(b) {
@@ -87,13 +130,18 @@ export function newLine(me, b, agent, history, ymd = todayYmd()) {
 export function lineChange(me, line, b, { agentNow = true, cancelled = false, deleted = false, reason = '' } = {}) {
   if (!line) return null;
   const stamp = { updatedAt: serverTimestamp(), updatedBy: me.user.uid };
+  // A monthly typed line whose month is no longer part of the tenancy (shortened or ended early)
+  const month = line.monthNo ? commissionMonths(b).find(m => m.no === line.monthNo) : null;
+  const dropped = !!line.monthNo && !month;
   if (line.status === 'paid') {
-    const moved = cancelled || !agentNow || commissionBase(b) !== line.base || (b.arrival || '') !== line.arrival || (b.departure || '') !== line.departure;
+    // A paid month only needs a note when that month itself is gone; the amount was typed, so dates don't change it
+    const moved = cancelled || !agentNow || (line.manual ? dropped : commissionBase(b) !== line.base || (b.arrival || '') !== line.arrival || (b.departure || '') !== line.departure);
     return moved ? { bookingChanged: true, bookingChangedAt: serverTimestamp(), bookingChangeNote: String(reason || 'Booking changed after payment').slice(0, 300), ...stamp } : null;
   }
   if (deleted && line.status === 'cancelled') return { cancelReason: `${reason}${line.cancelReason ? ` (${line.cancelReason})` : ''}`.slice(0, 300), ...stamp };
   if (cancelled || !agentNow) return line.status === 'cancelled' ? null : { status: 'cancelled', cancelReason: String(reason || (cancelled ? 'Booking cancelled' : 'Booking source is no longer Agent')).slice(0, 300), ...stamp };
-  const f = figures(b, line.rate);
+  if (dropped) return line.status === 'cancelled' ? null : { status: 'cancelled', cancelReason: 'The tenancy no longer covers this month', ...stamp };
+  const f = line.manual ? { base: r2(b.monthlyRent || b.rental), amount: line.amount, ...(month ? { monthFrom: month.from } : {}) } : figures(b, line.rate);
   const next = { status: 'unpaid', cancelReason: '', ...f, arrival: b.arrival || '', departure: b.departure || '', unitCode: b.unitCode || line.unitCode || '' };
   const same = Object.keys(next).every(k => (line[k] ?? '') === next[k]);
   return same ? null : { ...next, ...stamp };
@@ -103,16 +151,30 @@ export function lineChange(me, line, b, { agentNow = true, cancelled = false, de
 export function writeChange(w, me, line, b, opts) {
   const ch = lineChange(me, line, b, opts);
   if (!ch) return false;
-  w.set(lineRef(line.bookingId || b.id), ch, { merge: true });
-  audit(w, me, { action: 'agentCommission.bookingChange', entity: `agentCommissions/${line.bookingId || b.id}`, propertyId: b.propertyId || null,
+  w.set(lineRef(line.id), ch, { merge: true });
+  audit(w, me, { action: 'agentCommission.bookingChange', entity: `agentCommissions/${line.id}`, propertyId: b.propertyId || null,
     changes: Object.keys(ch).filter(k => !['updatedAt', 'updatedBy', 'bookingChangedAt'].includes(k)).map(k => ({ field: k, old: line[k] ?? '', new: ch[k] })), reason: opts?.reason || '' });
   return true;
 }
 
-// The saved line of a booking, or null (none, or no access)
-export async function loadLine(bookingId) {
-  try { const s = await getDoc(lineRef(bookingId)); return s.exists() ? { id: s.id, ...s.data() } : null; }
-  catch { return null; }
+// A booking change on all its lines; months the tenancy now covers and has no line for are added (typed monthly only)
+export function writeChanges(w, me, lines, b, opts = {}) {
+  lines.forEach(l => writeChange(w, me, l, b, opts));
+  const last = lines.filter(l => l.manual && l.monthNo).sort((a, c) => a.monthNo - c.monthNo).pop();
+  if (!last || b.rentType !== 'Monthly' || opts.cancelled || opts.agentNow === false) return;
+  const have = new Set(lines.map(l => l.monthNo));
+  commissionMonths(b).filter(m => !have.has(m.no)).forEach(m => {
+    const data = manualLine(me, { ...b, id: last.bookingId, agentId: last.agentId, agentName: last.agentName, agentCompany: last.agentCompany }, null, last.amount, m);
+    w.set(lineRef(lineIdOf(last.bookingId, m.no)), data);
+  });
+}
+
+// The saved lines of a booking, [] when there are none or no access
+export async function loadBookingLines(bookingId) {
+  try {
+    const snap = await getDocs(query(collection(db, 'agentCommissions'), where('bookingId', '==', bookingId)));
+    return snap.docs.map(d => ({ id: d.id, ...d.data() })).sort((a, b) => (a.monthNo || 0) - (b.monthNo || 0));
+  } catch { return []; }
 }
 // Is a booking source text an agent source? (Booking settings > Booking sources)
 export async function agentSource(text) {
@@ -126,7 +188,7 @@ export async function loadAllLines() {
 }
 export async function loadAgentLines(agentId) {
   const snap = await getDocs(query(collection(db, 'agentCommissions'), where('agentId', '==', agentId)));
-  return snap.docs.map(d => ({ id: d.id, ...d.data() })).sort((a, b) => (b.arrival || '').localeCompare(a.arrival || ''));
+  return snap.docs.map(d => ({ id: d.id, ...d.data() })).sort((a, b) => (b.arrival || '').localeCompare(a.arrival || '') || (a.bookingId || '').localeCompare(b.bookingId || '') || (a.monthNo || 0) - (b.monthNo || 0));
 }
 // Totals of lines: unpaid, paid (cancelled left out)
 export function totals(lines) {
@@ -141,6 +203,11 @@ export function totals(lines) {
 export function stepsOf(l) {
   const t = commType(l.rentType);
   const rm = n => `RM ${(Number(n) || 0).toLocaleString('en-MY', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`;
+  if (l.manual) return [
+    `Typed by Operations on the booking form: ${rm(l.amount)}.`,
+    l.monthNo ? `Monthly rental: paid every month. This is month ${l.monthNo}, from ${l.monthFrom}.` : `${t.label}: paid once.`,
+    `One month's rent: ${rm(l.base)}.`
+  ];
   const when = l.rateFrom ? `effective from ${l.rateFrom}` : 'the % set on the agent';
   return [
     `Type of rent: ${t.label}, so the ${t.label} % is used.`,
@@ -183,7 +250,7 @@ export { ymdOf };
 export async function addOlderLines(me) {
   const { getScoped, scoped } = await import('@/lib/property-scope.js');
   const [snap, have] = await Promise.all([getScoped(scoped(query(collection(db, 'offlineBookings')))), loadAllLines()]);
-  const done = new Set(have.map(l => l.id));
+  const done = new Set(have.map(l => l.bookingId || l.id));
   const todo = snap.docs.map(d => ({ id: d.id, ...d.data() })).filter(b => b.agentId && !done.has(b.id) && b.status !== 'cancelled');
   const agents = {};
   for (const id of new Set(todo.map(b => b.agentId))) {
@@ -194,9 +261,12 @@ export async function addOlderLines(me) {
   for (const bk of todo) {
     const a = agents[bk.agentId];
     if (!a) { skipped++; continue; }   // the agent was deleted
-    b.set(lineRef(bk.id), newLine(me, bk, a.agent, a.history, ymdOf(bk.createdAt) || todayYmd()));
+    // A booking with a typed amount gets its typed lines; older ones the % line
+    const typedLines = bookingLines(me, bk, a.agent);
+    const list = typedLines.length ? typedLines : [{ id: bk.id, data: newLine(me, bk, a.agent, a.history, ymdOf(bk.createdAt) || todayYmd()) }];
+    list.forEach(x => b.set(lineRef(x.id), x.data));
     audit(b, me, { action: 'agentCommission.addOlder', entity: `agentCommissions/${bk.id}`, propertyId: bk.propertyId || null, reason: `${bk.bookingNo || bk.id} · ${a.agent.name || ''}` });
-    added++; n += 2;
+    added++; n += list.length + 1;
     if (n >= 400) { await b.commit(); b = writeBatch(db); n = 0; }
   }
   if (n) await b.commit();
