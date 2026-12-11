@@ -1,0 +1,70 @@
+// Widebed PMS service worker. Built by vite.config.js (pwaServiceWorker), which fills in the version and the file list.
+// It keeps ONLY the app's own files (code, styles, icons) so the app opens fast and shows the offline notice.
+// It never touches Firestore, Firebase Auth, Google Drive, fonts or /api: those are other hosts or are skipped below,
+// so nobody is ever shown old or someone else's data.
+// A new version waits until the person presses Reload on the "New version available" bar (lib/pwa.js).
+const VERSION = '20261211022150';
+const CACHE = 'wb-app-' + VERSION;
+const PRECACHE = ["/index.html","/manifest.webmanifest","/icons/icon-192.png","/assets/index-BGPESSUJ.js","/assets/AgentDatabase-FfpDsp-h.css","/assets/AgreementGuide-zGRsGdV4.css","/assets/AirconService-BQtn-X9b.css","/assets/Announcements-Bt93GCs7.css","/assets/Appearance-frNkiqYX.css","/assets/ApplicationEmail-4o5f8xuT.css","/assets/Applications-nOQonhlm.css","/assets/ApplyForm-ByAWOJMC.css","/assets/Approval-D1_dLofd.css","/assets/Attendance-cogLIJsl.css","/assets/AuditLog-DyPoM_ej.css","/assets/BookingSettings-BNK-rva1.css","/assets/BookingsPage-DZC3z4Ls.css","/assets/BranchManagement-Dadq8ZhW.css","/assets/BrandLogos-kxNKHFe9.css","/assets/BulkConverter-B6EFRQnP.css","/assets/BulkUpload-B3E1A7TG.css","/assets/BusinessModel-BsmCrQ4V.css","/assets/COHEvaluate-B8el-q4J.css","/assets/CameraPhotos-D5rtdr_i.css","/assets/CheckoutList-DUAsh_99.css","/assets/Claims-Bg4N5lcN.css","/assets/ComboInput-COlsg6Oi.css","/assets/ComplaintChat-YdVVSyHo.css","/assets/ConfirmDialog-CwBUR0ED.css","/assets/ConfirmReason-DpUcOvBW.css","/assets/DashboardHome-DCm73QKO.css","/assets/DateInput-DYK3XSxu.css","/assets/Designer-Cip9-Q4u.css","/assets/DirectorComplaints-DuM1ipII.css","/assets/DriveFiles-2seXTMgV.css","/assets/DriveStates-DkcjtoAX.css","/assets/Expenses-LLpaWjUl.css","/assets/FeesRatesPage-BTkdaV68.css","/assets/FieldInput-CbDso_83.css","/assets/FileViewer-Cnae94kN.css","/assets/FormBuilder-DH6Uyx9_.css","/assets/FormBuilder-GXq5JwDU.css","/assets/FormSaved--uITq4Bw.css","/assets/FormulaInfo-BuBnWigk.css","/assets/GenerateDialog-CNhisDCH.css","/assets/Housekeeping-BCLiOnAv.css","/assets/Inventory-Bpd2Bvfj.css","/assets/InventoryCount-BwZSUQRJ.css","/assets/InventoryItem-CPHPvOlL.css","/assets/InventoryUpload-CUfx6kJ8.css","/assets/InvoiceDialog-V5-S3tx_.css","/assets/Invoices-Dc5FK7kD.css","/assets/Issues-BxoUm1ol.css","/assets/ItemForm-CEkRQit0.css","/assets/KPI-OjbT8vis.css","/assets/LeadDefaults-Dg1sLewI.css","/assets/Leave-BZV7eTbI.css","/assets/LinksDialog-Cms85mst.css","/assets/ListingFlow-oDCJR68o.css","/assets/LiveStatus-BVu_E7Am.css","/assets/MasterFile-CKip6WWV.css","/assets/MonthEnd-C3NeM8Sx.css","/assets/MonthPicker-u843YsQZ.css","/assets/MyClaims-7RlunUGl.css","/assets/MyCleaning-CxRoWScJ.css","/assets/Notifications-BLuXCzeX.css","/assets/OfflinePayments-m4K5lkx7.css","/assets/Onboarding-CbXbXN3u.css","/assets/OneToOne-BeKlp0T4.css","/assets/OptionPicker-DsDQBLG6.css","/assets/OwnerDrawer-Coa9EgxN.css","/assets/PeoplePicker-DWHF1hIs.css","/assets/PeoplePicker-VvchS2rV.css","/assets/PhotoThumbs-feQIfrPE.css","/assets/PhotoViewer-BNdCK1g3.css","/assets/PropertiesRoute-u9ltCMro.css","/assets/PropertyInspectionForm-Cg1CNsCv.css","/assets/PropertyPicker-C4fiH_Mz.css","/assets/PublicForm-E_TV1HUX.css","/assets/Quarters-CJFLTOLv.css","/assets/RaiseComplaint-CBWpngHK.css","/assets/RatesTab-DrC00qZB.css","/assets/RatingPicker-CTT8sdEl.css","/assets/RecordEdit-8mAlF2GT.css","/assets/Records-BC64ME9x.css","/assets/RefreshButton-BseFGCcV.css","/assets/Renewals-BOr3bAIG.css","/assets/RentalFormDialog-DEIVxI0C.css","/assets/Reports-BP8gC85o.css","/assets/RequestItems-BflmcKWl.css","/assets/ReservationForm-CCzPPJz6.css","/assets/Roles-DIhF_0p4.css","/assets/SalaryAdvance-i0_TVRjh.css","/assets/SalesLeads-D2cjZeQP.css","/assets/Setup-DemNBnxW.css","/assets/Sops-CNOZeEPp.css","/assets/Staff-epYzpaGW.css","/assets/StaffComplaints-jfwGQ5cR.css","/assets/StaffHR-IJpZtwP_.css","/assets/StatementApprovals-BsfvYtC2.css","/assets/TMS-y3MoZWuW.css","/assets/TenantRequests-C5bouOla.css","/assets/ThankYou-DmeIWARO.css","/assets/Upload-BFopLq4e.css","/assets/UploadFile-DV6OewRi.css","/assets/UtilityForm-ixFAYB6L.css","/assets/WhatsNew-9YNt8RG-.css","/assets/agreements-CTxX_tGf.css","/assets/chat-sources-BRvkXaJ1.css","/assets/index-Ddk5YYpC.css","/assets/portfolio-CauWrRDz.css"];
+
+self.addEventListener('install', e => {
+  e.waitUntil(caches.open(CACHE).then(c => c.addAll(PRECACHE)).catch(() => {}));
+});
+
+self.addEventListener('activate', e => {
+  e.waitUntil((async () => {
+    for (const k of await caches.keys()) if (k.startsWith('wb-app-') && k !== CACHE) await caches.delete(k);
+    await self.clients.claim();
+  })());
+});
+
+self.addEventListener('message', e => { if (e.data === 'skipWaiting') self.skipWaiting(); });
+
+self.addEventListener('fetch', e => {
+  const req = e.request, url = new URL(req.url);
+  if (req.method !== 'GET' || url.origin !== self.location.origin) return;   // Firestore, Auth, Drive, fonts: straight to the network
+  if (url.pathname.startsWith('/api/')) return;                               // Drive function: never cached
+  if (url.pathname.startsWith('/templates/')) return;                         // Excel templates (e.g. owner list): always the real file, never index.html
+  // Pages: always the network first, so a deploy shows at once. The saved page is only used offline.
+  if (req.mode === 'navigate') {
+    e.respondWith(fetch(req).catch(async () => (await caches.match('/index.html', { cacheName: CACHE })) || Response.error()));
+    return;
+  }
+  // Built files have a hash in their name, so a saved copy is always the right one. Others go to the network.
+  if (['/assets/', '/icons/', '/fonts/'].some(p => url.pathname.startsWith(p))) {
+    e.respondWith((async () => {
+      const hit = await caches.match(req, { cacheName: CACHE });
+      if (hit) return hit;
+      const res = await fetch(req);
+      if (res.ok) { const c = await caches.open(CACHE); c.put(req, res.clone()); }
+      return res;
+    })());
+  }
+});
+
+// ---- Push (3 Nov 2026): api/push.js sends a data message through Firebase Cloud Messaging ----
+// Shown as a pop-up whether the PMS is open or closed. The tag (the notification id) stops one notice showing twice.
+self.addEventListener('push', e => {
+  let msg = {};
+  try { msg = e.data ? e.data.json() : {}; } catch (_) { msg = {}; }
+  const d = msg.data || msg;
+  e.waitUntil(self.registration.showNotification(d.title || 'Widebed PMS', {
+    body: d.body || '', tag: d.tag || undefined, icon: '/icons/icon-192.png', badge: '/icons/icon-192.png', data: { link: d.link || '/Notifications' }
+  }));
+});
+
+// Click: bring an open PMS window to the front on that page, or open a new one
+self.addEventListener('notificationclick', e => {
+  e.notification.close();
+  const link = new URL(e.notification.data?.link || '/Notifications', self.location.origin).href;
+  e.waitUntil((async () => {
+    const wins = await self.clients.matchAll({ type: 'window', includeUncontrolled: true });
+    for (const w of wins) {
+      if (new URL(w.url).origin !== self.location.origin) continue;
+      await w.focus();
+      try { await w.navigate(link); } catch (_) { w.postMessage({ type: 'open', link }); }
+      return;
+    }
+    await self.clients.openWindow(link);
+  })());
+});
