@@ -121,6 +121,25 @@
             <div class="v-item" v-if="view.roomType"><span>Room type (old sheet)</span><b>{{ view.roomType }}</b></div>
             <div class="v-item v-purpose"><span>Purpose</span><b>{{ view.purpose || '—' }}</b></div>
             <div class="v-item v-purpose"><span>Payment code</span><b>{{ view.remarks || '—' }}</b></div>
+            <!-- 11 Dec 2026 (Khairul): receipts live here, not in the footer (too many buttons there). Every receipt made, newest
+                 first; a number opens it as it was printed; older ones are kept for reference -->
+            <div class="v-item v-purpose" v-if="view.status === 'Checked'"><span>Receipt</span>
+              <div class="rc-tile">
+                <div class="rc-ico" aria-hidden="true"><svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M6 3h9l3 3v15l-2-1.2-2 1.2-2-1.2-2 1.2-2-1.2L6 21z"></path><path d="M9 9h6M9 13h6"></path></svg></div>
+                <div class="rc-main" v-if="receipts.length">
+                  <div class="rc-no"><b>{{ receipts[0].no }}</b><em class="rc-pill">Current</em></div>
+                  <div class="rc-sub">{{ `Made ${receiptWhen(receipts[0])}${receipts[0].byName ? ' by ' + receipts[0].byName : ''}` }}</div></div>
+                <div class="rc-main" v-else>
+                  <div class="rc-no"><b>{{ view.receiptNo ? 'Loading…' : 'No receipt yet' }}</b></div>
+                  <div class="rc-sub">{{ view.receiptNo ? '' : 'Make one to give the guest. A new one can be made later; the old one is kept.' }}</div></div>
+                <div class="rc-acts">
+                  <button type="button" class="btn btn-sm" v-if="receipts.length" :disabled="receiptBusy" @click="newReceiptFor([view])">New receipt</button>
+                  <button type="button" class="btn btn-sm btn-primary" :disabled="receiptBusy || (!receipts.length && view.receiptNo)" @click="receipts.length ? showReceipt([view], receipts[0].no, receipts[0]) : firstReceipt([view])">{{ receiptBusy ? 'Preparing…' : receipts.length ? 'View PDF' : 'Make receipt' }}</button></div>
+              </div>
+              <details class="rc-old" v-if="receipts.length > 1"><summary>{{ `Earlier receipts (${receipts.length - 1})` }}</summary>
+                <div class="rc-old-line" v-for="(x, i) in receipts.slice(1)" :key="x.no"><a href="#" @click.prevent="receiptBusy || showReceipt([view], x.no, x)">{{ x.no }}</a>
+                  {{ `${receiptWhen(x)}${x.byName ? ' · ' + x.byName : ''} · replaced by ${receipts[i].no}` }}</div>
+              </details></div>
           </div>
           <div class="v-edit-grid" v-else>
             <div class="notice error" ref="edErr" v-show="formError" style="grid-column: 1 / -1">{{ formError }}</div>
@@ -296,6 +315,24 @@
             <div class="v-item"><span>Documents</span><b><a v-if="gView.docsLink" :href="gView.docsLink" target="_blank" rel="noopener">Open link</a><template v-else>None</template></b></div>
             <div class="v-item v-purpose"><span>Purpose</span><b class="pre">{{ gView.purpose || '—' }}</b></div>
             <div class="v-item v-purpose"><span>Payment code</span><b>{{ gView.remarks || '—' }}</b></div>
+            <!-- 11 Dec 2026 (Khairul): one receipt for the whole group, only when every unit is Checked -->
+            <div class="v-item v-purpose" v-if="gView.status === 'Checked'"><span>Receipt</span>
+              <div class="rc-tile">
+                <div class="rc-ico" aria-hidden="true"><svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M6 3h9l3 3v15l-2-1.2-2 1.2-2-1.2-2 1.2-2-1.2L6 21z"></path><path d="M9 9h6M9 13h6"></path></svg></div>
+                <div class="rc-main" v-if="receipts.length">
+                  <div class="rc-no"><b>{{ receipts[0].no }}</b><em class="rc-pill">Current</em></div>
+                  <div class="rc-sub">{{ `Made ${receiptWhen(receipts[0])}${receipts[0].byName ? ' by ' + receipts[0].byName : ''}` }}</div></div>
+                <div class="rc-main" v-else>
+                  <div class="rc-no"><b>{{ groupReceiptNo ? 'Loading…' : 'No receipt yet' }}</b></div>
+                  <div class="rc-sub">{{ groupReceiptNo ? '' : 'Make one to give the guest. A new one can be made later; the old one is kept.' }}</div></div>
+                <div class="rc-acts">
+                  <button type="button" class="btn btn-sm" v-if="receipts.length" :disabled="receiptBusy" @click="newReceiptFor(gView.members)">New receipt</button>
+                  <button type="button" class="btn btn-sm btn-primary" :disabled="receiptBusy || (!receipts.length && groupReceiptNo)" @click="receipts.length ? showReceipt(gView.members, receipts[0].no, receipts[0]) : firstReceipt(gView.members)">{{ receiptBusy ? 'Preparing…' : receipts.length ? 'View PDF' : 'Make receipt' }}</button></div>
+              </div>
+              <details class="rc-old" v-if="receipts.length > 1"><summary>{{ `Earlier receipts (${receipts.length - 1})` }}</summary>
+                <div class="rc-old-line" v-for="(x, i) in receipts.slice(1)" :key="x.no"><a href="#" @click.prevent="receiptBusy || showReceipt(gView.members, x.no, x)">{{ x.no }}</a>
+                  {{ `${receiptWhen(x)}${x.byName ? ' · ' + x.byName : ''} · replaced by ${receipts[i].no}` }}</div>
+              </details></div>
           </div>
           <!-- 25 Nov 2026 (Khairul): the payment slip, uploaded once for the whole group (filed under the first unit's record) -->
           <DriveFiles class="v-files" kind="offline-payments" :record-id="slipId(gView)" :label="nameOf(gView)" :readonly="!canEdit" :key="gView.id" @folder="l => gView.members.forEach(m => saveFolder(m, l))" />
@@ -519,6 +556,7 @@
         </div>
       </form>
     </div>
+    <FileViewer ref="receiptViewer" />
   </main>
 </template>
 
@@ -560,6 +598,8 @@ import { r2, money, loadBills, blankUtil, utilAlloc, utilMax, utilPool, addLines
 import { withState } from '@/lib/states.js';
 import LiveStatus from '@/components/LiveStatus.vue';
 import DateInput from '@/components/DateInput.vue';
+import FileViewer from '@/components/FileViewer.vue';
+import { newReceipt, savedReceipt, loadReceipts, buildReceiptPdf, canReceipt } from '@/lib/receipt-pdf.js';   // 11 Dec 2026: receipts
 
 // 25 Nov 2026: OTA (paid through the booking site), as on the booking form
 const MODES = ['OTA', 'Bank transfer', 'Cash', 'Card', 'Online banking / QR', 'Cheque', 'Other'].map(x => ({ value: x, label: x })); MODES.unshift({ value: '', label: 'Choose method' });
@@ -585,7 +625,7 @@ const blank = () => ({ gNew: { on: false }, gSameRent: true, gRent: '', gSameBil
 export default {
   popups: { ok: 'done' },   // 16 Nov 2026: its messages show as corner popups (lib/page-popups.js)
   mixins: [liveMixin],
-  components: { DateInput, PropertyPicker, FormField, OptionPicker, Paged, DriveFiles, MonthPicker, LiveStatus, ComboInput, UtilityPart, PaymentLines, BookedDateField },
+  components: { FileViewer, DateInput, PropertyPicker, FormField, OptionPicker, Paged, DriveFiles, MonthPicker, LiveStatus, ComboInput, UtilityPart, PaymentLines, BookedDateField },
   // 4 Dec 2026 (lib/drafts.js): after a reload or update these come back: the search and filters, a half-typed New payment
   // (same newId, so receipts already in Drive show again; bills are read again, not kept), and an open payment with its
   // edit form. If that payment was changed by someone else since, the draft is dropped with a warning.
@@ -634,9 +674,10 @@ export default {
     },
     discard() { this.open = false; this.editing = false; this.view = null; this.f = blank(); }
   },
-  data() { return { HQ, KINDS, MODES, STATUSES, STATUS_OPTS, rows: [], hist: [], showHist: false, loading: true, q: '', from: '', to: '', month: '', rep: null, imp: null, pendingLink: '', status: '', open: false, tab: 'single', newId: '', view: null, gKey: '', chk: null, rej: null, editing: false, ed: {}, f: blank(), activeBookings: [], names: guestNames, viewBills: {}, fSnap: '', bkNote: '', layout: savedLayout(), properties: [], units: [], busy: false, error: '', formError: '', done: '' }; },
+  data() { return { HQ, KINDS, MODES, STATUSES, STATUS_OPTS, rows: [], hist: [], showHist: false, loading: true, q: '', from: '', to: '', month: '', rep: null, imp: null, pendingLink: '', status: '', open: false, tab: 'single', newId: '', view: null, gKey: '', chk: null, rej: null, editing: false, ed: {}, f: blank(), activeBookings: [], names: guestNames, viewBills: {}, fSnap: '', bkNote: '', layout: savedLayout(), properties: [], units: [], busy: false, receiptBusy: false, receipts: [], error: '', formError: '', done: '' }; },
   watch: {
-    view(r) { this.loadHistory(r); this.loadViewBills(r); },
+    view(r) { this.loadHistory(r); this.loadViewBills(r); this.loadReceiptList(r ? [r] : []); },
+    gKey() { this.loadReceiptList(this.gView ? this.gView.members : []); },   // 11 Dec 2026: the group's receipts
     // 23 Nov 2026: the purpose fills itself from the Rental and Utilities tabs until it is typed over
     autoPurpose(v) { const f = this.f; if (!f.bookingId) return; if (!f.purpose.trim() || f.purpose === f.lastAuto) f.purpose = v; f.lastAuto = v; }
   },
@@ -753,6 +794,8 @@ export default {
       }).sort((x, y) => at(y) - at(x) || String(y.date || '').localeCompare(String(x.date || '')));
     },
     gView() { return this.gKey ? this.listRows.find(r => r.id === this.gKey) || null : null; },
+    // 11 Dec 2026: the group's current receipt (the newest number on any of its units)
+    groupReceiptNo() { return (this.gView?.members || []).map(m => m.receiptNo).filter(Boolean).sort((a, b) => b.localeCompare(a, undefined, { numeric: true }))[0] || ''; },
     shown() {
       const q = this.q.trim().toLowerCase();
       return this.listRows.filter(r => (!this.status || r.status === this.status) && (!this.from || r.date >= this.from) && (!this.to || r.date <= this.to)
@@ -791,6 +834,39 @@ export default {
     pickStatus(s) { this.status = this.status === s ? '' : s; },
     // The record a group's slip is filed under: the form's id (groupPayId); older ones, the first unit the form saved
     slipId(g) { const m = g.members || []; return g.groupPayId || [...m].sort((a, b) => String(a.bookingNo || '').localeCompare(String(b.bookingNo || ''), undefined, { numeric: true }))[0]?.id || m[0]?.id; },
+    // 11 Dec 2026 (Khairul): receipts for a Checked payment, or one for a whole group (lib/receipt-pdf.js).
+    // A new receipt gets a new number; the old ones stay in offlineReceipts and reprint exactly as they were.
+    async loadReceiptList(rows) {
+      this.receipts = [];
+      const key = rows.map(r => r.id).join();
+      try { const list = await loadReceipts(rows); if (key === this.receiptKey()) this.receipts = list; }
+      catch (e) { console.error('Receipts did not load', e); }
+    },
+    receiptKey() { return (this.view ? [this.view] : this.gView ? this.gView.members : []).map(r => r.id).join(); },
+    receiptWhen(x) { return x.at.toLocaleString('en-GB', { timeZone: 'Asia/Kuala_Lumpur', day: '2-digit', month: '2-digit', year: 'numeric', hour: '2-digit', minute: '2-digit' }); },
+    openReceiptPdf(v) {
+      return buildReceiptPdf(v).then(bytes => this.$refs.receiptViewer.openLocal(new Blob([bytes], { type: 'application/pdf' }), `Receipt ${v.no} (${v.guest || 'payment'}).pdf`));
+    },
+    async receiptStep(rows, fn) {
+      if (!canReceipt(rows)) { toast.error('Only a Checked payment can have a receipt.'); return; }
+      this.receiptBusy = true;
+      try { await fn(); } catch (e) { toast.error(friendlyError(e, 'make the receipt')); } finally { this.receiptBusy = false; }
+    },
+    // A saved receipt, as it was printed
+    showReceipt(rows, no, known) { return this.receiptStep(rows, async () => this.openReceiptPdf(await savedReceipt(rows, no, known))); },
+    // The first receipt (if someone else just made one, theirs opens)
+    firstReceipt(rows) { return this.receiptStep(rows, () => this.makeNewReceipt(rows, true)); },
+    async newReceiptFor(rows) {
+      const old = rows.map(r => r.receiptNo).filter(Boolean).sort((a, b) => b.localeCompare(a, undefined, { numeric: true }))[0];
+      if (!await askConfirm({ title: 'Make a new receipt?', message: `It gets a new number and shows the payment as it is now. ${old} is kept for reference.`, confirmText: 'Make new receipt' })) return;
+      return this.receiptStep(rows, () => this.makeNewReceipt(rows, false));
+    },
+    async makeNewReceipt(rows, first) {
+      const r = await newReceipt(useSession(), rows, { first });
+      rows.forEach(x => { x.receiptNo = r.no; });   // the live list brings the rest; this keeps the buttons right meanwhile
+      await this.openReceiptPdf(r.values || await savedReceipt(rows, r.no));
+      this.loadReceiptList(rows);
+    },
     openRow(r) { if (r.isGroup) { this.gKey = r.id; return; } this.view = r; this.editing = false; this.pendingLink = ''; },
     setLayout(v) { this.layout = v; try { localStorage.setItem(LAYOUT_KEY, v); } catch { /* not remembered */ } },
     count(s) { return this.listRows.filter(r => r.status === s).length; },
@@ -1746,6 +1822,23 @@ export default {
 .clamp { display: -webkit-box; -webkit-line-clamp: 2; line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; overflow-wrap: anywhere; line-height: 1.4; }
 .v-purpose { grid-column: 1 / -1; }
 .v-purpose b { white-space: pre-wrap; overflow-wrap: anywhere; font-weight: 600; line-height: 1.5; }
+/* 11 Dec 2026 (Khairul, mockup B on the "Offline payment receipt row mockups" canvas): the current receipt as a tinted tile,
+   older ones folded under "Earlier receipts" */
+.rc-tile { display: flex; align-items: center; gap: 1rem; margin-top: 0.25rem; padding: 0.875rem 1rem; border: 1px solid color-mix(in srgb, var(--accent) 25%, transparent); background: var(--accent-soft); border-radius: 0.75rem; }
+.rc-ico { width: 2.75rem; height: 2.75rem; flex: none; display: flex; align-items: center; justify-content: center; border-radius: 0.625rem; background: var(--surface); border: 1px solid color-mix(in srgb, var(--accent) 25%, transparent); color: var(--accent); }
+.rc-main { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 0.125rem; }
+.rc-no { display: flex; align-items: center; gap: 0.5rem; flex-wrap: wrap; }
+.v-item .rc-no b { font-size: 1.0625rem; font-weight: 700; }
+.rc-pill { font-style: normal; font-size: 0.75rem; font-weight: 600; color: var(--green); background: var(--green-soft); padding: 0.125rem 0.5rem; border-radius: 999px; }
+.rc-sub { font-size: 0.875rem; color: var(--muted); }
+.rc-acts { display: flex; gap: 0.5rem; flex: none; }
+.rc-old { margin-top: 0.5rem; padding: 0 0.25rem; font-size: 0.875rem; color: var(--muted); }
+.rc-old summary { cursor: pointer; font-weight: 600; width: fit-content; }
+.rc-old-line { padding: 0.25rem 0 0 1rem; }
+/* 11 Dec 2026 (Khairul): an earlier receipt's number is orange and underlined, so it reads as something to click */
+.v-item .rc-old-line a { font-weight: 600; margin-right: 0.375rem; color: var(--accent); text-decoration: underline; text-underline-offset: 2px; }
+.v-item .rc-old-line a:hover { text-decoration-thickness: 2px; }
+@media (max-width: 600px) { .rc-tile { flex-wrap: wrap; } .rc-acts { width: 100%; } .rc-acts .btn { flex: 1; } }
 .purpose-box { min-height: 13.125rem !important;   /* 23 Nov 2026 (Khairul): fits the numbered bill lines (about 8 lines) */ resize: vertical; line-height: 1.5; padding-top: 0.625rem; }
 .page-head { display: flex; justify-content: space-between; align-items: flex-start; gap: 0.75rem; flex-wrap: wrap; }
 .filters { display: flex; gap: 0.75rem; flex-wrap: wrap; align-items: flex-end; margin-bottom: 0.5rem; }

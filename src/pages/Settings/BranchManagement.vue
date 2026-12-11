@@ -167,6 +167,10 @@
                 <span><span class="bm-tile-k">{{ t.label }}</span><b class="bm-tile-v" :class="{ txt: typeof t.value === 'string' }" :title="String(t.value)">{{ t.value }}</b></span>
               </button>
             </div>
+            <div class="bm-tms bm-full" v-if="isDirector && !form.isNew">
+              <button type="button" class="btn" :disabled="!!(tmsSend && tmsSend.busy)" @click="sendTickets">Send to task system</button>
+              <p class="help" v-if="tmsSend && tmsSend.id === form.id" role="status">{{ tmsSend.note }}</p>
+            </div>
             <div class="bm-full" v-if="isTop && !form.isNew">
               <button type="button" class="link rm" :disabled="busy" @click="removeBranch()">Delete branch</button>
             </div>
@@ -436,6 +440,42 @@
           </div>
         </div>
       </section>
+    <Teleport to="body">
+      <div class="modal-back tr-back" v-if="tmsReview" @click.self="answerReview(false)">
+        <div class="modal tr" role="dialog" aria-modal="true" aria-label="Send to the task system" v-esc="() => answerReview(false)">
+          <h2>Send to the task system</h2>
+          <div class="tr-body">
+            <details open>
+              <summary><b>Maintenance tickets</b><span class="tr-n">{{ tmsReview.count }}</span></summary>
+              <p class="help" v-if="!tmsReview.count">No open Customer tickets.</p>
+              <div v-for="g in tmsReview.groups" :key="g.name">
+                <div class="tr-group">{{ g.name }} · {{ g.list.length }}</div>
+                <div class="tr-row" v-for="t in g.list" :key="t.id">
+                  <span class="tr-id">{{ t.id }}</span>
+                  <span class="tr-main"><span class="tr-title" :title="t.title">{{ t.title }}</span><span class="muted small" v-if="t.unit">{{ t.unit }}</span></span>
+                  <span class="pill" :class="t.open ? 'amber' : 'blue'">{{ t.open ? 'Open' : 'In progress' }}</span>
+                </div>
+              </div>
+            </details>
+            <details>
+              <summary><b>Aircon services</b><span class="tr-n">{{ tmsReview.aircon.length }}</span></summary>
+              <p class="help">Properties with service records. Only units due or overdue get a card.</p>
+              <div class="tr-row" v-for="n in tmsReview.aircon" :key="n"><span class="tr-main">{{ n }}</span></div>
+            </details>
+            <details>
+              <summary><b>Staff profiles</b><span class="tr-n">{{ tmsReview.staff.length }}</span></summary>
+              <p class="help">No cards. Their name, role and department are updated.</p>
+              <div class="tr-row" v-for="(u, i) in tmsReview.staff" :key="i"><span class="tr-main">{{ u.name }}</span><span class="muted small">{{ u.role }}</span></div>
+            </details>
+          </div>
+          <p class="help">Cards that already exist are only brought up to date. Keep this page open until it finishes.</p>
+          <div class="modal-foot">
+            <button type="button" class="btn" @click="answerReview(false)">Cancel</button>
+            <button type="button" class="btn btn-primary" @click="answerReview(true)">Send</button>
+          </div>
+        </div>
+      </div>
+    </Teleport>
   </main>
 </template>
 
@@ -444,7 +484,8 @@ import { until } from '@/lib/drafts.js';
 // Settings > Branch Management (23 Nov 2026, Khairul). Replaces "Google Drive Folders" in the sidebar; the per-state Drive
 // folders page is still there (Drive folders by state) because uploads use it. Access: the Google Drive Folders tick
 // (Base: see; Full: change). Data: lib/branches.js. Staff are set to branches on Staff accounts, not here.
-import { collection, getDocs } from 'firebase/firestore';
+import { collection, getDocs, query, where } from 'firebase/firestore';
+import { syncIssue, syncAircon, syncStaff } from '@/lib/tms.js';
 import { db, ROLE_LABEL } from '@/lib/firebase.js';
 import { useSession } from '@/stores/session.js';
 import { STATES, stateOf, shortState } from '@/lib/states.js';
@@ -531,7 +572,7 @@ export default {
   data() {
     const me = useSession();
     return { ROLE_LABEL, MAX_LINKS, MAX_ACCOUNTS, ICONS, LOGO_MAX, MAX_GROUPS, pay: null, ae: null, grpOpen: {}, addFor: '', addQ: '', branchTypes: null, branchTypesLoading: false, qrBig: false, qrFlags: {}, loading: true, busy: false, error: '', formError: '', branches: [], properties: [], users: [], driveStates: {},
-      testingIds: [], isTop: me.role === 'director', form: null, guideOpen: false, menu: null, mv: null, sync: null, isDirector: ['director', 'branchDirector'].includes(me.role), isBD: me.role === 'branchDirector', nextYear: String(new Date().getFullYear() + 1), tab: 'details', q: '', canEdit: canEditBranches(me), canStaff: ['director', 'branchDirector', 'hr'].includes(me.role) };
+      tmsSend: null, tmsReview: null, testingIds: [], isTop: me.role === 'director', form: null, guideOpen: false, menu: null, mv: null, sync: null, isDirector: ['director', 'branchDirector'].includes(me.role), isBD: me.role === 'branchDirector', nextYear: String(new Date().getFullYear() + 1), tab: 'details', q: '', canEdit: canEditBranches(me), canStaff: ['director', 'branchDirector', 'hr'].includes(me.role) };
   },
   computed: {
     // Payment tab: the bank accounts as cards. i: 0 = the main account (pay.bankName...), n = pay.accounts[n - 1]
@@ -597,6 +638,57 @@ export default {
   async created() { await this.load(); this.fromRoute(); },
   watch: { '$route.query.b'() { this.fromRoute(); }, tab(t) { if (t === 'links') this.loadSync(); if (t === 'payment' || t === 'prices') this.loadPay(); } },
   methods: {
+    // 10 Dec 2026 (Khairul): the task system only hears about a record when it changes; this sends everything of this branch:
+    // its open Customer tickets, its properties' aircon services that are due, and its staff's names and roles.
+    answerReview(yes) { const r = this.tmsReview; this.tmsReview = null; r?.resolve(yes); },
+    async sendTickets() {
+      const f = this.form;
+      this.tmsSend = { id: f.id, busy: true, note: 'Looking for what to send…' };
+      const say = (note, busy = false) => { this.tmsSend = { id: f.id, busy, note }; };
+      try {
+        const ids = [...f.propertyIds], tickets = [], details = [];   // details: for the review popup
+        for (let i = 0; i < ids.length; i += 10) {
+          const snap = await getDocs(query(collection(db, 'issues'), where('propertyId', 'in', ids.slice(i, i + 10)), where('status', 'in', ['open', 'progress'])));
+          snap.docs.forEach(d => { const t = d.data(); if (t.type !== 'inhouse' && (t.type === 'customer' || t.unit)) {
+            tickets.push(d.id);
+            details.push({ id: d.id, open: t.status !== 'progress', title: t.title || 'No title', property: t.property || this.propName(t.propertyId), unit: t.unit || '' });
+          } });
+        }
+        // Aircon: only properties with a service record (a never-serviced unit gets no card, so asking would be wasted)
+        const serviced = new Set();
+        for (let i = 0; i < ids.length; i += 10) {
+          const snap = await getDocs(query(collection(db, 'airconServices'), where('propertyId', 'in', ids.slice(i, i + 10))));
+          snap.docs.forEach(d => serviced.add(d.data().propertyId));
+        }
+        const aircon = ids.filter(id => serviced.has(id));
+        const staff = this.staffIn(f.id).map(u => u.uid || u.id);
+        const jobs = [
+          ...tickets.map(id => ({ name: id, run: () => syncIssue(id) })),
+          ...aircon.map(id => ({ name: `Aircon, ${this.propName(id)}`, run: () => syncAircon(id) })),
+          ...Array.from({ length: Math.ceil(staff.length / 20) }, (_, i) => ({ name: 'Staff', run: () => syncStaff(staff.slice(i * 20, i * 20 + 20)) }))
+        ];
+        const groups = {};
+        details.sort((x, y) => x.id.localeCompare(y.id)).forEach(t => (groups[t.property] ||= []).push(t));
+        const what = `${tickets.length} open ${tickets.length === 1 ? 'ticket' : 'tickets'}, aircon services of ${aircon.length} ${aircon.length === 1 ? 'property' : 'properties'} and ${staff.length} staff`;
+        const yes = await new Promise(resolve => {
+          this.tmsReview = {
+            resolve, count: tickets.length,
+            groups: Object.keys(groups).sort().map(name => ({ name, list: groups[name] })),
+            aircon: aircon.map(id => this.propName(id)).sort(),
+            staff: this.staffIn(f.id).map(u => ({ name: u.displayName || u.email || 'No name', role: ROLE_LABEL[u.role] || u.role || '' }))
+          };
+        });
+        if (!yes) { this.tmsSend = null; return; }
+        let done = 0, row = 0; const failed = [];
+        for (const [i, job] of jobs.entries()) {
+          say(`Sending ${i + 1} of ${jobs.length}…`, true);
+          try { await job.run(); done++; row = 0; }
+          catch (e) { failed.push(`${job.name}: ${e.message}`); if (++row >= 3) break; }   // the task system is down or out of reads
+        }
+        const left = jobs.length - done - failed.length;
+        say(`Finished: ${done} of ${jobs.length} sent (${what}).${failed.length ? ` Not sent: ${failed.slice(0, 5).join('; ')}${failed.length > 5 ? ' and more' : ''}.` : ''}${left ? ` Stopped after 3 failures in a row; ${left} not tried.` : ''}`);
+      } catch (e) { say(friendlyError(e, 'read what to send')); }
+    },
     branchFields(x) { return { name: x.name, state: x.state, active: x.active, propertyIds: x.propertyIds, autoRoles: [...(x.autoRoles || [])].sort(), driveLink: x.driveLink, sheetLink: x.sheetLink, links: x.links }; },
     branchText(x) { return JSON.stringify(this.branchFields(x)); },
     savedText(id) { const b = this.branches.find(y => y.id === id); return b ? this.branchText(this.editable(b)) : ''; },
@@ -1233,4 +1325,17 @@ export default {
   .bm-foot-btns .btn { flex: 1 1 0; min-height: 42px; }
 }
 @media (max-width: 900px) { .bm-tiles { grid-template-columns: repeat(2, minmax(0, 1fr)); } .bm-grid, .bm-link { grid-template-columns: minmax(0, 1fr); } }
+.bm-tms { margin: 1rem 0 0.5rem; display: flex; flex-wrap: wrap; align-items: center; gap: 0.75rem; }
+.bm-tms .help { margin: 0; }
+.tr-back { z-index: 80; align-items: center; padding-top: 1rem; }
+.tr { max-width: 38rem; }
+.tr-body { max-height: 60vh; overflow-y: auto; }
+.tr details { border: 1px solid var(--border); border-radius: 10px; margin-bottom: 0.5rem; padding: 0 0.875rem; }
+.tr summary { display: flex; align-items: center; gap: 0.5rem; padding: 0.75rem 0; cursor: pointer; }
+.tr-n { margin-left: auto; background: var(--chip); border-radius: 999px; padding: 0 0.625rem; font-size: 0.8125rem; }
+.tr-group { font-size: 0.75rem; font-weight: 700; color: var(--muted); padding: 0.625rem 0 0.25rem; }
+.tr-row { display: flex; align-items: center; gap: 0.75rem; padding: 0.375rem 0; border-top: 1px solid var(--border); font-size: 0.875rem; }
+.tr-id { flex: none; width: 4.5rem; color: var(--muted); font-size: 0.8125rem; }
+.tr-main { flex: 1; min-width: 0; display: flex; align-items: baseline; gap: 0.5rem; }
+.tr-title { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 </style>
