@@ -1,4 +1,8 @@
 rules_version = '2';
+// Draft 1.59, 11 Dec 2026 (Khairul): a payment may get a new receipt; every receipt is kept in offlineReceipts/{RC-xxxx}
+//   (what it printed; never changed or deleted). The payment's receiptNo may change only to a receipt made in the same write.
+// Draft 1.58, 11 Dec 2026 (Khairul): offline payment receipts. counters/receipts (RC-0001...) and receiptNo, receiptAt,
+//   receiptBy, receiptByName saved once on a Checked payment by anyone who can open Offline Payments.
 // Draft 1.57, 10 Dec 2026 (Khairul): rentalForms/{bookingId}_{month}: what was typed on an agent booking's Rental Submission
 //   Form. Finance, Directors and Operations read and write; never deleted.
 // Draft 1.56, 10 Dec 2026 (Khairul): agentCommissions: typed commission (manual), one line per month for Monthly rental
@@ -529,6 +533,10 @@ service cloud.firestore {
         || (name == 'tenants' && (finOrDir() || isOps() || bulkEzee()))
         || (name == 'issues' && anyStaff())
         || (name == 'claims' && anyStaff()));
+      // Draft 1.58: offline payment receipts (RC-0001...)
+      allow read: if name == 'receipts' && (can('offlinePayments.view') || can('offlinePayments.edit'));
+      allow create: if name == 'receipts' && (can('offlinePayments.view') || can('offlinePayments.edit')) && request.resource.data.next == 2;
+      allow update: if name == 'receipts' && (can('offlinePayments.view') || can('offlinePayments.edit')) && request.resource.data.next == resource.data.next + 1;
       // Direct bookings.
       allow read: if name == 'offlineBookings' && (finOrDir() || isOps() || bulkEzee());
       allow create: if name == 'offlineBookings' && (finOrDir() || isOps() || bulkEzee()) && request.resource.data.next == 2;
@@ -1017,11 +1025,26 @@ service cloud.firestore {
       // Operations fill in a payment that has no receipt (status Unknown): saving it makes it Edited, and Finance is told.
       allow update: if role() == 'operations' && can('offlinePayments.view') && resource.data.status == 'Unknown' && request.resource.data.status == 'Edited'
         && !changed().hasAny(['createdBy', 'createdAt', 'submittedByName', 'verifiedByName', 'verifiedDate', 'remarks']);
+      // Draft 1.58: a receipt number on a Checked payment (anyone who can open Offline Payments)
+      // Draft 1.59: may be replaced by a new receipt, which must be made in the same write (the old one stays in offlineReceipts)
+      allow update: if (can('offlinePayments.view') || can('offlinePayments.edit')) && resource.data.status == 'Checked'
+        && changed().hasOnly(['receiptNo', 'receiptAt', 'receiptBy', 'receiptByName'])
+        && nd().receiptNo.matches('^RC-[0-9]{4,}$') && nd().receiptAt == request.time && nd().receiptBy == request.auth.uid && sMax(nd().receiptByName, 120)
+        && !exists(docPath('offlineReceipts', nd().receiptNo)) && existsAfter(docPath('offlineReceipts', nd().receiptNo));
       // Draft 0.57: Stamp states (a Director copies the property's state onto the record; nothing else changes)
       allow update: if stampOnly();
       // Draft 0.72: only a Director deletes a payment (the page writes an audit line with what it was)
       // Draft 1.30: or staff with the 'offlinePayDelete.view' tick plus Offline Payments Full (no role has it to start)
       allow delete: if isDirector() || (can('offlinePayDelete.view') && can('offlinePayments.edit'));
+    }
+    // Draft 1.59: every receipt made, with what it printed. Made once, never changed or deleted.
+    match /offlineReceipts/{no} {
+      allow read: if can('offlinePayments.view') || can('offlinePayments.edit');
+      allow create: if (can('offlinePayments.view') || can('offlinePayments.edit')) && no.matches('^RC-[0-9]{4,}$')
+        && newKeysOnly(['no', 'paymentIds', 'values', 'replaces', 'createdAt', 'createdBy', 'createdByName'])
+        && nd().no == no && nd().paymentIds is list && nd().paymentIds.size() >= 1 && nd().paymentIds.size() <= 30
+        && nd().values is map && sMax(nd().replaces, 20) && nd().createdAt == request.time && nd().createdBy == request.auth.uid && sMax(nd().createdByName, 120);
+      allow update, delete: if false;
     }
     // Draft 1.25: Housekeeping. See the top of this file. KEEP IN STEP WITH lib/cleaning-access.js and lib/cleaning.js.
     function hkAdmin()   { return isDirector() || opsRole(); }
