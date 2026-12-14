@@ -332,7 +332,7 @@ import { can } from '@/lib/access.js';
 import { invoiceOf, propertyAddressOf, FEE_LABELS, chargeLabel, legacyCharges, allMonthCharges, addInto, depositOf, leaseMonths, leaseSlot, leaseKey, leaseSpan } from '@/lib/booking-invoice.js';
 import InvoiceDialog from '@/components/InvoiceDialog.vue';
 import OptionPicker from '@/components/OptionPicker.vue';
-import { sourcesForForms, feesForForms, sourceOptions, normSources, normFees } from '@/lib/booking-settings.js';
+import { sourcesForForms, feesForForms, sourceOptions, normSources, normFees, boxFees } from '@/lib/booking-settings.js';
 import FileViewer from '@/components/FileViewer.vue';
 import FormulaInfo from '@/components/FormulaInfo.vue';
 import TenantPortalBox from './TenantPortalBox.vue';
@@ -406,7 +406,7 @@ export default {
       arrival: r.arrival || '', departure: r.departure || '', rent: rm(r.longTerm ? r.monthlyRent : ''), extraNight: !!r.extraNight,
       bookingSource: r.bookingSource || '', rentalStatus: r.rentalStatus || '', ezeeReservationNo: r.ezeeReservationNo || '', remark: r.remark || '',
       monthCharges: cleanCharges(allMonthCharges(r)) };
-    return { startF: '', rentalForm: false, canRentalForm: canMakeRentalForm(me), comm: null, commLines: [], group: null, grpAdding: false, grpQ: '', grpPicked: [], grpAll: [], grpLoading: false, grpBusy: false, PILL, billOpen: '', billEd: null, billBusy: false, billErr: '', MONTH_PAY, FEE_LABELS, sources: normSources(null), feeSet: normFees(null), tab: 'details', chargesOpen: false, mpFilter: 'all', yearsShut: {}, add: { m: '', key: '', amount: '', note: '' }, canForms: can(me, 'bookingForms.view'), invoice: null, invBusy: false, cancelling: false, cancelReason: '',
+    return { startF: '', rentalForm: false, canRentalForm: canMakeRentalForm(me), comm: null, commLines: [], group: null, grpAdding: false, grpQ: '', grpPicked: [], grpAll: [], grpLoading: false, grpBusy: false, PILL, billOpen: '', billEd: null, billBusy: false, billErr: '', MONTH_PAY, FEE_LABELS, sources: normSources(null), feeSet: boxFees(normFees(null)), tab: 'details', chargesOpen: false, mpFilter: 'all', yearsShut: {}, add: { m: '', key: '', amount: '', note: '' }, canForms: can(me, 'bookingForms.view'), invoice: null, invBusy: false, cancelling: false, cancelReason: '',
       terminating: false, term: { date: '', type: '', noticeDate: '', reason: '', files: [], upBusy: false, progress: 0 }, refund: { open: false, charges: '', note: '' }, bk: { ...r, f, hasPrivate: false, bills: null, reason: '', error: '', busy: false, loaded: false } };
   },
   computed: {
@@ -587,7 +587,7 @@ export default {
   async created() {
     if (this.booking.agentId) loadBookingLines(this.booking.id).then(ls => { this.commLines = ls; this.comm = ls.find(l => l.status !== 'cancelled') || ls[0] || null; });   // empty when none or not readable
     if (this.booking.groupId) this.loadGroup();   // 25 Nov 2026: booked together
-    Promise.all([sourcesForForms(), feesForForms()]).then(([s, f]) => { this.sources = s; this.feeSet = f; });   // 23 Nov 2026
+    Promise.all([sourcesForForms(), feesForForms()]).then(([s, f]) => { this.sources = s; this.feeSet = boxFees(f); });   // 23 Nov 2026
     try {
       const d = await loadBookingDetails(this.booking);
       this.bk.payments = d.payments;

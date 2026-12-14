@@ -50,6 +50,14 @@ const b64 = v => Buffer.from(typeof v === 'string' ? v : JSON.stringify(v)).toSt
 let cached = { token: '', exp: 0, root: '' };
 const hrCached = { token: '', exp: 0, root: '' };
 const financeCached = { token: '', exp: 0, root: '' };
+// The script's ROOT_FOLDER_ID holds both Accounting folders: the live site (branch main) uses the real one, every other
+// branch and localhost (vite.config.js sets 'local') the test one. Never guessed. KEEP IN STEP with the Owner Portal.
+let financeSub = { of: '', id: '' };
+function financeFolder() {
+  const branch = process.env.VERCEL_GIT_COMMIT_REF;
+  if (!branch) throw new HttpError(500, 'Vercel did not say which branch this is. Turn on "Automatically expose System Environment Variables" for the project, then redeploy.');
+  return branch === 'main' ? 'Widebed PMS Files' : 'PMS Test';
+}
 // A token from one of the Apps Scripts (apps-script-uploads/Code.gs): the company one, or HR's copy
 async function scriptToken(url, key, into, who) {
   if (into.token && into.exp > Date.now() + 60000) return into.token;
@@ -68,7 +76,14 @@ async function driveToken(acct = 'main') {
     return scriptToken(process.env.DRIVE_HR_SCRIPT_URL, process.env.DRIVE_HR_SCRIPT_KEY, hrCached, 'HR');
   }
   // acctOf only says 'finance' when the URL is set
-  if (acct === 'finance') return scriptToken(process.env.DRIVE_FINANCE_SCRIPT_URL, process.env.DRIVE_FINANCE_SCRIPT_KEY, financeCached, 'Accounting');
+  if (acct === 'finance') {
+    const tok = await scriptToken(process.env.DRIVE_FINANCE_SCRIPT_URL, process.env.DRIVE_FINANCE_SCRIPT_KEY, financeCached, 'Accounting');
+    if (financeSub.of !== financeCached.root) {
+      if (!financeCached.root) throw new HttpError(500, "Accounting's Drive script has no ROOT_FOLDER_ID.");
+      financeSub = { of: financeCached.root, id: await folder(tok, financeCached.root, financeFolder()) };
+    }
+    return tok;
+  }
   if (cached.token && cached.exp > Date.now() + 60000) return cached.token;
   // Company Drive through the uploads Apps Script
   if (process.env.DRIVE_SCRIPT_URL) return scriptToken(process.env.DRIVE_SCRIPT_URL, process.env.DRIVE_SCRIPT_KEY, cached, 'company');
@@ -97,7 +112,7 @@ async function driveToken(acct = 'main') {
 // The uploads folder: from the company Drive script when it is used, otherwise DRIVE_ROOT_FOLDER_ID. Call after driveToken().
 function rootId(acct = 'main') {
   if (acct === 'hr') { if (!hrCached.root) throw new HttpError(500, "HR's Drive script has no ROOT_FOLDER_ID."); return hrCached.root; }
-  if (acct === 'finance') { if (!financeCached.root) throw new HttpError(500, "Accounting's Drive script has no ROOT_FOLDER_ID."); return financeCached.root; }
+  if (acct === 'finance') { if (!financeSub.id) throw new HttpError(500, "Accounting's Drive folder is not ready. Try again."); return financeSub.id; }
   const root = process.env.DRIVE_SCRIPT_URL ? cached.root : process.env.DRIVE_ROOT_FOLDER_ID;
   if (!root) throw new HttpError(500, process.env.DRIVE_SCRIPT_URL ? 'The company Drive script has no ROOT_FOLDER_ID.' : 'DRIVE_ROOT_FOLDER_ID is not set on the server.');
   return root;

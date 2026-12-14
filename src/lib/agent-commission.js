@@ -80,7 +80,9 @@ function manualLine(me, b, agent, amount, month) {
     arrival: b.arrival || '', departure: b.departure || '', rentType: b.rentType,
     agentId: b.agentId, agentName: b.agentName || agent?.name || '', agentCompany: b.agentCompany || agent?.company || '',
     manual: true, ...(month ? { monthNo: month.no, monthFrom: month.from } : {}),
-    rate: null, rateRev: 0, rateFrom: '', rateDate: todayYmd(), base: r2(b.monthlyRent || b.rental), amount: r2(amount),
+    // 14 Dec 2026: included in the rental = the line keeps the % and the rental it was taken from (the saved rent is net)
+    rate: b.commissionIncluded ? b.commissionRate ?? null : null, rateRev: 0, rateFrom: '', rateDate: todayYmd(),
+    base: r2((Number(b.monthlyRent || b.rental) || 0) + (b.commissionIncluded ? Number(amount) || 0 : 0)), amount: r2(amount),
     status: 'unpaid', cancelReason: '',
     createdAt: serverTimestamp(), createdBy: me.user.uid, createdByName: me.name || '',
     updatedAt: serverTimestamp(), updatedBy: me.user.uid
@@ -158,7 +160,8 @@ export function lineChange(me, line, b, { agentNow = true, cancelled = false, de
   if (deleted && line.status === 'cancelled') return { cancelReason: `${reason}${line.cancelReason ? ` (${line.cancelReason})` : ''}`.slice(0, 300), ...stamp };
   if (cancelled || !agentNow) return line.status === 'cancelled' ? null : { status: 'cancelled', cancelReason: String(reason || (cancelled ? 'Booking cancelled' : 'Booking source is no longer Agent')).slice(0, 300), ...stamp };
   if (dropped) return line.status === 'cancelled' ? null : { status: 'cancelled', cancelReason: 'The tenancy no longer covers this month', ...stamp };
-  const f = line.manual ? { base: r2(b.monthlyRent || b.rental), amount: line.amount, ...(month ? { monthFrom: month.from } : {}) } : figures(b, line.rate);
+  // a typed line with a % is one that was included in the rental: its base is the net rent plus the commission
+  const f = line.manual ? { base: r2((Number(b.monthlyRent || b.rental) || 0) + (line.rate != null ? line.amount : 0)), amount: line.amount, ...(month ? { monthFrom: month.from } : {}) } : figures(b, line.rate);
   const next = { status: 'unpaid', cancelReason: '', ...f, arrival: b.arrival || '', departure: b.departure || '', unitCode: b.unitCode || line.unitCode || '' };
   const same = Object.keys(next).every(k => (line[k] ?? '') === next[k]);
   return same ? null : { ...next, ...stamp };
@@ -220,6 +223,11 @@ export function totals(lines) {
 export function stepsOf(l) {
   const t = commType(l.rentType);
   const rm = n => `RM ${(Number(n) || 0).toLocaleString('en-MY', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`;
+  if (l.manual && l.rate != null) return [
+    `Included in the rental: ${rm(l.base)} × ${l.rate}% = ${rm(l.amount)}.`,
+    l.monthNo ? `Monthly rental: paid every month. This is month ${l.monthNo}, from ${l.monthFrom}.` : `${t.label}: paid once.`,
+    `Rent after the commission: ${rm(l.base - l.amount)}.`
+  ];
   if (l.manual) return [
     `Typed by Operations on the booking form: ${rm(l.amount)}.`,
     l.monthNo ? `Monthly rental: paid every month. This is month ${l.monthNo}, from ${l.monthFrom}.` : `${t.label}: paid once.`,
