@@ -51,6 +51,42 @@ Documents added to staff complaints go to **HR's own Google account**, not the c
 Folders are named by the complaint ref only (e.g. `SC-0013 (ab12c)`), never the sender. Only HR and the complaint's sender can
 open the files in the PMS; nothing is removed.
 
+## Accounting's Drive (14 Dec 2026)
+These uploads go to a **shared drive** only Accounting is a member of (not support@): Offline Payments (including receipts
+tenants upload on the portal), Expenses, Owner Payments, Claims (receipts and payslips) and Agent Commission Payments.
+Utility Bills and the cleaning folders stay on the company Drive. Until `DRIVE_FINANCE_SCRIPT_URL` is set, nothing changes.
+
+### Set up
+1. Create the shared drive (e.g. *Widebed Finance*) with Accounting accounts as members, and a folder inside it
+   (e.g. *Widebed PMS Files*). Copy that folder's ID.
+2. Signed in as an Accounting account that is a member (**Content manager** or higher; a role account is safer than a
+   person's own): new Apps Script project with the same `Code.gs` and `appsscript.json`. Script properties:
+   `ROOT_FOLDER_ID` = that folder, `PMS_KEY` = its own long password. Run **authorize**, then deploy as a Web app
+   (Me / Anyone).
+
+### Test first (Vercel Preview only)
+The testing site and the live site share the same database, so do this with a throwaway folder as `ROOT_FOLDER_ID` and
+test records only: the live site cannot see files the testing site puts there.
+1. Add `DRIVE_FINANCE_SCRIPT_URL` and `DRIVE_FINANCE_SCRIPT_KEY` to the **Preview** variables of **both** Vercel projects
+   (PMS and Owner Portal), and redeploy. For `npm run dev`, the same two lines go in `vercel-drive.env.local` (PMS) and the
+   Owner Portal's local env file.
+2. Upload on an offline payment, an expense, an owner payment, a claim (and its payslip) and an agent commission: each
+   appears in the test folder. Pay a test bill on the tenant portal, and open a pay slip as an owner.
+3. Before moving everything, move **one test claim's** folder (submitted before the variables were set, so it sits in the
+   company Drive) into the test folder under `Claims`, and check the PMS still opens its files. Do not use a real claim.
+
+### Go live
+1. Release the new code to `main` (both projects) before setting the Production variables.
+2. Point `ROOT_FOLDER_ID` at the real folder, add the two variables to **Production** on both projects (Preview keeps
+   them, so testing sees the real folder too), redeploy, and
+   straight away move these folders from *Widebed PMS Files* into it, keeping their names: `Offline Payments`,
+   `Expenses`, `Owner Payments`, `Claims`, `Agent Commission Payments`. Move, never copy (a copy gets a new ID and the
+   PMS loses it). Folder moves into a shared drive need a shared drive manager or a Workspace admin.
+3. If new uploads already made a folder of the same name in the new root, move the old month and record folders into it
+   instead of leaving two folders with one name.
+4. support@ keeps direct access to files it used to own. On each moved folder, **Manage access** > remove support@, then
+   check a few files inside.
+
 ## Emails for job applications
 Two different emails, from two different Google accounts. Both use the new `Code.gs` and `appsscript.json` in this folder (the manifest
 gains the `script.send_mail` permission), so update both scripts, run **authorize** once in each (it asks for the new permission),

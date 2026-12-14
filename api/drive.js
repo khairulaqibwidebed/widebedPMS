@@ -28,11 +28,14 @@ const KINDS = { 'offline-payments': 'Offline Payments', 'utility-bills': 'Utilit
   agents: 'Agent Business Cards', terminations: 'Tenancy Notices', 'agent-commissions': 'Agent Commission Payments',
   claims: 'Claims', 'claim-slips': 'Claims', 'cleaning-cash': 'Cleaning Cash Payments', 'cleaning-photos': 'Cleaning Photos', 'cleaning-reviews': 'Cleaning Reviews',
   'property-photos': 'Property Photos', applications: 'Job Applications', 'check-in': 'Check-in Guides' };   // applications: 9 Dec 2026 (job applicants' resumes and salary slips; written by api/apply.js)   // cleaning-reviews: 8 Dec 2026 (photos tenants add to a cleaning review on the tenant portal; read only here)   // property-photos: 4 Dec 2026 (a building's photo for the owner portal, Portfolio > Properties > Overview)   // cleaning-photos: 2 Dec 2026 (optional photos of the unit after cleaning, on Mark done)   // cleaning-cash: 2 Dec 2026 (the housekeeper's photo of a cash payment, on Mark done)   // 30 Nov 2026: staff claim receipts, and Finance's proof of payment slips   // agent-commissions: 24 Nov 2026 (pay slips of agent commissions)   // agents: 20 Nov 2026 (Marketing > Agent Database); terminations: 20 Nov 2026 (the tenant's notice on an early termination)
-// Which Google account an area uses: 'hr' = HR's own Drive (DRIVE_HR_SCRIPT_*), everything else the company Drive.
+// Which Google account an area uses: 'hr' = HR's own Drive (DRIVE_HR_SCRIPT_*), 'finance' = the Accounting Drive
+// (DRIVE_FINANCE_SCRIPT_*, 14 Dec 2026), everything else the company Drive. Until DRIVE_FINANCE_SCRIPT_URL is set, the
+// Accounting areas stay on the company Drive. KEEP IN STEP with the Owner Portal (api/_lib.js).
 const ACCOUNT = { complaints: 'hr', dcomplaints: 'hr', applications: 'hr' };
+const FINANCE = new Set(['offline-payments', 'expenses', 'owner-payments', 'claims', 'claim-slips', 'agent-commissions']);
 // 11 Nov 2026: which complaint kind each area holds, and its ref format
 const COMPLAINT = { complaints: { kind: 'staff', ref: /^SC-\d{1,6}$/ }, dcomplaints: { kind: 'director', ref: /^DC-\d{1,6}$/ } };
-const acctOf = kind => ACCOUNT[kind] || 'main';
+const acctOf = kind => ACCOUNT[kind] || (FINANCE.has(kind) && process.env.DRIVE_FINANCE_SCRIPT_URL ? 'finance' : 'main');
 // Areas where only some roles may upload or remove (5 Nov 2026). Everyone signed in may still view and download.
 const WRITERS = { 'check-in': ['operations', 'director', 'branchDirector'], announcements: ['hr', 'director'], 'claim-slips': ['finance', 'director', 'branchDirector'] };   // claim-slips: 30 Nov 2026 (only Finance and Directors attach payment slips)
 // 1 Dec 2026: areas that share one folder per record, with a subfolder per kind and no month folder:
@@ -46,6 +49,7 @@ const b64 = v => Buffer.from(typeof v === 'string' ? v : JSON.stringify(v)).toSt
 
 let cached = { token: '', exp: 0, root: '' };
 const hrCached = { token: '', exp: 0, root: '' };
+const financeCached = { token: '', exp: 0, root: '' };
 // A token from one of the Apps Scripts (apps-script-uploads/Code.gs): the company one, or HR's copy
 async function scriptToken(url, key, into, who) {
   if (into.token && into.exp > Date.now() + 60000) return into.token;
@@ -63,6 +67,8 @@ async function driveToken(acct = 'main') {
     if (!process.env.DRIVE_HR_SCRIPT_URL) throw new HttpError(500, "HR's Drive is not connected yet (DRIVE_HR_SCRIPT_URL is not set).");
     return scriptToken(process.env.DRIVE_HR_SCRIPT_URL, process.env.DRIVE_HR_SCRIPT_KEY, hrCached, 'HR');
   }
+  // acctOf only says 'finance' when the URL is set
+  if (acct === 'finance') return scriptToken(process.env.DRIVE_FINANCE_SCRIPT_URL, process.env.DRIVE_FINANCE_SCRIPT_KEY, financeCached, 'Accounting');
   if (cached.token && cached.exp > Date.now() + 60000) return cached.token;
   // Company Drive through the uploads Apps Script
   if (process.env.DRIVE_SCRIPT_URL) return scriptToken(process.env.DRIVE_SCRIPT_URL, process.env.DRIVE_SCRIPT_KEY, cached, 'company');
@@ -91,6 +97,7 @@ async function driveToken(acct = 'main') {
 // The uploads folder: from the company Drive script when it is used, otherwise DRIVE_ROOT_FOLDER_ID. Call after driveToken().
 function rootId(acct = 'main') {
   if (acct === 'hr') { if (!hrCached.root) throw new HttpError(500, "HR's Drive script has no ROOT_FOLDER_ID."); return hrCached.root; }
+  if (acct === 'finance') { if (!financeCached.root) throw new HttpError(500, "Accounting's Drive script has no ROOT_FOLDER_ID."); return financeCached.root; }
   const root = process.env.DRIVE_SCRIPT_URL ? cached.root : process.env.DRIVE_ROOT_FOLDER_ID;
   if (!root) throw new HttpError(500, process.env.DRIVE_SCRIPT_URL ? 'The company Drive script has no ROOT_FOLDER_ID.' : 'DRIVE_ROOT_FOLDER_ID is not set on the server.');
   return root;
@@ -667,7 +674,7 @@ export default async function handler(req, res) {
     }
     if (b.action === 'setup') { // makes every page folder and this month's folder inside it
       const root = rootId(acct);
-      for (const [k, name] of Object.entries(KINDS)) if (acctOf(k) === 'main') { const id = await folder(tok, root, name); if (!SUB[k]) await folder(tok, id, monthName()); }
+      for (const [k, name] of Object.entries(KINDS)) if (acctOf(k) === acct) {const id = await folder(tok, root, name); if (!SUB[k]) await folder(tok, id, monthName()); }
       return res.status(200).json({ ok: true });
     }
     // Issue uploads on a customer ticket: the unit's Maintenance folder in Owner Files when it can be reached (17 Nov 2026)

@@ -238,39 +238,57 @@ const me = useSession();
 
 const TABS = [{ key: 'checklist', label: 'Checklist' }, { key: 'how', label: 'How Widebed works' }, { key: 'who', label: 'Who to ask' },
   { key: 'walk', label: 'PMS walkthrough' }, { key: 'faq', label: 'FAQ & glossary' }];
+// Starter content, refreshed 11 Dec 2026 to match the sidebar names and the newer pages. HR and Directors can change all of it with "Edit this page".
 const WHO = [
-  { team: 'Accounting', what: 'Statements, payouts, expenses, invoices' },
-  { team: 'Operations', what: 'Check-ins, guests, smart-lock passcodes' },
-  { team: 'Admin', what: 'Units, vendors, repairs' },
-  { team: 'HR', what: 'Leave, payroll, internship forms' },
+  { team: 'Accounting', what: 'Statements, owner payouts, expenses, invoices, offline payments, staff claims' },
+  { team: 'Operations', what: 'Check-ins, guests, tenants, smart-lock passcodes, tenant requests' },
+  { team: 'Housekeeping', what: 'Cleaning plan, check-out and make-up cleanings' },
+  { team: 'Maintenance', what: 'Repairs, aircon service, unit problems raised in Issues' },
+  { team: 'Procurement', what: 'Item requests, inventory, owner leads' },
+  { team: 'HR', what: 'Leave, attendance, salary advance, internship forms, onboarding' },
   { team: 'IT', what: 'Logins, laptops, Wi-Fi' },
   { team: 'Director', what: 'PMS access and roles, anything unclear' }
 ];
 const HOW = [
-  { title: 'What we do', text: 'Widebed looks after serviced apartments for unit owners in Malaysia. Each unit is either rented out as short stays or to a long-term tenant, and the owner is paid once a month.' },
-  { title: 'Short-term and long-term stays', text: '- **Short-term** is 29 nights or less. Guests book through sites like Booking.com, Agoda or Trip.com, or directly. Utilities are included in the booking price and Widebed pays them.\n- **Long-term** is 30 nights or more. The tenant pays a 2-month deposit (always required), pays utilities directly, and pays rent the day before each new cycle to get the next smart-lock passcode.' },
-  { title: 'Owners and their arrangements', text: '- **Fixed rent**: the owner gets the same amount every month, and Widebed keeps the booking money.\n- **Profit share 40%** (daily stays): 20% service fee plus 20% utilities, taken from the month\'s total.\n- **Profit share 20%** (monthly stays).\n- **Long-term tenant**: 10% fee plus SST on the fee.' },
-  { title: 'What eZee does and what the PMS does', text: 'eZee is the booking system: every stay, check-in and check-out lives there. The PMS is Widebed\'s owner and finance layer. Accounting uploads the eZee report, the PMS works out each unit\'s statement, Accounting checks it and completes the month, and the owner is paid with a PDF statement.' }
+  { title: 'What we do', text: 'Widebed looks after serviced apartments for unit owners in Malaysia. Each unit is either rented out as short stays or to a monthly or yearly tenant, and the owner is paid once a month.' },
+  { title: 'Short-term and long-term stays', text: '- **Short-term** is 29 nights or less. Guests book through sites like Booking.com, Agoda or Trip.com, or directly. Utilities are included in the booking price and Widebed pays them.\n- **Long-term** is 30 nights or more (monthly or yearly). The tenant pays a 2-month deposit (only a Director can waive it), pays utilities, and pays rent the day before each new cycle to get the next smart-lock passcode.\n- If an agent brought the tenant, the tenant pays the agent\'s commission on top of the rent, and the agent is paid from it.' },
+  { title: 'Owners and their arrangements', text: '- **Fixed rent**: the owner gets the same amount every month, and Widebed keeps the booking money.\n- **Profit share 40%** (daily stays): 20% service fee plus 20% utilities, taken from the month\'s total.\n- **Profit share 20%** (monthly stays).\n- **Long-term tenant**: 10% fee plus SST on the fee.\n\nThe fee is worked out after the OTA commission, and unit costs come off after the fee.' },
+  { title: 'What eZee does and what the PMS does', text: 'eZee is the booking system: every short stay, check-in and check-out lives there. The PMS is Widebed\'s owner, finance and leasing layer.\n\nAccounting uploads the eZee report on eZee Upload, the PMS works out each unit\'s statement, Accounting checks it on Owner Payouts and completes the month, and the owner is paid with a PDF statement. Owners see their statements, bookings and repairs on the Owner Portal.' },
+  { title: 'Bookings and payments made outside eZee', text: '- Monthly and yearly tenancies, and direct bookings, are made in the PMS under Portfolio > Bookings.\n- Money paid by cash, bank transfer or QR goes in **Offline Payments** with the receipt. Accounting checks it; once Checked, a receipt (RC number) can be printed.\n- Tenants have their own **tenant portal**: they pay rent and utility bills, book cleanings, report problems and read the check-in guide. What they send shows up in Offline Payments, Housekeeping and Tenant Requests.' },
+  { title: 'Where problems go', text: '- Anything broken in a unit or the office goes in **Issues** as a ticket. Tag the team who should handle it and attach photos.\n- Tenant problems arrive in **Tenant Requests**; Operations turns them into tickets.\n- Aircon units are serviced every 6 months; **Aircon Service** shows what is due.' }
 ];
-const DAY_ONE = ['PMS login (HR asks the Director to invite you; you get an email to set your own password)', 'Company email', 'Laptop and office Wi-Fi (IT)', 'eZee access, if your role uses it (Operations or Accounting)', 'Company Google Drive folder for your team'];
-const DAY_ONE_NOTE = 'Intern accounts carry an "Intern" label and can only open what their role allows.';
+const DAY_ONE = ['PMS login (HR asks the Director to invite you; you get an email to set your own password)', 'Company email', 'Laptop and office Wi-Fi (IT)', 'eZee access, if your role uses it (Operations or Accounting)', 'Company Google Drive folder for your team', 'Turn on PMS notifications on your phone (install the PMS from the browser, then allow notifications)'];
+const DAY_ONE_NOTE = 'Intern accounts carry an "Intern" label and can only open what their role allows. If a page you need is missing from your sidebar, ask a Director to tick it for you.';
 const WALK = {
+  Everyone: [
+    { title: 'Find any page', text: 'Press Ctrl K and type part of a page name.' },
+    { title: 'Set your profile and colour theme', text: 'Click your name at the top right, then Profile & Appearance.', page: 'Profile & Appearance', to: '/Settings/appearance' },
+    { title: 'Raise a ticket', text: 'Anything broken in a unit or the office goes in Issues. Tag the team, attach photos, and follow the comments.', page: 'Issues', to: '/Operations/issues' },
+    { title: 'Apply for leave', text: 'Self Service > Leave. Your requests and balance are on the My leave tab.', page: 'Leave', to: '/HR/leave?tab=mine' },
+    { title: 'Claim money back', text: 'Self Service > My Claims. Attach the receipt; a Director approves and Accounting pays you with a payment slip.', page: 'My Claims', to: '/Claims' },
+    { title: 'Ask for items', text: 'Site Ops > Item Requests, for anything Procurement should buy.', page: 'Item Requests', to: '/Procurement/request-items' },
+    { title: 'Check announcements', text: 'Staff Center > Announcements, and the bell at the top for anything sent to you.', page: 'Announcements', to: '/HR/announcements' }
+  ],
   Accounting: [
-    { title: 'Upload the eZee report', text: 'Export the month from eZee (CSV or Excel) and drop it on the Upload page. Cancelled bookings (no room number) are set aside.', page: 'Upload', to: '/Finance/upload' },
-    { title: 'Add expenses as they happen', text: 'Each repair, bill or reimbursement goes on its unit, with the receipt. Lines can be edited with a reason until that unit\'s statement is completed.', page: 'Expenses', to: '/Finance/expenses' },
-    { title: 'Check each unit statement', text: 'Type the exact Trip.com amounts, look at anything marked Estimated or Negative.', page: 'Month-end payout', to: '/Finance/month-end' },
-    { title: 'Approve & complete', text: 'When a unit has nothing Estimated, complete its statement. Each completed statement becomes a read-only PDF.', page: 'Month-end payout', to: '/Finance/month-end' },
+    { title: 'Upload the eZee report', text: 'Export the month from eZee (CSV or Excel) and drop it on eZee Upload. Cancelled bookings (no room number) are set aside.', page: 'eZee Upload', to: '/Finance/upload' },
+    { title: 'Add expenses as they happen', text: 'Each repair, bill or reimbursement goes on its unit, with the receipt. Lines can be edited with a reason until that unit\'s statement is completed.', page: 'Expenses & Others', to: '/Finance/expenses' },
+    { title: 'Check offline payments', text: 'Cash, bank transfer and QR payments (from staff and the tenant portal) wait as Pending. Look at the receipt and set them to Checked; then a receipt can be printed.', page: 'Offline Payments', to: '/Finance/offline-payments' },
+    { title: 'Check each unit statement', text: 'Type the exact Trip.com amounts, look at anything marked Estimated or Negative.', page: 'Owner Payouts', to: '/Finance/month-end' },
+    { title: 'Approve & complete', text: 'When a unit has nothing Estimated, complete its statement. Each completed statement becomes a read-only PDF.', page: 'Owner Payouts', to: '/Finance/month-end' },
+    { title: 'Pay staff claims', text: 'Approved claims wait on Staff Claims. Pay them and upload the payment slip.', page: 'Staff Claims', to: '/Finance/claims' },
     { title: 'Download documents', text: 'Owner statements, invoices and receipts are on Invoices & Receipts.', page: 'Invoices & Receipts', to: '/Finance/invoices' }
   ],
   Operations: [
-    { title: 'Check-ins follow eZee', text: 'Guests and stays are handled in eZee as today.' },
+    { title: 'Check-ins follow eZee', text: 'Short-stay guests and stays are handled in eZee as today.' },
+    { title: 'Monthly and yearly tenants', text: 'Long stays are booked in the PMS. Open a booking to see its months, payments, deposit and utility bills.', page: 'Bookings', to: '/Portfolio/bookings' },
+    { title: 'Answer tenant requests', text: 'Problems sent from the tenant portal arrive here. Reply in the chat, then create a ticket or decline.', page: 'Tenant Requests', to: '/Operations/tenant-requests' },
     { title: 'Raise a ticket for any unit problem', text: 'Tag the team who should handle it, attach photos.', page: 'Issues', to: '/Operations/issues' },
+    { title: 'Plan the cleaning', text: 'Housekeeping > Today lists check-outs and make-ups; pick a housekeeper for each unit. Plan sets who works which day.', page: 'Housekeeping', to: '/Operations/housekeeping' },
     { title: 'Smart-lock passcodes', text: 'Passcodes are set by hand after Accounting verifies the rent payment.' }
   ],
-  'Everyone': [
-    { title: 'Find any page', text: 'Press Ctrl K and type part of a page name.' },
-    { title: 'Change your colour theme', text: 'Click your name at the top right, then Appearance.', page: 'Appearance', to: '/Settings/appearance' },
-    { title: 'Raise a ticket', text: 'Anything broken in a unit or the office goes in Issues.', page: 'Issues', to: '/Operations/issues' }
+  Housekeeping: [
+    { title: 'See your jobs', text: 'Self Service > My Cleaning Tasks shows the units to clean at your properties, with check-outs and requested cleanings.', page: 'My Cleaning Tasks', to: '/Housekeeping/tasks' },
+    { title: 'Report a problem you find', text: 'Anything broken in a unit goes in Issues with a photo.', page: 'Issues', to: '/Operations/issues' }
   ]
 };
 const FAQ = [
@@ -279,18 +297,28 @@ const FAQ = [
   { q: 'Why is the Trip.com amount "Estimated"?', a: 'Trip.com takes a commission that is not in the eZee report. The PMS estimates 15% until Accounting types the exact amount on the booking line.' },
   { q: 'What happens when an owner\'s month is negative?', a: 'The owner gets nothing that month and the negative balance is carried forward to the next month as an expense line.' },
   { q: 'Can a completed statement be changed?', a: 'Not directly. A Director can reopen it, which makes a new revision and keeps the old PDF.' },
-  { q: 'Are invoices sent to tenants automatically?', a: 'No. Every invoice needs Accounting approval first and is never sent automatically.' }
+  { q: 'Are invoices sent to tenants automatically?', a: 'No. Every invoice needs Accounting approval first and is never sent automatically.' },
+  { q: 'A tenant paid by bank transfer. Where does it go?', a: 'In Offline Payments, with the transfer receipt. If the tenant paid on the tenant portal it is already there as Pending. Accounting sets it to Checked.' },
+  { q: 'Can I give a tenant a receipt?', a: 'Yes, once the payment is Checked. Open it in Offline Payments and press Make receipt. Each receipt gets its own RC number; a new receipt keeps the old ones for reference.' },
+  { q: 'I can\'t see a page someone else has. Why?', a: 'Each role sees different pages, and a Director can tick extra pages for one person. Ask a Director if you need one.' },
+  { q: 'Where are the files I upload kept?', a: 'In the company Google Drive, in a folder for that record (ticket, claim, payment and so on). Open in Drive shows the folder.' }
 ];
 const GLOSS = [
-  ['eZee', 'The booking system Widebed uses for every stay'],
+  ['eZee', 'The booking system Widebed uses for every short stay'],
   ['OTA', 'Online travel agency, e.g. Booking.com, Agoda, Trip.com'],
   ['PTO', 'Payment to owner, before Widebed\'s fee'],
   ['Fixed rent', 'Owner gets a set amount every month; Widebed keeps the booking money'],
   ['Profit share', 'Widebed takes a % of the unit\'s monthly total (40% daily, 20% monthly)'],
   ['SST', 'Sales and service tax, 8%'],
   ['Tourism Tax', 'RM 10 per unit per night for non-Malaysian guests'],
-  ['Deposit', '2 months, required for every long-term tenant'],
-  ['Completed', 'A month that Accounting has approved; its statements are locked PDFs']
+  ['Deposit', '2 months, for every long-term tenant (only a Director can waive it)'],
+  ['Completed', 'A month that Accounting has approved; its statements are locked PDFs'],
+  ['Offline payment', 'Money paid outside the OTAs (cash, bank transfer, QR), recorded with its receipt'],
+  ['Agent commission', 'What a tenant pays on top of the rent when an agent found them; it goes to the agent'],
+  ['Owner Portal', 'The website where owners see their units, statements and repairs'],
+  ['Tenant portal', 'Where tenants pay rent and bills, book cleanings and report problems'],
+  ['Make up', 'A cleaning the day before the next guest arrives'],
+  ['Branch', 'A group of properties (for example by state); staff get the properties of their branch']
 ];
 // Checklist content lives in playbook/onboarding (HR and Directors edit it); until the first save the stages above show.
 // Each item has an id so ticks stay with the item when the list is edited. Each person's ticks are in
@@ -305,7 +333,7 @@ export default {
       TABS, how: copy(HOW), who: copy(WHO), dayOne: [...DAY_ONE], dayOneNote: DAY_ONE_NOTE, walk: copy(WALK), faq: copy(FAQ), gloss: copy(GLOSS),
       editTab: '', askLeave: false, goTab: '', dc: {}, newRole: '', stages: withIds(STAGES), newcomers: [],
       seesAll: ['director', 'branchDirector', 'hr'].includes(me.role), canEdit: ['director', 'hr'].includes(me.role), intern: !!me.intern,
-      tab: 'checklist', walkRole: me.role === 'finance' ? 'Accounting' : 'Everyone', ticks: {},
+      tab: 'checklist', walkRole: ({ finance: 'Accounting', operations: 'Operations', housekeeping: 'Housekeeping' })[me.role] || 'Everyone', ticks: {},
       loading: true, error: '', editing: false, draft: [], editErr: '', busy: false
     };
   },
