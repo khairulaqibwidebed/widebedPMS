@@ -10,7 +10,7 @@
             <h1>Issues</h1>
             <div class="sub">Raise a ticket for anything at a unit or in the office. You only see tickets tagged to your role, tickets you raised, and Directors see all.</div>
           </div>
-          <button class="btn btn-primary" v-if="canRaise" @click="openRaise()">+ Raise a ticket</button>
+          <button class="btn btn-primary" v-if="canRaise" data-tour="issues-raise" @click="openRaise()">+ Raise a ticket</button>
         </div>
 
         <div class="kpis k3">

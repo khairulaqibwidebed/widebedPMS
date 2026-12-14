@@ -32,7 +32,7 @@
       <div class="card-head"><h2>Bookings</h2>
         <!-- 20 Nov 2026 (Khairul): + New booking and the gear sit together at the top right -->
         <div class="head-acts">
-        <RouterLink class="btn btn-primary new-bk" v-if="canForms" to="/Portfolio/bookings/new" title="Opens the Reservation Lodgment Form">+ New booking</RouterLink>
+        <RouterLink class="btn btn-primary new-bk" v-if="canForms" data-tour="bookings-new" to="/Portfolio/bookings/new" title="Opens the Reservation Lodgment Form">+ New booking</RouterLink>
         <!-- 23 Nov 2026 (Khairul): the gear opens the Booking settings page (invoice, T&Cs); only with the Booking settings tick.
              View (Table / Cards) moved to the toolbar and Rows per page to the pager under the list. -->
         <RouterLink class="btn icon-btn" v-if="canSettings" to="/Portfolio/bookings/settings" title="Booking settings" aria-label="Booking settings">

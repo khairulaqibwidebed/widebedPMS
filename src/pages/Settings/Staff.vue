@@ -36,7 +36,7 @@
       <OptionPicker v-model="roleFilter" :options="roleOptions" label="Filter by role" />
       <div class="head-tools push">
         <button class="btn" @click="openLogs()">Logs</button>
-        <button class="btn btn-primary" @click="openAdd()">+ Add staff</button>
+        <button class="btn btn-primary" data-tour="staff-add" @click="openAdd()">+ Add staff</button>
       </div>
     </div>
 

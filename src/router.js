@@ -109,6 +109,8 @@ const routes = [
 
   page('/Playbook/onboarding', () => import('./pages/Playbook/Onboarding.vue'), 'Onboarding', ALL, { keepTabs: true }),
   page('/Playbook/business-model', () => import('./pages/Playbook/BusinessModel.vue'), 'Business Model', ALL),
+  // Tutorial Guide (14 Dec 2026): every role; each tutorial on it shows only to people who may open its page
+  page('/Playbook/tutorials', () => import('./pages/Playbook/TutorialGuide.vue'), 'Tutorial Guide', ALL),
 
   ticked('/Performance/quarters', () => import('./pages/Performance/Quarters.vue'), 'Quarters', 'performance'),
   page('/Performance/coh', () => import('./pages/Performance/COHEvaluate.vue'), 'COH Reviews', ALL, { keepTabs: true }),
@@ -141,6 +143,8 @@ const routes = [
   page('/HR/salary-advance', () => import('./pages/HR/SalaryAdvance.vue'), 'Salary Advance', ALL, { keepTabs: true }),
   { path: '/HR/advances', redirect: to => ({ path: '/HR/salary-advance', query: { ...to.query, tab: 'requests' } }) },
   page('/HR/raise-complaint', () => import('./pages/HR/RaiseComplaint.vue'), 'Raise a Complaint', ALL),
+  // QC Site Inspection (14 Dec 2026): Directors, HR, and anyone ticked for it. Makes a PDF; nothing is saved.
+  ticked('/HR/qc-inspection', () => import('./pages/HR/QcInspection.vue'), 'QC Site Inspection', 'qcInspection', { title: 'QC site inspection' }),
   // Announcements: everyone reads; HR and Directors post (5 Nov 2026). Never tickable.
   page('/HR/announcements', () => import('./pages/HR/Announcements.vue'), 'Announcements', ALL),
   // Staff Attendance (11 Nov 2026): everyone's clock-ins from the attendance app, holidays, office settings. Directors and HR only.
