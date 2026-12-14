@@ -18,7 +18,6 @@ function localDriveApi() {
           const m = /^\s*([A-Za-z_][A-Za-z0-9_]*)\s*=\s*(.*?)\s*$/.exec(line);
           if (m && !line.trim().startsWith('#')) process.env[m[1]] = m[2].replace(/^(['"])([\s\S]*)\1$/, '$2');
         }
-        process.env.VERCEL_GIT_COMMIT_REF ||= 'local';   // Accounting uploads from localhost go to the test folder
         // Names and lengths only, never the values, so it is safe to paste into a chat
         const keys = ['DRIVE_SCRIPT_URL', 'DRIVE_SCRIPT_KEY', 'DRIVE_HR_SCRIPT_URL', 'DRIVE_HR_SCRIPT_KEY', 'DRIVE_FINANCE_SCRIPT_URL', 'DRIVE_FINANCE_SCRIPT_KEY', 'GOOGLE_OAUTH_CLIENT_ID', 'GOOGLE_OAUTH_CLIENT_SECRET', 'GOOGLE_OAUTH_REFRESH_TOKEN', 'GOOGLE_SERVICE_ACCOUNT_JSON', 'DRIVE_ROOT_FOLDER_ID', 'FIREBASE_API_KEY', 'FIREBASE_ADMIN_JSON'];
         console.log('[drive] ' + keys.map(k => `${k}: ${process.env[k] ? process.env[k].length + ' chars' : 'MISSING'}`).join(' | '));

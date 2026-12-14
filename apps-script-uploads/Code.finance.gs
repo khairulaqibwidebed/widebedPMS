@@ -1,7 +1,7 @@
 // Widebed PMS Finance Uploads (14 Dec 2026). The Accounting account's copy of Code.gs, without the email actions:
 // the PMS and the Owner Portal only ask this one for a Drive token.
-// Script properties: ROOT_FOLDER_ID = the folder or shared drive that holds "Widebed PMS Files" (live) and "PMS Test"
-// (testing); PMS_KEY = 30+ random characters, the same value as DRIVE_FINANCE_SCRIPT_KEY in Vercel.
+// Script properties: ROOT_FOLDER_ID = the Accounting uploads folder; PMS_KEY = 30+ random characters, the same value as
+// DRIVE_FINANCE_SCRIPT_KEY in Vercel. Both names exactly.
 
 function doPost(e) {
   var out;
