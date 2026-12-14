@@ -27,16 +27,11 @@ const KINDS = { 'offline-payments': 'Offline Payments', 'utility-bills': 'Utilit
   announcements: 'HR Announcements', complaints: 'Staff Complaints', dcomplaints: 'Director Complaints',
   agents: 'Agent Business Cards', terminations: 'Tenancy Notices', 'agent-commissions': 'Agent Commission Payments',
   claims: 'Claims', 'claim-slips': 'Claims', 'cleaning-cash': 'Cleaning Cash Payments', 'cleaning-photos': 'Cleaning Photos', 'cleaning-reviews': 'Cleaning Reviews',
-<<<<<<< HEAD
   'property-photos': 'Property Photos', applications: 'Job Applications', 'check-in': 'Check-in Guides',
   'qc-inspections': 'QC Site Inspections' };   // qc-inspections: 14 Dec 2026 (Staff Center > QC Site Inspection PDFs, one folder per inspection)   // applications: 9 Dec 2026 (job applicants' resumes and salary slips; written by api/apply.js)   // cleaning-reviews: 8 Dec 2026 (photos tenants add to a cleaning review on the tenant portal; read only here)   // property-photos: 4 Dec 2026 (a building's photo for the owner portal, Portfolio > Properties > Overview)   // cleaning-photos: 2 Dec 2026 (optional photos of the unit after cleaning, on Mark done)   // cleaning-cash: 2 Dec 2026 (the housekeeper's photo of a cash payment, on Mark done)   // 30 Nov 2026: staff claim receipts, and Finance's proof of payment slips   // agent-commissions: 24 Nov 2026 (pay slips of agent commissions)   // agents: 20 Nov 2026 (Marketing > Agent Database); terminations: 20 Nov 2026 (the tenant's notice on an early termination)
-// Which Google account an area uses: 'hr' = HR's own Drive (DRIVE_HR_SCRIPT_*), everything else the company Drive.
-=======
-  'property-photos': 'Property Photos', applications: 'Job Applications', 'check-in': 'Check-in Guides' };   // applications: 9 Dec 2026 (job applicants' resumes and salary slips; written by api/apply.js)   // cleaning-reviews: 8 Dec 2026 (photos tenants add to a cleaning review on the tenant portal; read only here)   // property-photos: 4 Dec 2026 (a building's photo for the owner portal, Portfolio > Properties > Overview)   // cleaning-photos: 2 Dec 2026 (optional photos of the unit after cleaning, on Mark done)   // cleaning-cash: 2 Dec 2026 (the housekeeper's photo of a cash payment, on Mark done)   // 30 Nov 2026: staff claim receipts, and Finance's proof of payment slips   // agent-commissions: 24 Nov 2026 (pay slips of agent commissions)   // agents: 20 Nov 2026 (Marketing > Agent Database); terminations: 20 Nov 2026 (the tenant's notice on an early termination)
 // Which Google account an area uses: 'hr' = HR's own Drive (DRIVE_HR_SCRIPT_*), 'finance' = the Accounting Drive
 // (DRIVE_FINANCE_SCRIPT_*, 14 Dec 2026), everything else the company Drive. Until DRIVE_FINANCE_SCRIPT_URL is set, the
 // Accounting areas stay on the company Drive. KEEP IN STEP with the Owner Portal (api/_lib.js).
->>>>>>> 01eb61579609aa98370dcaf58998f109ed8e05fc
 const ACCOUNT = { complaints: 'hr', dcomplaints: 'hr', applications: 'hr' };
 const FINANCE = new Set(['offline-payments', 'expenses', 'owner-payments', 'claims', 'claim-slips', 'agent-commissions']);
 // 11 Nov 2026: which complaint kind each area holds, and its ref format
