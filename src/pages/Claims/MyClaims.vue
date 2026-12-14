@@ -19,7 +19,7 @@
     <section class="card">
       <div class="card-head"><h2>My claims</h2>
         <span class="head-r"><span class="help">{{ list.length ? `${list.length} claim${list.length === 1 ? '' : 's'}` : '' }}</span>
-          <button class="btn btn-primary" type="button" :disabled="loading || !!loadErr" @click="openNew()">New claim</button></span></div>
+          <button class="btn btn-primary" type="button" data-tour="claims-new" :disabled="loading || !!loadErr" @click="openNew()">New claim</button></span></div>
       <Paged :items="list" v-slot="{ pageRows }">
         <div class="table-wrap">
           <table class="table">

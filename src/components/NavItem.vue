@@ -1,9 +1,9 @@
 <template>
-  <RouterLink v-if="item.to" class="nav-item" :class="{ active: item.label === active, collapsed }" :to="item.to" :title="collapsed ? item.label : null">
+  <RouterLink v-if="item.to" class="nav-item" :class="{ active: item.label === active, collapsed }" :to="item.to" :title="collapsed ? item.label : null" :data-tour-nav="item.label">
     <svg class="nav-icon" viewBox="0 0 24 24" aria-hidden="true" v-html="svg"></svg>
     <span class="nav-label">{{ item.label }}</span>
   </RouterLink>
-  <a v-else class="nav-item" :class="{ collapsed }" href="#" :title="collapsed ? item.label : null" @click.prevent="$emit('soon', item.label)">
+  <a v-else class="nav-item" :class="{ collapsed }" href="#" :title="collapsed ? item.label : null" :data-tour-nav="item.label" @click.prevent="$emit('soon', item.label)">
     <svg class="nav-icon" viewBox="0 0 24 24" aria-hidden="true" v-html="svg"></svg>
     <span class="nav-label">{{ item.label }}</span>
   </a>
@@ -11,6 +11,7 @@
 
 <script>
 import { NAV_ICONS } from './NavIcons.js';
+// data-tour-nav (14 Dec 2026): lets a Tutorial Guide walkthrough point at this sidebar item (components/tour/TourOverlay.vue)
 
 export default {
   props: { item: Object, active: String, collapsed: Boolean },

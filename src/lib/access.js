@@ -72,6 +72,9 @@ export const PAGES = [
   // 18 Nov 2026 (Khairul): post, edit and delete What's New updates (was Directors only). No role has it to start.
   // KEEP IN STEP WITH updates/{id} in firestore.rules.
   { key: 'whatsNew',         label: "What's New (post, edit, delete updates)", group: 'Staff Center', to: [], editOnly: true },
+  // 14 Dec 2026: Staff Center > QC Site Inspection. Fill in the paper QC form on screen and download it as a PDF. Nothing is
+  // saved (no Firestore data), so firestore.rules need no change. HR has it to start; Directors always; anyone else when ticked.
+  { key: 'qcInspection',     label: 'QC Site Inspection',            group: 'Staff Center', to: ['/HR/qc-inspection'], viewOnly: true },
   // 17 Nov 2026: shown only on the AI Agent role (aiOnly). Everyone else reads these through their role.
   { key: 'aiIssues',         label: 'Issues (tickets and replies)',  group: 'AI Agent only', to: [], viewOnly: true, aiOnly: true },
   { key: 'aiAnnouncements',  label: 'Announcements',                 group: 'AI Agent only', to: [], viewOnly: true, aiOnly: true },
@@ -102,7 +105,8 @@ export const ROW_HELP = {
   agreementSetup: 'Change forms, formulas, templates and where fields print.',
   tenantRequests: 'Base: read tenant requests and chats. Full: reply, make tickets and decline. Own properties only.',
   bookingForms: 'Fill in the utility and property inspection forms, and add new bookings.',
-  inventory: 'Base: stock, item pages and the movement log. Full: receive, hand over, count and edit items.'
+  inventory: 'Base: stock, item pages and the movement log. Full: receive, hand over, count and edit items.',
+  qcInspection: 'Fill in the QC site inspection form and download it as a PDF. Nothing is saved.'
 };
 export const ACCESS_ROWS = PAGES.filter(p => !p.aiOnly).map(p => ({ id: p.key, label: p.label, group: p.group, keys: [p.key], sub: !!p.sub, help: ROW_HELP[p.key] || '' }));
 // The AI Agent's rows (17 Nov 2026): every page that has a view level (not the Content edit-only rows), plus the AI-only rows.
@@ -110,7 +114,7 @@ export const ACCESS_ROWS = PAGES.filter(p => !p.aiOnly).map(p => ({ id: p.key, l
 // Left out for the AI: payments and finance (Khairul 17 Nov 2026: not needed), people's work or personal records, and
 // pages that would let it act (forms, uploads). The rules accept only AI_VIEW_PERMS on roles/ai.
 const AI_SKIP = ['agreements', 'renewals', 'ownerCreds', 'ownerPayouts', 'agents', 'bookingForms', 'bulkUpload', 'offlineInquiries', 'agreementSetup', 'performance', 'driveFolders',
-  'offlinePayments', 'offlinePayDelete', 'ezeeUpload', 'expenses', 'monthEnd', 'invoices', 'reports', 'inventory', 'tenantRequests'];   // inventory: 30 Nov 2026 (not in aiViewPerms)
+  'offlinePayments', 'offlinePayDelete', 'ezeeUpload', 'expenses', 'monthEnd', 'invoices', 'reports', 'inventory', 'tenantRequests', 'qcInspection'];   // inventory: 30 Nov 2026 (not in aiViewPerms)
 const aiPage = p => !p.editOnly && !AI_SKIP.includes(p.key);
 export const AI_ROWS = PAGES.filter(aiPage).map(p => ({ id: p.key, label: p.label, group: p.group, keys: [p.key], ai: true }));
 export const AI_GROUP_NOTES = {
@@ -187,7 +191,7 @@ export const PRESETS = {
   operations: ['owners.view', 'portfolio.view', ...both('bookings'), ...both('offlineInquiries'), 'bookingForms.view', ...both('newOwnerListings'), 'offlinePayments.view', ...both('driveFolders'), 'bookingSettings.edit',
     ...both('tenantRequests'), ...both('agreements'), ...both('renewals'), SPLIT_MARK, 'split.v4'],
   it: [SPLIT_MARK, 'split.v4'],
-  hr: ['playbook.edit', 'sops.edit', SPLIT_MARK, 'split.v4'],
+  hr: ['playbook.edit', 'sops.edit', 'qcInspection.view', SPLIT_MARK, 'split.v4'],   // qcInspection: 14 Dec 2026 (screen only, no rules data)
   procurement: ['owners.view', 'portfolio.view', 'bookings.view', ...both('newOwnerListings'), ...both('agreements'), ...both('renewals'), ...both('inventory'), SPLIT_MARK, 'split.v4'],   // inventory: 30 Nov 2026
   marketing: ['owners.view', 'portfolio.view', 'bookings.view', ...both('newOwnerListings'), ...both('agents'), ...both('agreements'), ...both('renewals'), SPLIT_MARK, 'split.v4'],   // agents: 20 Nov 2026
   // Housekeeping (17 Nov 2026): the always-open pages only to start; HR or the Director add pages per person or on Roles.

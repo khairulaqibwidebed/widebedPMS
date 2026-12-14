@@ -60,17 +60,21 @@ const ACCOUNTING_DIR = G('Accounting', 'calculator', [P('eZee Upload', '/Finance
   P('Statement Approvals', '/Finance/statement-approvals', 'fileCheck'), P('Owner Payouts', '/Finance/month-end', 'banknote'),
   P('Invoices & Receipts', '/Finance/invoices', 'files'), P('Staff Claims', '/Finance/claims', 'coins'), P('Reports', '/Reports', 'pieChart')]);
 // HR: Announcements first, then the HR desk pages, then the reading pages (SOPs: one page for every SOP, 6 Nov 2026; Playbook).
-const READING = [P('SOPs', '/HR/sops', 'scrollText'), P('Onboarding', '/Playbook/onboarding', 'book'), P('Business Model', '/Playbook/business-model', 'briefcase')];
+// Tutorial Guide (14 Dec 2026): step-by-step walkthroughs of the PMS, every role (pages/Playbook/TutorialGuide.vue)
+const READING = [P('SOPs', '/HR/sops', 'scrollText'), P('Onboarding', '/Playbook/onboarding', 'book'), P('Business Model', '/Playbook/business-model', 'briefcase'),
+  P('Tutorial Guide', '/Playbook/tutorials', 'graduationCap')];
 // 30 Nov 2026: staff ask for a salary advance on My Claims (tab); HR and Directors keep Salary Advance below
 const HR_STAFF = G('Staff Center', 'idCard', [P('Announcements', '/HR/announcements', 'megaphone'), P('Raise a Complaint', '/HR/raise-complaint', 'flag'), ...READING]);
 // Attendance (11 Nov 2026): Directors and HR only, never tickable.
 const ATTENDANCE = P('Attendance', '/HR/attendance', 'clock');
 // Applications (9 Dec 2026): job applications. Directors and HR only, never tickable.
 const APPLICATIONS = P('Applications', '/HR/applications', 'filePlus');
+// QC Site Inspection (14 Dec 2026): tickable (qcInspection). HR has it to start; others get it here through navFor() when ticked.
+const QC_INSPECTION = P('QC Site Inspection', '/HR/qc-inspection', 'clipboard');
 const HR_DIR = G('Staff Center', 'idCard', [P('Announcements', '/HR/announcements', 'megaphone'), ATTENDANCE, APPLICATIONS, P('Salary Advance', '/HR/salary-advance', 'coins'), P('Raise a Complaint', '/HR/raise-complaint', 'flag'),
-  P('Director Complaints', '/HR/director-complaints', 'shieldAlert'), ...READING]);
+  P('Director Complaints', '/HR/director-complaints', 'shieldAlert'), QC_INSPECTION, ...READING]);
 const HR_HR = G('Staff Center', 'idCard', [P('Announcements', '/HR/announcements', 'megaphone'), ATTENDANCE, APPLICATIONS, P('Salary Advance', '/HR/salary-advance', 'coins'),
-  P('Staff Complaints', '/HR/staff-complaints', 'messageAlert'), P('Director Complaints', '/HR/director-complaints', 'shieldAlert'), ...READING]);
+  P('Staff Complaints', '/HR/staff-complaints', 'messageAlert'), P('Director Complaints', '/HR/director-complaints', 'shieldAlert'), QC_INSPECTION, ...READING]);
 
 // Director-only pages (never for Branch Directors). KEEP IN STEP WITH meta.topOnly in router.js.
 export const TOP_ONLY = ['/Settings/roles', '/Settings/brand-logos', '/Settings/audit-log'];

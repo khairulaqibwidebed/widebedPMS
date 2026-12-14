@@ -17,7 +17,7 @@
         <input class="input lead-search" type="search" v-model="search" placeholder="Search inquiry, name, looking for, source or assigned to" aria-label="Search tenant leads">
         <OptionPicker v-model="filter" :options="FILTERS.map(f => ({ value: f.key, label: `${f.label} · ${count(f.key)}` }))" label="Status" />
         </div>
-        <button class="btn btn-primary" v-if="canLog" @click="openNew()">+ Log inquiry</button>
+        <button class="btn btn-primary" v-if="canLog" data-tour="leads-new" @click="openNew()">+ Log inquiry</button>
         </div>
         <section class="card">
           <Paged :items="shown()" v-slot="{ pageRows }">
