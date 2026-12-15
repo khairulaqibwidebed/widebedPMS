@@ -1,0 +1,18 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="320" height="420" viewBox="0 0 320 420" font-family="Inter,Arial,sans-serif">
+<rect width="320" height="420" rx="14" fill="#fff" stroke="#E3E6EB"/>
+<rect width="320" height="64" rx="14" fill="#2563A8"/><rect y="40" width="320" height="24" fill="#2563A8"/>
+<text x="24" y="40" font-size="16" font-weight="700" fill="#fff">Electricity bill</text>
+<text x="296" y="40" font-size="11" text-anchor="end" fill="#DCE8F7">Example Power Co.</text>
+<text x="24" y="94" font-size="12" fill="#6B7280">Account no.</text><text x="296" y="94" font-size="12" text-anchor="end" fill="#1F2430">0000-0000-21</text>
+<text x="24" y="118" font-size="12" fill="#6B7280">Premises</text><text x="296" y="118" font-size="12" text-anchor="end" fill="#1F2430">DM 21-08, Example Majestic</text>
+<text x="24" y="142" font-size="12" fill="#6B7280">Bill period</text><text x="296" y="142" font-size="12" text-anchor="end" fill="#1F2430">01 – 30 Nov 2026</text>
+<text x="24" y="166" font-size="12" fill="#6B7280">Usage</text><text x="296" y="166" font-size="12" text-anchor="end" fill="#1F2430">412 kWh</text>
+<line x1="24" y1="184" x2="296" y2="184" stroke="#E3E6EB"/>
+<text x="24" y="214" font-size="15" font-weight="700" fill="#1F2430">Amount due</text><text x="296" y="214" font-size="15" font-weight="700" text-anchor="end" fill="#1F2430">RM 187.60</text>
+<text x="24" y="238" font-size="12" fill="#6B7280">Pay by 20 Dec 2026</text>
+<rect x="24" y="270" width="272" height="110" rx="10" fill="#E1F2EE"/>
+<text x="38" y="296" font-size="12" font-weight="700" fill="#17705F">What the form needs from it</text>
+<text x="38" y="318" font-size="11.5" fill="#17705F">✓ which unit   ✓ the bill period</text>
+<text x="38" y="338" font-size="11.5" fill="#17705F">✓ the amount due   ✓ a clear photo</text>
+<text x="38" y="358" font-size="11.5" fill="#17705F">of the whole bill</text>
+<text x="50%" y="55%" text-anchor="middle" transform="rotate(-24 160 210)" font-size="54" font-weight="800" fill="#F26D4D" fill-opacity=".16" font-family="Inter,Arial,sans-serif">EXAMPLE</text></svg>
