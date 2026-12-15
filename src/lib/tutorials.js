@@ -14,7 +14,13 @@ export function statusOf(entry, t) {
 // Where a tutorial opens: the step after the last one reached, or the beginning to repeat a finished one.
 export function resumeStep(entry, t) {
   const s = statusOf(entry, t);
-  return s.status === 'progress' ? s.step : 0;
+  let i = s.status === 'progress' ? s.step : 0;
+  // On a page an earlier Next opened (stay): start again from the step that opens it
+  while (i > 0 && t.steps[i]?.stay) i -= 1;
+  // Stopped inside a popup form (closed when the tour ended): go back to the step whose Next opens it
+  const opener = t.steps.slice(0, i).map(x => !!x.clickOnNext).lastIndexOf(true);
+  if (opener >= 0 && t.steps.slice(opener + 1, i + 1).some(x => x.closeOnBack)) i = opener;
+  return i;
 }
 
 // The entry after the person moves past step index `index` (0-based). Never goes backwards; finishing marks done.

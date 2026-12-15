@@ -33,7 +33,7 @@
       <template v-if="ezeeAllowed">
         <button type="button" class="bu-kind" :class="{ on: kind === 'ezeeNew' }" :disabled="saving || ezeeBusy" @click="setKind('ezeeNew')">
           <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M7 2v2H5a2 2 0 00-2 2v14a2 2 0 002 2h14a2 2 0 002-2V6a2 2 0 00-2-2h-2V2h-2v2H9V2zm-2 8h14v10H5zm6 1v3H8v2h3v3h2v-3h3v-2h-3v-3z"/></svg>
-          <span><b>New bookings (eZee)</b><small>eZee Reservation report · checked for clashes first</small></span>
+          <span><b>New bookings (eZee)</b><small>Reservation / Detail Revenue report or Arrival List · checked for clashes first</small></span>
         </button>
         <button type="button" class="bu-kind" :class="{ on: kind === 'ezeeCancel' }" :disabled="saving || ezeeBusy" @click="setKind('ezeeCancel')">
           <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M7 2v2H5a2 2 0 00-2 2v14a2 2 0 002 2h14a2 2 0 002-2V6a2 2 0 00-2-2h-2V2h-2v2H9V2zm-2 8h14v10H5zm3.6 2.2L10.6 14 8.6 16l1.4 1.4 2-2 2 2 1.4-1.4-2-2 2-2-1.4-1.4-2 2-2-2z"/></svg>
@@ -47,7 +47,7 @@
       <div class="tpl-row" style="margin-top:0">
         <div class="ez-types" aria-label="File types"><span>Excel .xlsx</span><span>CSV .csv</span><span>PDF .pdf</span></div>
         <span class="help">{{ kind === 'ezeeNew'
-          ? 'Export eZee\'s Reservation report as Excel or CSV, or print it as PDF, and drop it here. Every property and month in the file is found by itself; rooms must already be units in Portfolio. Each new booking then opens in the booking form, filled in from the file: finish it and Save to pending confirm. Nothing is saved until Continue to confirm.'
+          ? 'Drop one of these eZee exports here: the Reservation report (Detail Revenue Report) as Excel, CSV or PDF, or the Arrival List as Excel or CSV. The file\'s columns tell which one it is. Every property and month in the file is found by itself; rooms must already be units in Portfolio. An Arrival List has only each stay\'s rate and amount paid (Online Failed Bookings are left out), so its figures stand until the Detail Revenue Report of the month is uploaded. Each new booking then opens in the booking form, filled in from the file: finish it and Save to pending confirm. Nothing is saved until Continue to confirm.'
           : 'Export eZee\'s Cancelled Reservation report as Excel or CSV, or print it as PDF, and drop it here. Each booking\'s property is found by itself, and a booking is only cancelled when its details match (here and in Portfolio › Bookings). Nothing is cancelled until you confirm.' }}</span>
       </div>
     </section>

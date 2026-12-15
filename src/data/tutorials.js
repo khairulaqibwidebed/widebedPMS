@@ -15,10 +15,19 @@
 //     title, body  what the tooltip says; tip (optional) a grey hint underneath; image (optional) a picture url
 //     placement    optional preferred side: 'top' | 'bottom' | 'left' | 'right' (it flips when there's no room)
 //     clickOnNext  Next also clicks the highlighted element (opens a form or goes to the next page for the person)
-//     closeOnBack  Back from this step first closes the popup on top (sends Escape), undoing an earlier clickOnNext
+//     more         ['…', '…'] the "Learn more" points under the step
+//     example      { title, table?: { columns, rows }, image?, notes?: [[name, meaning]], files?: [{ href, name, label }] }
+//                  "See an example". Example files and pictures are made up and live in public/tutorials/examples.
+//     next         [{ sys: 'pms'|'tms'|'drive'|'notify'|'sheet'|'pdf'|'whatsapp', text, mock?: [a, b] }] "What happens next";
+//                  mock: tms [column, card title] · drive [folder, folder, …] · others [heading, line]
+//     stay         stay on the page an earlier Next opened (a link: one master file, one record); Back returns to it
+//     closeOnBack  the first step inside a popup an earlier clickOnNext opened (a tutorial left there resumes at that
+//                  clickOnNext step). The popup itself closes on Back past that step, on exit, and on a new tutorial.
 // The last step never clicks anything: the person saves or sends their own work.
 //
 // Selectors: prefer data-tour="…" attributes (added next to the buttons they name) and stable ids / aria-labels.
+
+import { PAGE_TUTORIALS } from './tutorials-pages.js';
 
 export const DEPARTMENTS = [
   { id: 'start', label: 'Getting Started', icon: 'dashboard' },
@@ -34,109 +43,183 @@ export const DEPARTMENTS = [
 
 export const LEVELS = { beginner: 'Beginner', intermediate: 'Intermediate', advanced: 'Advanced' };
 
-export const TUTORIALS = [
+const CORE = [
   {
-    id: 'dashboard-tour', version: 1, dept: 'start', route: '/Dashboard', minutes: 3, level: 'beginner',
+    id: 'dashboard-tour', version: 2, dept: 'start', route: '/Dashboard', minutes: 4, level: 'beginner',
     title: 'Find your way around the PMS',
-    description: 'Your Dashboard, quick search, notifications and your account menu.',
+    description: 'The sidebar, search, notifications and your account menu: everything you need on day one.',
     steps: [
       { target: 'nav:Dashboard', title: 'Your Dashboard', body: 'Dashboard is your home page. It opens after you sign in and shows the numbers for your role.' },
       { target: 'main.content .page-head', title: 'Your numbers at a glance', body: 'The heading shows whose dashboard this is. Some dashboards let you pick a property and a month on the right.', placement: 'bottom' },
-      { target: '.topbar .search-btn, .tabbar button.tab-it', title: 'Find any page fast', body: 'Search opens a list of every page you can use. Type a few letters and press Enter.', tip: 'Shortcut: press Ctrl K anywhere in the PMS.', placement: 'bottom' },
-      { target: '.topbar .notification-bell', title: 'Notifications', body: 'The bell shows new notifications for you. Click one to open what it is about.', placement: 'bottom' },
-      { target: '.topbar .user-id', title: 'Your account', body: 'Profile & Appearance, Refresh saved data and Log out are in this menu.', placement: 'bottom' },
-      { target: 'nav:Tutorial Guide', title: 'Come back any time', body: 'Tutorial Guide is in Staff Center. Your progress is saved, so you can stop and continue later.' }
+      { target: 'aside.sidebar nav, aside.sidebar', title: 'The sidebar', body: 'Every page you can open, grouped by department (Self Service, Sales, Site Ops, Accounting…). Click a group to open or close it. You only see the pages your role has.', placement: 'right',
+        more: ['Missing a page you need? Ask your manager or HR to add it to your account.', 'Collapse sidebar at the bottom gives more room.'] },
+      { target: '.topbar .search-btn, .tabbar button.tab-it', title: 'Find any page fast', body: 'Search (Ctrl K) opens a list of every page you can use. Type a few letters and press Enter.', placement: 'bottom' },
+      { target: '.topbar .notification-bell', title: 'Notifications', body: 'The bell shows new notifications: a ticket tagged to you, a claim approved, a new announcement. Click one to open what it is about.', placement: 'bottom' },
+      { target: '.topbar .user-id', title: 'Your account', body: 'Profile & Appearance (your photo, light or dark mode), Refresh saved data (if something looks out of date) and Log out are in this menu.', placement: 'bottom' },
+      { target: 'nav:Tutorial Guide', title: 'Come back any time', body: 'Tutorial Guide is in Staff Center. Your progress is saved, so you can stop and continue later. Start with the tutorials for your department.' }
     ]
   },
   {
-    id: 'submit-claim', version: 1, dept: 'self', route: '/Claims', minutes: 4, level: 'beginner',
+    id: 'submit-claim', version: 2, dept: 'self', route: '/Claims', minutes: 5, level: 'beginner',
     title: 'Submit a claim',
-    description: 'Claim back money you spent for the company, with its receipt, for Finance to pay.',
+    description: 'Claim back money you spent for the company: the form, the receipt Finance needs, and how it gets paid.',
     steps: [
-      { target: 'nav:My Claims', title: 'Open My Claims', body: 'My Claims is in Self Service in your sidebar. Every claim you send is listed here with its status.' },
+      { target: 'nav:My Claims', title: 'Open My Claims', body: 'My Claims is in Self Service in your sidebar. Every claim you send is listed here with its status, from Submitted to Paid.' },
+      { target: 'main.content .table-wrap thead, main.content .card', title: 'Your claims and their status', body: 'Each row is one claim: its reference, the date you spent it, what it was for, the amount and where it is now. Click Open on a row to see its full history.', placement: 'bottom',
+        more: ['Submitted: Finance has it but hasn’t checked it yet. You can still Withdraw it.', 'Approved by Director: it will be paid.', 'Paid: the money has been sent. Open it to see the proof of payment.', 'Rejected: open it to read why. Fix the problem and send a new claim.'] },
       { target: '[data-tour="claims-new"]', title: 'Click New claim', body: 'This opens the claim form. Next opens it for you.', placement: 'bottom', clickOnNext: true },
-      { target: '#cType', title: 'What it is for', body: 'Pick the kind of claim, for example travel or meals.', closeOnBack: true, placement: 'bottom' },
-      { target: ['#cAmt', '#cDate'], title: 'Amount and date', body: 'Type the amount in RM, then the date you spent it.', placement: 'bottom' },
-      { target: '#cWhy', title: 'Describe it', body: 'Say what it was for so Finance can check it, for example the trip and the unit.', tip: 'Attach the receipt in the Receipt(s) box below before you send.', placement: 'top' },
-      { target: 'form[aria-label="New claim"] .modal-foot', title: 'Send claim', body: 'When everything is filled in and the receipt is attached, click Send claim. Finance sees it under Accounting › Staff Claims.', placement: 'top' }
+      { target: '#cType', title: 'What it is for', body: 'Pick the kind of claim: Transport / parking, Medical, Meals, Client entertainment, Office supplies, or Other.', closeOnBack: true, placement: 'right',
+        more: ['Grab, petrol, toll and parking for work trips go under Transport / parking.', 'Choose Other only when nothing else fits, and explain it in the description.'] },
+      { target: ['#cAmt', '#cDate'], title: 'Amount and date', body: 'Type the amount in RM exactly as on the receipt (for example 38.50), then the date you spent it. The date can’t be in the future.', placement: 'right',
+        more: ['One receipt, one claim. Several receipts for one trip can go in one claim; add up the total.'] },
+      { target: '#cWhy', title: 'Describe it', body: 'Say what it was for so Finance can check it without asking you: where you went, why, and which unit or property.', placement: 'right',
+        more: ['Good: “Grab from office to Villa X for the DM 21-08 handover, return trip”.', 'Not enough: “Grab”.'] },
+      { target: 'text:form[aria-label="New claim"] .field::Receipt(s)', title: 'Attach the receipt', body: 'Add a clear photo or PDF of every receipt. Photos, PDFs and videos all work, and you can drop several files at once.', placement: 'right',
+        example: { title: 'A receipt Finance can accept (made-up example)', image: 'tutorials/examples/receipt-EXAMPLE.svg',
+          notes: [['Must show', 'the date, the total paid, who was paid and what it was for'], ['Not enough', 'a bank statement line on its own, or a blurry photo']] } },
+      { target: 'form[aria-label="New claim"] .modal-foot', title: 'Send claim', body: 'When everything is filled in and the receipt is attached, click Send claim. Finance sees it under Accounting › Staff Claims.', placement: 'top',
+        more: ['Finance checks the receipt, a Director approves, then Finance pays and adds the proof of payment.', 'Changed your mind before Finance checks it? Open the claim and click Withdraw.'],
+        next: [{ sys: 'drive', text: 'The receipts are saved in the company Google Drive, in the claim’s folder.', mock: ['Widebed Drive', 'Claims', 'Dec 2026', 'CLM-0412'] },
+          { sys: 'notify', text: 'Finance (everyone who can edit claims) is told about the new claim.', mock: ['New claim', 'Travel · RM 38.50'] },
+          { sys: 'notify', text: 'You are told when it is approved, rejected or paid.', mock: ['Claim paid', 'CLM-0412 · RM 38.50'] }] }
     ]
   },
   {
-    id: 'offline-booking', version: 1, dept: 'portfolio', route: '/Portfolio/bookings', minutes: 6, level: 'beginner',
+    id: 'offline-booking', version: 2, dept: 'portfolio', route: '/Portfolio/bookings', minutes: 8, level: 'beginner',
     title: 'Add an offline booking',
-    description: 'Record a walk-in or phone booking with the Reservation Lodgment Form.',
+    description: 'Log a walk-in or returning tenant step by step: tenant, stay, rent, invoice, payment and handover.',
     steps: [
       { target: 'nav:Bookings', title: 'Open Bookings', body: 'Bookings is in Portfolio in your sidebar. Every booking, from eZee or entered here, is listed on this page.' },
-      { target: 'input[aria-label="Search booking"]', title: 'Check it isn’t booked already', body: 'Search the tenant’s name or the unit first, so the same booking isn’t entered twice.', placement: 'bottom' },
+      { target: 'input[aria-label="Search booking"]', title: 'Check it isn’t booked already', body: 'Search the tenant’s name, phone or the unit first, so the same booking isn’t entered twice.', placement: 'bottom',
+        more: ['Bookings from Booking.com, Airbnb and other OTAs come in through the eZee upload. Enter only bookings that are not in eZee, such as walk-ins, direct WhatsApp bookings and returning tenants.'] },
       { target: '[data-tour="bookings-new"]', title: 'Click New booking', body: 'This opens the Reservation Lodgment Form on its own page. Next opens it for you.', placement: 'bottom', clickOnNext: true },
-      { route: '/Portfolio/bookings/new', target: '.step-strip', title: 'Work through the steps', body: 'The form is split into steps. Each one shows whether it is finished. You can jump back to any step.', placement: 'bottom' },
-      { route: '/Portfolio/bookings/new', target: '.rf-body', title: 'Fill in each step', body: 'Enter the tenant, the stay, and the rent and deposit. Required fields are checked before you can move on.', tip: 'Leaving the page asks first, so nothing you typed is lost by accident.', placement: 'top' },
-      { route: '/Portfolio/bookings/new', target: '.bottom-actions', title: 'Next, then Save booking', body: 'Use Next to move through the steps. On the last step, Save booking saves it and it shows in Bookings.', placement: 'top' }
+      { target: '.step-strip', route: '/Portfolio/bookings/new', title: 'Seven steps, in order', body: 'Tenant → Stay → Rent & deposit → Invoice → Payment → Handover → Review & save. Each step shows a tick when it is complete, and you can jump back to any step.', placement: 'bottom',
+        more: ['The form saves a draft as you go. If you leave, your answers are still here next time; “Discard draft” clears them.', 'A red mark on a step tells you what is missing there.'] },
+      { target: '.rf-body', route: '/Portfolio/bookings/new', title: '1. Tenant', body: 'Name, phone and IC or passport are required; add email, nationality and gender too. More than one tenant? Add co-tenants, each with their name, phone and IC.', placement: 'right',
+        more: ['Type names exactly as on the IC or passport. They are printed on the invoice and agreement.', 'A tenant who stayed before is found as you type. Pick them to fill everything in.'] },
+      { target: '.rf-body', route: '/Portfolio/bookings/new', title: '2. Stay', body: 'Pick the property and unit, the type of rent (daily, monthly…), and the check-in and check-out dates. A clash with another booking on that unit is shown here before you can go on.', placement: 'right',
+        more: ['Several units for one group? Add more units, even in another property, in the same booking.', 'Check-out can’t be before check-in. Nights are worked out for you.'] },
+      { target: '.rf-body', route: '/Portfolio/bookings/new', title: '3. Rent & deposit', body: 'Booking source (walk-in, agent…), the sales person, the rental status and, for long stays, the monthly rent. Booked through an agent? Pick the agent and type their commission.', placement: 'right',
+        more: ['The agent must be in the Agent Database first (Sales & Leasing › Agent Database).', 'The deposit and fees set for the property are filled in; change them only if this tenant agreed different terms.'] },
+      { target: '.rf-body', route: '/Portfolio/bookings/new', title: '4. Invoice, 5. Payment', body: 'Invoice shows what the tenant will be billed. Payment: if they have paid, enter the amount, how they paid, what it was for, and attach the receipt or bank slip.', placement: 'right',
+        more: ['Not paid yet? Leave Payment as unpaid and record it later in Offline Payments.', 'OTA bookings don’t need a receipt.'],
+        example: { title: 'Proof of payment (made-up example)', image: 'tutorials/examples/transfer-slip-EXAMPLE.svg',
+          files: [{ href: 'templates/rental-submission.pdf', name: 'rental-submission.pdf', label: 'Rental submission form (PDF)' }] } },
+      { target: '.rf-body', route: '/Portfolio/bookings/new', title: '6. Handover', body: 'The door passcodes for the stay. If you enter a main or next door passcode, give it an expiry date too, so it stops working when the stay ends.', placement: 'right' },
+      { target: '.bottom-actions', route: '/Portfolio/bookings/new', title: '7. Review & save', body: 'Next moves through the steps. The last step lists everything; read it once, then click Save booking.', placement: 'top',
+        next: [{ sys: 'pms', text: 'The booking appears in Bookings, marked “Not in eZee yet” until its eZee reservation number is added.', mock: ['Bookings', 'DM 21-08 · Not in eZee yet'] },
+          { sys: 'drive', text: 'Files you attach are saved in the company Google Drive, in the booking’s folder.', mock: ['Widebed Drive', 'Offline Payments', 'Nov 2026', 'DM 21-08'] },
+          { sys: 'notify', text: 'Finance and Directors are told about the new offline booking.', mock: ['New offline booking', 'DM 21-08 · 1 Nov – 1 Dec 2026'] },
+          { sys: 'pms', text: 'The tenant is saved as a customer, so next time they are found as you type.' }] }
     ]
   },
   {
-    id: 'tenant-lead', version: 1, dept: 'sales', route: '/Operations/offline-inquiries', minutes: 3, level: 'beginner',
-    title: 'Log a tenant lead',
-    description: 'Record an inquiry from a call or WhatsApp so it gets followed up.',
+    id: 'tenant-lead', version: 2, dept: 'sales', route: '/Operations/offline-inquiries', minutes: 6, level: 'beginner',
+    title: 'Log and follow up a tenant lead',
+    description: 'Log a walk-in or phone inquiry, assign it, follow it up, and turn it into a booking when they pay.',
     steps: [
-      { target: 'nav:Tenant Leads', title: 'Open Tenant Leads', body: 'Tenant Leads is in Sales & Leasing in your sidebar. Every offline inquiry is tracked here.' },
-      { target: 'input[aria-label="Search tenant leads"]', title: 'Search first', body: 'Search the name or what they are looking for, in case the inquiry is already logged.', placement: 'bottom' },
+      { target: 'nav:Tenant Leads', title: 'Open Tenant Leads', body: 'Tenant Leads is in Sales & Leasing in your sidebar. Every offline inquiry (walk-in, phone, WhatsApp) is tracked here until it becomes a booking or is dropped.' },
+      { target: 'input[aria-label="Search tenant leads"]', title: 'Search first', body: 'Search the name, phone or what they are looking for, in case the inquiry is already logged.', placement: 'bottom' },
+      { target: 'main.content .table-wrap thead, main.content .table-wrap', title: 'The list', body: 'Each inquiry with its number, what they want, the source, who it is assigned to and its status.', placement: 'bottom',
+        more: ['New: just logged, not followed up yet.', 'Considering: interested but hasn’t decided.', 'Interested (Pending payment): agreed, waiting for payment.', 'Paid · Booked: paid and turned into a booking.', 'Uninterested: not going ahead (kept for the record).'] },
       { target: '[data-tour="leads-new"]', title: 'Click Log inquiry', body: 'This opens the inquiry form. Next opens it for you.', placement: 'bottom', clickOnNext: true },
-      { target: '#lLooking', title: 'What they are looking for', body: 'Describe what they want, for example “Monthly rental, 2 bedrooms, Ampang”. Then fill in the property, source and contact details.', closeOnBack: true, placement: 'bottom' },
-      { target: 'aside[aria-label="Log inquiry"] .drawer-foot', title: 'Save', body: 'Click Save when it’s filled in. A Director or Operations assigns it for follow-up.', placement: 'top' }
+      { target: '#lLooking', title: 'Inquiry', body: 'What they are looking for (for example “Monthly rental, 2 bedrooms, Ampang”), the property if they named one, their budget, when they want to view, and the source (walk-in, phone, Facebook…).', closeOnBack: true, placement: 'left' },
+      { target: ['#lName', '#lPhone', '#lEmail'], title: 'Customer', body: 'Their name and phone (needed to follow up), and email if they gave it. A returning tenant is found as you type.', placement: 'left',
+        more: ['Contact details are hidden from roles that don’t need them; Directors, Branch Directors and Finance see all.'] },
+      { target: 'text:aside[aria-label="Log inquiry"] h2::Assign to', title: 'Assign, status and note', body: 'Pick the Operations member who will follow it up, set the status, and add a note such as “Walked in, wants to view this weekend”.', placement: 'left' },
+      { target: 'aside[aria-label="Log inquiry"] .drawer-foot', title: 'Save', body: 'Click Save. The assigned person sees it in their list.', placement: 'top',
+        more: ['Follow up: open the inquiry, change its status and write a follow-up note after every call or viewing (for example “Viewing booked for Saturday”). The history keeps every update.', 'When they pay: open it and click Create booking. It saves them as a tenant and opens the booking form already filled in.', 'Once keyed into eZee, add the eZee reservation number on the inquiry.'],
+        next: [{ sys: 'notify', text: 'The assigned Operations member is told about the new lead.', mock: ['New tenant lead', 'Monthly rental, 2 bedrooms, Ampang'] }, { sys: 'pms', text: 'Create booking turns it into a booking in Portfolio › Bookings and marks it Paid · Booked.' }] }
     ]
   },
   {
-    id: 'raise-ticket', version: 1, dept: 'siteops', route: '/Operations/issues', minutes: 4, level: 'beginner',
+    id: 'raise-ticket', version: 2, dept: 'siteops', route: '/Operations/issues', minutes: 6, level: 'beginner',
     title: 'Report an issue',
-    description: 'Raise a ticket for a problem at a unit or in the office, so the right team picks it up.',
+    description: 'Raise a ticket for a problem at a unit or in the office, with the right details, tags and photos.',
     steps: [
-      { target: 'nav:Issues', title: 'Open Issues', body: 'Issues is at the top of your sidebar. Everyone can raise a ticket here.' },
-      { target: 'main.content .kpis', title: 'Open, in progress and done', body: 'These counts show the tickets you can see. Click one to filter the list.', placement: 'bottom' },
+      { target: 'nav:Issues', title: 'Open Issues', body: 'Issues is at the top of your sidebar. Everyone can raise a ticket here: a broken aircon, a leak, a guest complaint, an office problem.' },
+      { target: 'main.content .kpis', title: 'Open, in progress and done', body: 'These counts show the tickets you can see. Click one to filter the list.', placement: 'bottom',
+        more: ['Open: raised, nobody working on it yet. In progress: a tagged team is on it. Completed this month: done; they lock and archive at month-end.'] },
       { target: '[data-tour="issues-raise"]', title: 'Click Raise a ticket', body: 'This opens the ticket form. Next opens it for you.', placement: 'bottom', clickOnNext: true },
-      { target: 'form[aria-label="Raise a ticket"] .type-pick', title: 'Customer or in-house', body: 'Customer is for a problem at a unit (it asks for the property and unit). In-house is for the office.', closeOnBack: true, placement: 'bottom' },
-      { target: '#rTitle', title: 'Give it a clear title', body: 'One line that says what is wrong, for example “Aircond leaking in master bedroom”.', placement: 'bottom' },
-      { target: '#rBody', title: 'What happened', body: 'Describe the problem and when it started. Tag the roles who should handle it and add photos below.', placement: 'top' },
-      { target: 'form[aria-label="Raise a ticket"] .modal-foot', title: 'Raise ticket', body: 'Click Raise ticket when it’s filled in. The tagged roles are told about it.', placement: 'top' }
+      { target: 'form[aria-label="Raise a ticket"] .type-pick', title: 'On-site or office', body: 'On-site: a problem at a unit (tenant, owner or housekeeping). It asks for the property and unit. Office: the HQ office, staff or company matters, with no unit.', closeOnBack: true, placement: 'right',
+        more: ['On-site tickets go to the task system for the maintenance team; office tickets stay in the PMS.'] },
+      { target: '#rTitle', title: 'A clear title', body: 'One line that says what is wrong and where, for example “Aircond leaking in master bedroom”.', placement: 'right',
+        more: ['Good: “Water heater not working, bathroom 2”. Not enough: “Problem”.'] },
+      { target: ['#rProp', '#rUnit', '#rArea'], title: 'Property, unit and area', body: 'Pick the property (as named on its task system board), the unit and the area (bedroom, kitchen…). On-site tickets only.', placement: 'right' },
+      { target: '#rBody', title: 'What happened', body: 'Describe the problem, when it started, what you have tried, and whether a guest is staying. Add the people involved if it helps.', placement: 'right',
+        more: ['Say if it is urgent (no water, no power, guest checking in today).'] },
+      { target: 'text:form[aria-label="Raise a ticket"] .field::Tag the roles', title: 'Tag the roles', body: 'Tag the departments who should handle it, for example Maintenance for a repair or IT for a laptop. Only they (and Directors) are told.', placement: 'right' },
+      { target: 'text:form[aria-label="Raise a ticket"] .field::Files', title: 'Photos and videos', body: 'Add photos or a short video of the problem. They help the team bring the right parts the first time.', placement: 'right' },
+      { target: 'form[aria-label="Raise a ticket"] .modal-foot', title: 'Raise ticket', body: 'Click Raise ticket. Follow it in the list; the team replies in the ticket’s conversation.', placement: 'top',
+        next: [{ sys: 'notify', text: 'The roles you tagged are told about the new ticket.', mock: ['New ticket T-0815', 'Aircon leaking in master bedroom'] },
+          { sys: 'tms', text: 'An on-site ticket becomes a card in the task system’s Maintenance workspace. Comments and photos are added to the card.', mock: ['TO DO', 'DM 07-10 · Aircon leaking in master bedroom'] },
+          { sys: 'drive', text: 'Photos are saved in the unit’s Maintenance folder in Owner Files on Google Drive.', mock: ['Owner Files', 'DM', '07-10', 'Maintenance'] }] }
     ]
   },
   {
-    id: 'ezee-upload', version: 1, dept: 'accounting', route: '/Finance/upload', minutes: 5, level: 'intermediate',
+    id: 'ezee-upload', version: 2, dept: 'accounting', route: '/Finance/upload', minutes: 7, level: 'intermediate',
     title: 'Upload the monthly eZee report',
-    description: 'Bring the month’s bookings in from eZee and check them before they are saved.',
+    description: 'Export the right eZee report, upload it for the right property and month, check the preview, then save.',
     steps: [
-      { target: 'nav:eZee Upload', title: 'Open eZee Upload', body: 'eZee Upload is the first page in Accounting, because month-end starts here.' },
-      { target: 'main.content .page-head .head-tools', title: 'Pick the property and month', body: 'Choose the property (or Multi-Property for a report with several) and the month the report is for.', placement: 'bottom' },
-      { target: '.dropzone', title: 'Drop in the file', body: 'Drag the eZee report (.csv or .xlsx) here, or click Choose file. A past month’s Accounting statement works too, as a reference.', placement: 'bottom' },
-      { target: null, title: 'Check before saving', body: 'The page reads the file and matches the bookings, then shows them for you to check. Nothing is saved until you click Save to the PMS.' }
+      { target: 'nav:eZee Upload', title: 'Open eZee Upload', body: 'eZee Upload is the first page in Accounting, because month-end starts here: owner statements are built from these bookings.' },
+      { target: null, title: 'Before you start: export from eZee', body: 'In eZee, export the Detail Revenue report (Reservation report) for the month, as CSV or Excel. Don’t change, delete or rename any column.',
+        more: ['One file per eZee account. A file with several properties is fine: use Multi-Property.', 'Export by check-out date for the whole month (1st to last day).'] },
+      { target: 'main.content .page-head .head-tools', title: 'Pick the property and month', body: 'Choose the property (or Multi-Property for a report with several) and the month. The month is the month the stays end in: a stay from 28 Nov to 3 Dec belongs to December.', placement: 'bottom',
+        more: ['Uploading the same month again replaces that month’s eZee bookings; the page shows how many will be replaced before you save.'] },
+      { target: '.dropzone', title: 'Drop in the file', body: 'Drag the eZee report (.csv or .xlsx) here, or click Choose file. Accounting’s Rental Income Statement for a past month works too, as a reference.', placement: 'right',
+        more: ['The file must have these columns: Reservation No, Source, Arrival, Dept., Nights, Room, Rate Type, All Room Charges (RM) (Exclusive of Tax) and Total (RM) (Inclusive of Tax). If one is missing, the page names it.', 'Room must be the unit code, for example “DM 07-10”. A row with only a room type and no unit number is read as cancelled.', 'Guest names are kept private, stored apart from the booking.'],
+        example: { title: 'eZee Detail Revenue report (made-up example, first columns)',
+          table: { columns: ['Reservation No', 'Source', 'Arrival', 'Dept.', 'Nights', 'Room', 'Rate Type', 'All Room Charges (RM) (Exclusive of Tax)', 'Total (RM) (Inclusive of Tax)'],
+            rows: [['DMRS100231', 'Booking.com', '02/11/2026', '05/11/2026', '3', 'DM 07-10', 'Daily', '480.00', '608.40'],
+              ['DMRS100238', 'Airbnb', '04/11/2026', '11/11/2026', '7', 'DM 12-03', 'Weekly', '1050.00', '1214.00'],
+              ['DMRS100244', 'Walk In', '01/11/2026', '01/12/2026', '30', 'DM 21-08', 'Monthly', '2400.00', '2672.00'],
+              ['DMRS100250', 'Agoda', '09/11/2026', '10/11/2026', '1', 'Studio Deluxe', 'Daily', '0.00', '0.00']] },
+          notes: [['Room', '“DM 07-10” = property DM, unit 07-10. “Studio Deluxe” has no unit number, so that row counts as cancelled.'], ['Dept.', 'Check-out date. It decides the month the booking belongs to.'], ['Source', 'Booking.com, Airbnb, Agoda… used to work out the OTA commission.'], ['Total (RM)', 'What the guest paid, tax included.']],
+          files: [{ href: 'tutorials/examples/ezee-detail-revenue-EXAMPLE.csv', name: 'ezee-detail-revenue-EXAMPLE.csv', label: 'Download this example (.csv)' }] } },
+      { target: null, title: 'Check the preview', body: 'The page reads the file, matches each building to a property and each room to a unit, and shows every row to be saved. Check the totals and that each building goes to the right property.',
+        more: ['Wrong property? Click Change where they go.', 'Units in the file that the PMS doesn’t know are listed; Set up the new units adds them.', 'Bookings entered by hand that match an eZee reservation are linked, so they are not counted twice.'] },
+      { target: null, title: 'Save to the PMS', body: 'Click Save to the PMS (or Save as reference for an Accounting statement). Then Open Month-end payout to build the statements.',
+        next: [{ sys: 'pms', text: 'The bookings are saved under Portfolio › Bookings for that property and month.', mock: ['Bookings · Nov 2026', '3 active, 1 cancelled'] },
+          { sys: 'pms', text: 'Owner Payouts uses them to make each unit’s statement for the month.', mock: ['Owner Payouts', 'DM 07-10 · RM 608.40 income'] }] },
+      { target: 'text:main.content .card::Previous uploads, text:main.content h2::Previous uploads', title: 'Previous uploads', body: 'Every file uploaded, its month, how many bookings and units, and who uploaded it. Use it to check a month was done.', placement: 'top' }
     ]
   },
   {
-    id: 'my-performance', version: 1, dept: 'performance', route: '/Performance/my', minutes: 3, level: 'beginner',
+    id: 'my-performance', version: 2, dept: 'performance', route: '/Performance/my', minutes: 5, level: 'beginner',
     title: 'Check my performance',
-    description: 'See your quarterly score and how COH, KPI and TMS make it up.',
+    description: 'How your quarter score is made of COH, KPI and TMS, and what you need to do for each.',
     steps: [
       { target: 'nav:My Performance', title: 'Open My Performance', body: 'My Performance is the first page in Performance. Everyone has it.' },
-      { target: 'main.content .page-head .head-tools select, main.content .page-head', title: 'Pick a quarter', body: 'Choose the quarter you want to see. The latest one opens first.', placement: 'bottom' },
-      { target: 'main.content .kpis, main.content > .card', title: 'Your score', body: 'Overall is out of 100. It adds up your COH, KPI and TMS scores, using the weights set for the quarter. If you are not in this quarter’s evaluation, a note here says so.', placement: 'bottom' },
-      { target: null, title: 'Where the scores come from', body: 'COH comes from COH Reviews, KPI from KPI Management and TMS from TMS Performance. Each page is in Performance in your sidebar.' }
+      { target: 'main.content .page-head .head-tools select, main.content .page-head', title: 'Pick a quarter', body: 'Choose the quarter you want to see. The latest one opens first. Results show once the quarter is finalized.', placement: 'bottom' },
+      { target: 'main.content .kpis, main.content > .card', title: 'Your score', body: 'Overall is out of 100: your COH, KPI and TMS scores added up, using the quarter’s weights (usually COH 30, KPI 40, TMS 30). If you are not in this quarter, a note here says so.', placement: 'bottom',
+        more: ['COH (Code of Honour): the average rating your colleagues gave you, out of 5, scaled to the COH weight. Too few ratings shows “insufficient data”.', 'KPI: each KPI’s approved rating (1–5) times its weight.', 'TMS: tasks completed on time in the task system, out of the tasks counted for you.'] },
+      { target: null, title: 'What you need to do each quarter', body: '1 Rate your colleagues in COH Reviews. 2 Rate yourself on each KPI in KPI Management, with the date you finished it. 3 Keep your TMS tasks up to date and close them on time.',
+        more: ['Your supervisor reviews your KPI self-rating and approves, re-rates or sends it back with a message.', 'A Director or HR has a one-to-one with you during the quarter.'] }
     ]
   },
   {
-    id: 'add-staff', version: 1, dept: 'settings', route: '/Settings/staff', minutes: 5, level: 'intermediate',
-    title: 'Create a staff account',
-    description: 'Invite someone, set their role and the pages they can open.',
+    id: 'add-staff', version: 2, dept: 'settings', route: '/Settings/staff', minutes: 6, level: 'intermediate',
+    title: 'Add a staff account',
+    description: 'Give a new person a PMS account with the right role and pages, and know what to do when they leave.',
     steps: [
       { target: 'nav:Staff Accounts', title: 'Open Staff Accounts', body: 'Staff Accounts is in Company Settings. Every account in the PMS is listed here.' },
       { target: 'input[aria-label="Search staff"]', title: 'Check they don’t have one', body: 'Search their name or email first, so nobody gets two accounts.', placement: 'bottom' },
       { target: '[data-tour="staff-add"]', title: 'Click Add staff', body: 'This opens the Add staff form. Next opens it for you.', placement: 'bottom', clickOnNext: true },
-      { target: '#sName', title: 'Full name', body: 'Type their full name as it should show across the PMS.', closeOnBack: true, placement: 'bottom' },
-      { target: '.signin-seg', title: 'Email or username', body: 'Office staff get an email invite. Housekeepers sign in with a username and password instead.', placement: 'bottom' },
-      { target: 'aside[aria-label="Add staff"] .sp-tabs', title: 'Role and page access', body: 'On the Permissions tab, pick their role. Each role starts with its usual pages, and you can add or remove pages for this one person.', placement: 'bottom' },
-      { target: 'aside[aria-label="Add staff"] .drawer-foot', title: 'Send invite', body: 'Click Send invite (or Add housekeeper). Role and access changes are saved in the audit log.', placement: 'top' }
+      { target: '#sName', title: 'Full name', body: 'Type their full name as it should show across the PMS (on tickets, claims, reviews).', closeOnBack: true },
+      { target: '.signin-seg', title: 'Email or username', body: 'Office staff get an email invite with a link to set their password. Housekeepers sign in with a username and password you give them instead.',
+        more: ['Use their work email. The invite link expires, so ask them to open it soon.'] },
+      { target: 'aside[aria-label="Add staff"] .sp-tabs', title: 'Role and page access', body: 'On the Permissions tab, pick their role. Each role starts with its usual pages; you can add or remove pages for this one person.',
+        more: ['Give only the pages they need. Extra pages can be added later.', 'Roles themselves are changed in Company Settings › Roles.'] },
+      { target: 'aside[aria-label="Add staff"] .drawer-foot', title: 'Send invite', body: 'Click Send invite (or Add housekeeper). Role and access changes are saved in the audit log.', placement: 'top',
+        more: ['When someone leaves: open their account and disable it the same day. Their records stay; they just can’t sign in.'],
+        next: [{ sys: 'notify', text: 'Office staff get an email to set their password and sign in.', mock: ['Welcome to Widebed PMS', 'Set your password'] }] }
     ]
   }
 ];
+
+// Phase 1's tutorials plus one for every other page (data/tutorials-pages.js), grouped by department in sidebar order
+export const TUTORIALS = [...CORE, ...PAGE_TUTORIALS]
+  .map((t, i) => [t, i]).sort((a, b) => DEPARTMENTS.findIndex(d => d.id === a[0].dept) - DEPARTMENTS.findIndex(d => d.id === b[0].dept) || a[1] - b[1]).map(x => x[0]);
 
 export const tutorialById = id => TUTORIALS.find(t => t.id === id) || null;
 export const deptById = id => DEPARTMENTS.find(d => d.id === id) || null;

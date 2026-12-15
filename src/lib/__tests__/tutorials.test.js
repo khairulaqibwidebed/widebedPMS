@@ -1,6 +1,6 @@
 // Tutorial Guide (14 Dec 2026): progress, status, search, tooltip placement, and the tutorial data itself.
 import { describe, it, expect } from 'vitest';
-import { readFileSync } from 'node:fs';
+import { readFileSync, existsSync } from 'node:fs';
 import { statusOf, resumeStep, advance, mergeProgress, matchesQuery, placeTooltip, unionRect } from '../tutorials.js';
 import { TUTORIALS, DEPARTMENTS, LEVELS } from '../../data/tutorials.js';
 
@@ -97,7 +97,17 @@ describe('unionRect', () => {
 });
 
 describe('tutorial data', () => {
-  const routes = new Set([...readFileSync(new URL('../../router.js', import.meta.url), 'utf8').matchAll(/(?:page|ticked)\('([^']+)'/g)].map(m => m[1]));
+  // Every page('…') / ticked('…') path in router.js, plus the path constants it uses (HK_PATH and friends);
+  // "/a/:id?/:stage(x|y)?" becomes a pattern, so "/a" and "/a/NL-1" both count.
+  const src = p => readFileSync(new URL(p, import.meta.url), 'utf8');
+  const consts = Object.fromEntries(['../cleaning-access.js', '../aircon.js'].flatMap(p => [...src(p).matchAll(/export const (\w+_PATH) = '([^']+)'/g)].map(m => [m[1], m[2]])));
+  const paths = [...src('../../router.js').matchAll(/(?:page|ticked)\((?:'([^']+)'|(\w+_PATH))/g)].map(m => m[1] || consts[m[2]]).filter(Boolean);
+  const patterns = paths.map(p => new RegExp('^' + p.split('/').filter(Boolean).map(seg => {
+    const m = /^:\w+(?:\(([^)]*)\))?(\?)?$/.exec(seg);
+    if (!m) return '/' + seg.replace(/[.*+^$()|[\]\\]/g, '\\$&');
+    return '(?:/' + (m[1] ? '(?:' + m[1] + ')' : '[^/]+') + ')' + (m[2] ? '?' : '');
+  }).join('') + '/?$'));
+  const routes = { has: r => patterns.some(re => re.test(r.split('?')[0])) };
   const depts = new Set(DEPARTMENTS.map(d => d.id));
   it('ids are unique', () => expect(new Set(TUTORIALS.map(t => t.id)).size).toBe(TUTORIALS.length));
   for (const t of TUTORIALS) {
@@ -115,4 +125,46 @@ describe('tutorial data', () => {
       it('placements are valid', () => t.steps.forEach(s => expect([undefined, 'top', 'bottom', 'left', 'right']).toContain(s.placement)));
     });
   }
+});
+
+// 14 Dec 2026: Learn more / See an example / What happens next, on every step that has them
+describe('tutorial extras', () => {
+  const SYSTEMS = ['pms', 'tms', 'drive', 'notify', 'sheet', 'pdf', 'whatsapp'];
+  for (const t of TUTORIALS) {
+    const steps = t.steps.filter(s => s.more || s.example || s.next);
+    if (!steps.length) continue;
+    it(`${t.id}: extras are well formed and point at real files`, () => {
+      for (const s of steps) {
+        if (s.more) { expect(Array.isArray(s.more)).toBe(true); s.more.forEach(m => expect(typeof m).toBe('string')); }
+        for (const n of s.next || []) { expect(SYSTEMS).toContain(n.sys); expect(n.text).toBeTruthy(); }
+        if (s.example) {
+          expect(s.example.title).toBeTruthy();
+          const files = [...(s.example.files || []).map(f => f.href), s.example.image].filter(Boolean);
+          for (const href of files) expect(existsSync(new URL('../../../public/' + href, import.meta.url)), href).toBe(true);
+          const tb = s.example.table;
+          if (tb) for (const r of tb.rows) expect(r.length, t.id + ' table row').toBe(tb.columns.length);
+        }
+      }
+    });
+  }
+});
+
+describe('resumeStep inside a popup', () => {
+  const t = { id: 'p', version: 1, steps: [{}, { clickOnNext: true }, { closeOnBack: true }, {}, {}, {}] };
+  it('stopped inside the popup: resumes at the step that opens it', () => {
+    expect(resumeStep({ step: 2, version: 1 }, t)).toBe(1);
+    expect(resumeStep({ step: 4, version: 1 }, t)).toBe(1);
+  });
+  it('stopped before the popup: resumes where it was', () => expect(resumeStep({ step: 1, version: 1 }, t)).toBe(1));
+  it('a click that opens no popup (a tab) does not rewind', () => {
+    const tab = { id: 'q', version: 1, steps: [{}, { clickOnNext: true }, {}, {}] };
+    expect(resumeStep({ step: 3, version: 1 }, tab)).toBe(3);
+  });
+});
+
+describe('resumeStep on a stay page', () => {
+  it('goes back to the step whose Next opened the page', () => {
+    const t = { id: 's', version: 1, steps: [{}, { clickOnNext: true }, { stay: true }, { stay: true }, {}] };
+    expect(resumeStep({ step: 3, version: 1 }, t)).toBe(1);
+  });
 });
