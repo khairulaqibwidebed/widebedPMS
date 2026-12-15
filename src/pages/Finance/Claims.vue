@@ -29,14 +29,14 @@
             <thead><tr><th>Ref</th><th>Staff</th><th>Date spent</th><th>For</th><th class="num">Amount</th><th>Status</th><th></th></tr></thead>
             <tbody>
               <tr class="clickable m-row" v-for="c in pageRows" :key="c.id" @click="open(c)">
-                <td>{{ c.ref }}</td><td>{{ c.name }}</td><td>{{ dmy(c.date) }}</td><td>{{ TYPES[c.type] || c.type }}</td>
+                <td>{{ c.ref }}</td><td>{{ c.name }}</td><td>{{ dmy(c.date) }}</td><td>{{ typeLabel(c) }}</td>
                 <td class="num">{{ rm(c.amount) }}</td>
                 <td><span class="pill" :class="st(c)[2]">{{ st(c)[0] }}</span></td>
                 <td class="num"><button class="editlink" @click.stop="open(c)">Open</button></td>
                 <!-- 3 Dec 2026 (Khairul): phone card -->
                 <td class="ct-m"><div class="mc-body">
                   <div class="mc-top"><span class="mc-title">{{ c.name }}</span><span class="mc-tags"><span class="pill" :class="st(c)[2]">{{ st(c)[0] }}</span></span></div>
-                  <div class="mc-sub">{{ `${c.ref} · ${TYPES[c.type] || c.type} · spent ${dmy(c.date)}` }}</div>
+                  <div class="mc-sub">{{ `${c.ref} · ${typeLabel(c)} · spent ${dmy(c.date)}` }}</div>
                   <div class="mc-sub cl-m-desc" v-if="c.description">{{ c.description }}</div>
                   <div class="mc-line"><span>Amount</span><b>{{ rm(c.amount) }}</b></div>
                 </div></td>
@@ -51,32 +51,13 @@
 
     <div class="modal-back" v-if="sel" @click.self="sel = null" v-esc="() => { sel = null }">
       <div class="modal" role="dialog" aria-label="Claim" style="max-width:1040px;width:calc(100% - 32px)">
-        <h2>{{ `${sel.ref} · ${rm(sel.amount)}` }}</h2>
+        <h2>{{ sel.ref }}</h2>
         <div class="notice warn" v-if="canAct && own">This is your own claim. You can still act on it, but it will be on record that you approved or paid it yourself.</div>
         <div class="cols">
+        <!-- Left column (14 Dec 2026, layout A): who and how much, where to pay, the pay form or proof, then the progress -->
         <div class="col">
-        <div class="kv"><span>Status</span><span><span class="pill" :class="st(sel)[2]">{{ st(sel)[0] }}</span></span></div>
-        <div class="kv"><span>Amount</span><span>{{ rm(sel.amount) }}</span></div>
-        <div class="kv"><span>Staff</span><span>{{ sel.name }}</span></div>
-        <div class="kv"><span>For</span><span>{{ TYPES[sel.type] || sel.type }}</span></div>
-        <div class="kv"><span>Date spent</span><span>{{ dmy(sel.date) }}</span></div>
-        <div class="kv" v-if="sel.approvedByName"><span>Approved by</span><span>{{ sel.approvedByName }}</span></div>
-        <template v-if="sel.payDate">
-          <div class="kv"><span>Paid on</span><span>{{ dmy(sel.payDate) }}</span></div>
-          <div class="kv"><span>Method</span><span>{{ PAY_METHODS[sel.payMethod] || sel.payMethod || '-' }}</span></div>
-          <div class="kv" v-if="sel.payRef"><span>Reference</span><span>{{ sel.payRef }}</span></div>
-          <div class="kv" v-if="sel.paidByName"><span>Paid by</span><span>{{ sel.paidByName }}</span></div>
-        </template>
-        <div class="field" style="margin-top:12px"><label>Description</label><div class="detail">{{ sel.description }}</div></div>
-        <div class="field" v-if="sel.rejectReason"><label>Reason it was not approved</label><div class="detail">{{ sel.rejectReason }}</div></div>
-        <div class="field"><label>History</label>
-          <ol class="hist"><li v-for="(h, i) in sel.history || []" :key="i"><b>{{ STEP[h.action] || h.action }}</b> · {{ h.byName }} · {{ when(h.at) }}{{ h.note ? ' · ' + h.note : '' }}</li></ol></div>
-        </div>
-
-        <!-- Right column: receipts, then the pay form with its slip (Finance) or the proof of payment (paid) -->
-        <div class="col">
-        <div class="field"><label>Receipts</label><DriveFiles kind="claims" :record-id="sel.id" :label="sel.ref" readonly :key="'r' + sel.id" /></div>
-        <div class="box" v-if="canPay && sel.status === 'checking'">
+        <ClaimSummary :claim="sel" :key="'s' + sel.id">
+        <div class="box pay" v-if="canPay && sel.status === 'checking'">
           <h3>{{ `Pay ${rm(sel.amount)} to ${sel.name}` }}</h3>
           <div class="grid2">
             <div class="field"><label for="pDate" class="req">Payment date</label><DateInput id="pDate" v-model="pay.payDate" /></div>
@@ -87,7 +68,15 @@
           <div class="field"><label class="req">Proof of payment slip</label>
             <DriveFiles kind="claim-slips" :record-id="sel.id" :label="sel.ref" :key="'s' + sel.id" @loaded="(n, l) => pay.paySlipLink = n ? l : ''" /></div>
         </div>
-        <div class="field" v-if="sel.status === 'paid'"><label>Proof of payment</label><DriveFiles kind="claim-slips" :record-id="sel.id" :label="sel.ref" readonly :key="'p' + sel.id" /></div>
+        <div class="field" v-if="sel.status === 'paid'"><label>Proof of payment</label>
+          <div class="help">{{ [`Paid on ${dmy(sel.payDate)}`, PAY_METHODS[sel.payMethod] || sel.payMethod, sel.payRef].filter(Boolean).join(' · ') }}</div><DriveFiles kind="claim-slips" :record-id="sel.id" :label="sel.ref" readonly :key="'p' + sel.id" /></div>
+        </ClaimSummary>
+        </div>
+
+        <!-- Right column: expenses or receipts -->
+        <div class="col">
+        <div class="field" v-if="sel.items"><label>Expenses</label><ClaimLines :claim="sel" :key="'l' + sel.id" /></div>
+        <div class="field" v-else><label>Receipts</label><DriveFiles kind="claims" :record-id="sel.id" :label="sel.ref" readonly :key="'r' + sel.id" /></div>
         </div>
         </div>
 
@@ -118,8 +107,10 @@
 <script>
 // Claims, Finance side (30 Nov 2026). Directors approve at "Waiting for Director"; Finance (Claims Full) checks, pays and attaches the
 // proof of payment slip at "To check and pay". Everyone with the Claims tick can read all claims. Data shape and flow: lib/claims.js.
-import { watchAllClaims, approveClaim, rejectClaim, payClaim, getClaimSettings, saveClaimSettings, TYPES, STATUS, STEP, PAY_METHODS, todayIso } from '@/lib/claims.js';
+import { watchAllClaims, approveClaim, rejectClaim, payClaim, getClaimSettings, saveClaimSettings, claimTypes, claimMonths, typeLabel, TYPES, STATUS, PAY_METHODS, todayIso } from '@/lib/claims.js';
 import DriveFiles from '@/components/DriveFiles.vue';
+import ClaimLines from '@/components/claims/ClaimLines.vue';
+import ClaimSummary from '@/components/claims/ClaimSummary.vue';
 import OptionPicker from '@/components/OptionPicker.vue';
 import { can } from '@/lib/access.js';
 import { friendlyError } from '@/lib/finance-data.js';
@@ -133,7 +124,7 @@ const me = useSession();
 const blankPay = () => ({ payDate: todayIso(), payMethod: '', payRef: '', paySlipLink: '' });
 
 export default {
-  components: { DateInput, DriveFiles, OptionPicker },
+  components: { ClaimLines, ClaimSummary, DateInput, DriveFiles, OptionPicker },
   mixins: [liveMixin],
   // 4 Dec 2026 (lib/drafts.js): after a reload or update the search, filters and the open claim come back, with a half-filled
   // pay or reject form. If the claim moved on since (paid, rejected, edited), the draft is dropped with a warning.
@@ -161,7 +152,7 @@ export default {
   },
   data() {
     const isDir = ['director', 'branchDirector'].includes(me.role);
-    return { TYPES, STEP, PAY_METHODS, list: [], loading: true, loadErr: '', okMsg: '', sel: null, actErr: '', busy: false,
+    return { TYPES, PAY_METHODS, list: [], loading: true, loadErr: '', okMsg: '', sel: null, actErr: '', busy: false,
       isDir, isTop: me.role === 'director', canPay: can(me, 'claims.edit'), needDirector: true, pay: blankPay(), rejecting: false, reason: '',
       search: '', fStatus: 'all', fType: 'all', fMonth: 'all' };
   },
@@ -170,11 +161,11 @@ export default {
     // 1 Dec 2026: search (ref, staff, description) and filters by status, type and month spent.
     shown() {
       const q = this.search.trim().toLowerCase(), rank = s => ({ submitted: 0, checking: 1 }[s] ?? 2);
-      return this.list.filter(c => (this.fStatus === 'all' || c.status === this.fStatus) && (this.fType === 'all' || c.type === this.fType)
-          && (this.fMonth === 'all' || String(c.date || '').slice(0, 7) === this.fMonth)
+      return this.list.filter(c => (this.fStatus === 'all' || c.status === this.fStatus) && (this.fType === 'all' || claimTypes(c).includes(this.fType))
+          && (this.fMonth === 'all' || claimMonths(c).includes(this.fMonth))
           // A number only ("2", "0002") searches the ref; descriptions often hold numbers too and gave false matches
           && (!q || (/^\d+$/.test(q) ? String(c.ref || '').toLowerCase().includes(q)
-            : [c.ref, c.name, c.description, TYPES[c.type]].some(v => String(v || '').toLowerCase().includes(q)))))
+            : [c.ref, c.name, c.description, ...claimTypes(c).map(t => TYPES[t]), ...(c.items || []).flatMap(x => [x.supplier, x.invoiceNo, x.unit])].some(v => String(v || '').toLowerCase().includes(q)))))
         .sort((a, b) => rank(a.status) - rank(b.status));
     },
     filtered() { return !!this.search.trim() || this.fStatus !== 'all' || this.fType !== 'all' || this.fMonth !== 'all'; },
@@ -182,7 +173,7 @@ export default {
     typeOpts() { return [{ value: 'all', label: 'All types' }, ...Object.entries(TYPES).map(([k, l]) => ({ value: k, label: l }))]; },
     // Months that have claims, newest first, e.g. "Dec 2026"
     monthOpts() {
-      const ms = [...new Set(this.list.map(c => String(c.date || '').slice(0, 7)).filter(m => /^\d{4}-\d{2}$/.test(m)))].sort().reverse();
+      const ms = [...new Set(this.list.flatMap(claimMonths).filter(m => /^\d{4}-\d{2}$/.test(m)))].sort().reverse();
       return [{ value: 'all', label: 'All months' }, ...ms.map(m => ({ value: m, label: new Date(m + '-01T00:00:00').toLocaleDateString('en-GB', { month: 'short', year: 'numeric' }) }))];
     },
     // Directors act at "Waiting for Director"; Finance at "To check and pay". Reject: the Director at the first step, Finance at the second.
@@ -200,11 +191,10 @@ export default {
     }, e => { this.loadErr = e.friendly || friendlyError(e, 'load the claims'); this.loading = false; }));
   },
   methods: {
-    rm, dmy,
+    rm, dmy, typeLabel,
     count(s) { return this.list.filter(c => c.status === s).length; },
     clearFilters() { this.search = ''; this.fStatus = 'all'; this.fType = 'all'; this.fMonth = 'all'; },
     st(c) { return STATUS[c.status] || STATUS.submitted; },
-    when(t) { return t?.toDate ? t.toDate().toLocaleDateString('en-GB', { day: 'numeric', month: 'short', year: 'numeric' }) : 'Just now'; },
     open(c) { this.sel = c; this.actErr = ''; this.pay = blankPay(); this.rejecting = false; this.reason = ''; },
     async run(fn, done) {
       this.busy = true; this.actErr = '';
@@ -248,10 +238,11 @@ export default {
 .col { min-width: 0; }
 .col > .field:first-child { margin-top: 0; }
 @media (max-width: 820px) { .cols { grid-template-columns: 1fr; } }
-.detail { white-space: pre-wrap; font-size: 13px; background: var(--hover); border: 1px solid var(--line); border-radius: 8px; padding: 12px; }
-.hist { margin: 0; padding-left: 18px; font-size: 13px; display: grid; gap: 4px; }
+/* The right column starts with a field label (Expenses); this drops the left so the progress bar lines up with the tiles under it */
+@media (min-width: 821px) { .cols > .col:first-child { padding-top: 1.625rem; } }
 .box { margin-top: 14px; padding: 14px; border: 1px solid var(--border); border-radius: 10px; background: var(--hover); }
 .box h3 { font-size: 14px; margin: 0 0 8px; }
+.box.pay { margin: 0 0 10px; }
 .appr { margin-left: auto; display: flex; align-items: center; gap: 0.75rem; padding: 0.375rem 0.875rem; border: 1px solid var(--line); border-radius: 0.75rem; background: var(--surface); }
 .appr .toggle { border: 0; padding: 0; cursor: pointer; flex: none; }   /* a <button>: drop the browser's own border and padding */
 .appr .toggle:disabled { opacity: .5; cursor: default; }

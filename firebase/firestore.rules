@@ -1,4 +1,7 @@
 rules_version = '2';
+// Draft 1.61, 14 Dec 2026 (Khairul): claimPayees/{uid}: a person's saved claim payment details (I/C and bank), theirs only.
+// Draft 1.60, 14 Dec 2026 (Khairul): a staff claim may hold company, payee (I/C and bank) and up to 30 expense items
+//   (the Excel claim form). Optional, so the old form keeps working; no update may change them.
 // Draft 1.59, 11 Dec 2026 (Khairul): a payment may get a new receipt; every receipt is kept in offlineReceipts/{RC-xxxx}
 //   (what it printed; never changed or deleted). The payment's receiptNo may change only to a receipt made in the same write.
 // Draft 1.58, 11 Dec 2026 (Khairul): offline payment receipts. counters/receipts (RC-0001...) and receiptNo, receiptAt,
@@ -2357,6 +2360,15 @@ service cloud.firestore {
       allow delete: if false;
     }
 
+    // Draft 1.61: saved payment details for claims. Only the person reads or writes their own; a sent claim carries its copy.
+    match /claimPayees/{uid} {
+      allow read: if signedIn() && request.auth.uid == uid;
+      allow create, update: if signedIn() && request.auth.uid == uid && anyStaff()
+        && newKeysOnly(['company', 'ic', 'holder', 'bank', 'account', 'updatedAt'])
+        && sReq(nd().company, 100) && sReq(nd().ic, 30) && sReq(nd().holder, 120) && sReq(nd().bank, 60) && sReq(nd().account, 40);
+      allow delete: if false;
+    }
+
     // Draft 1.22: staff claims (see the header). Cheap field checks first, role checks last.
     match /claims/{id} {
       function grows()     { return nd().history is list && nd().history.size() == resource.data.history.size() + 1; }
@@ -2368,7 +2380,9 @@ service cloud.firestore {
 
       allow read: if mine() || isDirector() || (anyStaff() && can('claims.view'));
       allow create: if signedIn() && nd().uid == request.auth.uid && anyStaff()
-        && newKeysOnly(['ref', 'uid', 'name', 'type', 'amount', 'date', 'description', 'receiptsLink', 'status', 'history', 'createdAt', 'updatedAt'])
+        && newKeysOnly(['ref', 'uid', 'name', 'type', 'amount', 'date', 'description', 'receiptsLink', 'status', 'history', 'createdAt', 'updatedAt', 'company', 'payee', 'items'])
+        && (!('items' in nd()) || (lMax(nd().items, 30) && nd().items.size() > 0 && sReq(nd().company, 100)
+          && nd().payee is map && nd().payee.keys().hasOnly(['ic', 'holder', 'bank', 'account'])))
         && nd().status == (dirOn() ? 'submitted' : 'checking')
         && nd().ref is string && nd().name is string
         && nd().type in ['transport', 'medical', 'meals', 'entertainment', 'supplies', 'other']

@@ -3,14 +3,20 @@
 //
 // claims/{id}  { ref CL-0001, uid, name, type, amount, date 'YYYY-MM-DD', description, receiptsLink (Drive folder, kind 'claims'),
 //                status, history [...], createdAt, updatedAt, + each step's fields }
+//   14 Dec 2026 (rules Draft 1.60): the Excel "Staff Claim Form". company, payee { ic, holder, bank, account } and
+//   items [{ date, supplier, origin, invoiceNo, description, unit (optional), cost (optional, the owner's or tenant's share), purpose, amount, einvoice,
+//   einvoiceUnder, einvoiceDate, tin, receipts [file], einvoiceFiles [file] }], file = { id, name, url, mimeType } in the
+//   claim's Drive folder. amount = the items' total, type = 'other' (the form no longer asks), date = the latest, description = a summary,
+//   so older screens and claims without items keep working.
 //   Flow: submitted (staff) -> checking (Director approved) -> paid (Finance: date, method, reference, payment slip in Drive 'claim-slips').
 //   Director approval can be switched off (config/claims { directorApproval: false }): new claims then start at checking.
 //   Staff withdraw while submitted or checking. Director rejects at submitted, Finance at checking, each with a reason.
 //   Nothing is deleted. Audit entries and notifications hold the ref and status only, never the amount.
 // counters/claims { next }   numbers CL-0001...
+// claimPayees/{uid} { company, ic, holder, bank, account, updatedAt }   the person's saved payment details, theirs only (Draft 1.61)
 // config/claims { directorApproval, limits? }   limits is left for later (a per-type cap); not used yet.
 import { db } from '@/lib/firebase.js';
-import { collection, doc, getDoc, query, where, writeBatch, runTransaction, serverTimestamp, Timestamp } from 'firebase/firestore';
+import { collection, doc, getDoc, setDoc, deleteDoc, query, where, writeBatch, runTransaction, serverTimestamp, Timestamp } from 'firebase/firestore';
 import { audit } from '@/lib/finance-data.js';
 import { listen } from '@/lib/use-live.js';
 import { notifyGroup, notifyUser } from '@/services/notificationService';
@@ -62,15 +68,87 @@ export async function saveClaimSettings(me, { directorApproval }) {
 // A new claim's id is made first, so receipts can go into its Drive folder before it is sent.
 export const newClaimId = () => doc(collection(db, 'claims')).id;
 
+// ---- Expense lines (14 Dec 2026)
+// Which company pays the claim (the Excel form's "Company Name")
+export const COMPANIES = ['1 World Short Stay Sdn. Bhd.', 'Widebed Sdn. Bhd.'];
+export const MAX_ITEMS = 30;
+export const ORIGINS = { local: 'Local', foreign: 'Foreign' };
+export const UNDER = { company: 'Company', staff: 'Staff' };
+export const blankItem = () => ({ key: Math.random().toString(36).slice(2, 10), date: '', supplier: '', origin: 'local', invoiceNo: '',
+  description: '', unit: '', cost: '', purpose: '', amount: '', einvoice: false, einvoiceUnder: 'company', einvoiceDate: '',
+  tin: '', receipts: [], einvoiceFiles: [] });
+export const itemTotal = items => money((items || []).reduce((t, x) => t + (Number(x.amount) || 0), 0));
+// For the lists and filters. A claim with lines has no type (the form stopped asking), so it shows its supplier instead.
+export const claimTypes = c => (c.items?.length ? [] : [c.type]);
+export const claimMonths = c => [...new Set((c.items?.length ? c.items.map(x => x.date) : [c.date]).map(d => String(d || '').slice(0, 7)))];
+export const typeLabel = c => (c.items?.length ? c.items[0].supplier + (c.items.length > 1 ? ` +${c.items.length - 1}` : '') : TYPES[c.type] || c.type || '');
+
+const short = (v, n) => String(v || '').trim().slice(0, n);
+const fileRef = f => ({ id: short(f.id, 200), name: short(f.name, 200), url: short(f.url, 500), mimeType: short(f.mimeType, 100) });
+// What is wrong with one expense line, '' when it is complete
+export function itemError(x) {
+  const a = money(x.amount), cost = money(x.cost), isDate = d => /^\d{4}-\d{2}-\d{2}$/.test(d || '');
+  if (!isDate(x.date)) return 'Pick the date you spent it.';
+  if (x.date > todayIso()) return 'The date cannot be in the future.';
+  if (!(a > 0)) return 'Enter the amount.';
+  if (!short(x.supplier, 120)) return "Enter the supplier's name.";
+  if (!ORIGINS[x.origin]) return 'Pick a local or foreign supplier.';
+  if (!short(x.invoiceNo, 60)) return 'Enter the invoice or receipt no.';
+  if (!short(x.description, 300)) return 'Describe what was bought.';
+  if (cost < 0 || cost > a) return 'Cost of owner / tenant cannot be more than the amount.';
+  if (!short(x.purpose, 300)) return 'Enter the purpose or remark.';
+  if (!x.receipts?.length) return 'Upload the receipt.';
+  if (x.einvoice) {
+    if (!UNDER[x.einvoiceUnder]) return 'Pick whose name the e-Invoice is under.';
+    if (!isDate(x.einvoiceDate)) return 'Pick the e-Invoice date.';
+    if (!x.einvoiceFiles?.length) return 'Upload the e-Invoice.';
+  }
+  return '';
+}
+const cleanItem = x => ({ date: x.date, supplier: short(x.supplier, 120), origin: x.origin, invoiceNo: short(x.invoiceNo, 60),
+  description: short(x.description, 300), unit: short(x.unit, 40), cost: money(x.cost),
+  purpose: short(x.purpose, 300), amount: money(x.amount), einvoice: !!x.einvoice, einvoiceUnder: x.einvoice ? x.einvoiceUnder : '',
+  einvoiceDate: x.einvoice ? x.einvoiceDate : '', tin: short(x.tin, 40), receipts: x.receipts.map(fileRef),
+  einvoiceFiles: x.einvoice ? x.einvoiceFiles.map(fileRef) : [] });
+
+// ---- Saved payment details: typed once, filled into every new claim
+export async function loadPayee(uid) {
+  const d = await getDoc(doc(db, 'claimPayees', uid));
+  return d.exists() ? d.data() : null;
+}
+export const savePayee = (me, company, p) => setDoc(doc(db, 'claimPayees', me.user.uid),
+  { company, ic: short(p.ic, 30), holder: short(p.holder, 120), bank: short(p.bank, 60), account: short(p.account, 40), updatedAt: serverTimestamp() });
+
+// ---- Draft: one unsent claim per person, saved on their account (users/{uid}/drafts, the store New booking uses)
+const draftDoc = uid => doc(db, 'users', uid, 'drafts', 'claim');
+// { claimId, f (the form), label, savedAt } or null
+export async function loadClaimDraft(uid) {
+  const d = await getDoc(draftDoc(uid));
+  if (!d.exists()) return null;
+  const { claimId, bk, label, savedAt } = d.data();
+  return { claimId, f: JSON.parse(bk), label: label || '', savedAt: savedAt?.toDate ? savedAt.toDate() : null };
+}
+export function saveClaimDraft(uid, claimId, f) {
+  const first = f.items.find(x => x.supplier)?.supplier, bk = JSON.stringify(f);
+  if (bk.length >= 60000) throw new Error('This claim is too big to save as a draft. Send it, or split it into two claims.');
+  return setDoc(draftDoc(uid), { form: 'claim', claimId, label: [first, `RM ${itemTotal(f.items).toFixed(2)}`].filter(Boolean).join(' · '), bk, savedAt: serverTimestamp() });
+}
+export const deleteClaimDraft = uid => deleteDoc(draftDoc(uid));
+
 // ---- Staff
-export async function createClaim(me, id, { type, amount, date, description, receiptsLink }) {
-  const a = money(amount), d = clean(description);
-  if (!TYPES[type]) throw new Error('Pick what the claim is for.');
-  if (!(a > 0)) throw new Error('Enter the amount.');
-  if (!/^\d{4}-\d{2}-\d{2}$/.test(date || '')) throw new Error('Pick the date you spent it.');
-  if (date > todayIso()) throw new Error('The date cannot be in the future.');
-  if (!d) throw new Error('Describe what it was for.');
+export async function createClaim(me, id, { company, payee, items, receiptsLink }) {
+  if (!COMPANIES.includes(company)) throw new Error('Pick the company.');
+  const p = { ic: short(payee?.ic, 30), holder: short(payee?.holder, 120), bank: short(payee?.bank, 60), account: short(payee?.account, 40) };
+  if (!p.ic) throw new Error('Enter your I/C no.');
+  if (!p.holder) throw new Error('Enter the account holder name.');
+  if (!p.bank) throw new Error('Enter the bank name.');
+  if (!p.account) throw new Error('Enter the account number.');
+  if (!items?.length) throw new Error('Add an expense.');
+  if (items.length > MAX_ITEMS) throw new Error(`One claim holds ${MAX_ITEMS} expenses at most.`);
+  items.forEach((x, i) => { const e = itemError(x); if (e) throw Object.assign(new Error(`Expense ${i + 1}: ${e}`), { item: i }); });
   if (!receiptsLink) throw new Error('Upload the receipt first.');
+  const lines = items.map(cleanItem), total = itemTotal(lines), date = lines.map(x => x.date).sort().pop(), type = 'other';   // the rules still need a type
+  const d = clean(lines.map(x => `${x.supplier}: ${x.description}`).join('; '));
   const { directorApproval } = await getClaimSettings();
   const status = directorApproval ? 'submitted' : 'checking';
   const ref = doc(db, 'claims', id);
@@ -80,7 +158,8 @@ export async function createClaim(me, id, { type, amount, date, description, rec
     const n = cs.exists() ? cs.data().next || 1 : 1;
     const no = 'CL-' + String(n).padStart(4, '0');
     tx.set(counter, { next: n + 1 });
-    tx.set(ref, { ref: no, uid: me.user.uid, name: me.name || '', type, amount: a, date, description: d, receiptsLink: String(receiptsLink), status,
+    tx.set(ref, { ref: no, uid: me.user.uid, name: me.name || '', type, amount: total, date, description: d, receiptsLink: String(receiptsLink), status,
+      company, payee: p, items: lines,
       history: [step(me, 'submitted')], createdAt: serverTimestamp(), updatedAt: serverTimestamp() });
     audit(tx, me, { action: 'claim.create', entity: `claims/${id}`, changes: [{ field: 'ref', old: null, new: no }] });
     return no;
