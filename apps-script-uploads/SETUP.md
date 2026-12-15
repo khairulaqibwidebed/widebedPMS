@@ -51,6 +51,28 @@ Documents added to staff complaints go to **HR's own Google account**, not the c
 Folders are named by the complaint ref only (e.g. `SC-0013 (ab12c)`), never the sender. Only HR and the complaint's sender can
 open the files in the PMS; nothing is removed.
 
+## Accounting's Drive (14 Dec 2026)
+These uploads go to a folder in the **Accounting account's own Drive**: Offline Payments (including receipts tenants upload
+on the portal), Expenses, Owner Payments, Claims (receipts and payslips) and Agent Commission Payments. Utility Bills and
+the cleaning folders stay on the company Drive. Until `DRIVE_FINANCE_SCRIPT_URL` is set, nothing changes.
+Testing and live use the **same folder** (they share one database).
+The PMS and the portal **read** these areas from both this folder and the company Drive, and upload only to this folder, so
+files from before the switch stay where they are.
+
+### Set up
+1. Signed in as the Accounting account: make a folder (e.g. *PMS*) and copy its ID.
+2. New Apps Script project with `Code.finance.gs` (pasted into `Code.gs`) and this manifest without the `script.send_mail`
+   line. Script properties, names exactly: `ROOT_FOLDER_ID` = that folder, `PMS_KEY` = 30+ random characters. Run
+   **authorize**, then deploy as a Web app (Me / Anyone).
+3. Vercel, both projects (PMS and Owner Portal): `DRIVE_FINANCE_SCRIPT_URL` and `DRIVE_FINANCE_SCRIPT_KEY`, then redeploy.
+   **Preview** first. For `npm run dev`, the same two lines go in `vercel-drive.env.local` (PMS) and the Owner Portal's `.env.local`.
+
+### Go live
+1. Release the code to `main` (both projects), then add the two variables to **Production** and redeploy.
+2. No folders are moved.
+3. Do **not** share the Accounting folder with support@: it must not see new files (old ones on the company Drive it can
+   still see). Staff view files inside the PMS.
+
 ## Emails for job applications
 Two different emails, from two different Google accounts. Both use the new `Code.gs` and `appsscript.json` in this folder (the manifest
 gains the `script.send_mail` permission), so update both scripts, run **authorize** once in each (it asks for the new permission),

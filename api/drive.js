@@ -27,12 +27,19 @@ const KINDS = { 'offline-payments': 'Offline Payments', 'utility-bills': 'Utilit
   announcements: 'HR Announcements', complaints: 'Staff Complaints', dcomplaints: 'Director Complaints',
   agents: 'Agent Business Cards', terminations: 'Tenancy Notices', 'agent-commissions': 'Agent Commission Payments',
   claims: 'Claims', 'claim-slips': 'Claims', 'cleaning-cash': 'Cleaning Cash Payments', 'cleaning-photos': 'Cleaning Photos', 'cleaning-reviews': 'Cleaning Reviews',
-  'property-photos': 'Property Photos', applications: 'Job Applications', 'check-in': 'Check-in Guides' };   // applications: 9 Dec 2026 (job applicants' resumes and salary slips; written by api/apply.js)   // cleaning-reviews: 8 Dec 2026 (photos tenants add to a cleaning review on the tenant portal; read only here)   // property-photos: 4 Dec 2026 (a building's photo for the owner portal, Portfolio > Properties > Overview)   // cleaning-photos: 2 Dec 2026 (optional photos of the unit after cleaning, on Mark done)   // cleaning-cash: 2 Dec 2026 (the housekeeper's photo of a cash payment, on Mark done)   // 30 Nov 2026: staff claim receipts, and Finance's proof of payment slips   // agent-commissions: 24 Nov 2026 (pay slips of agent commissions)   // agents: 20 Nov 2026 (Marketing > Agent Database); terminations: 20 Nov 2026 (the tenant's notice on an early termination)
-// Which Google account an area uses: 'hr' = HR's own Drive (DRIVE_HR_SCRIPT_*), everything else the company Drive.
+  'property-photos': 'Property Photos', applications: 'Job Applications', 'check-in': 'Check-in Guides',
+  'qc-inspections': 'QC Site Inspections' };   // qc-inspections: 14 Dec 2026 (Staff Center > QC Site Inspection PDFs, one folder per inspection)   // applications: 9 Dec 2026 (job applicants' resumes and salary slips; written by api/apply.js)   // cleaning-reviews: 8 Dec 2026 (photos tenants add to a cleaning review on the tenant portal; read only here)   // property-photos: 4 Dec 2026 (a building's photo for the owner portal, Portfolio > Properties > Overview)   // cleaning-photos: 2 Dec 2026 (optional photos of the unit after cleaning, on Mark done)   // cleaning-cash: 2 Dec 2026 (the housekeeper's photo of a cash payment, on Mark done)   // 30 Nov 2026: staff claim receipts, and Finance's proof of payment slips   // agent-commissions: 24 Nov 2026 (pay slips of agent commissions)   // agents: 20 Nov 2026 (Marketing > Agent Database); terminations: 20 Nov 2026 (the tenant's notice on an early termination)
+// Which Google account an area uses: 'hr' = HR's own Drive (DRIVE_HR_SCRIPT_*), 'finance' = the Accounting Drive
+// (DRIVE_FINANCE_SCRIPT_*, 14 Dec 2026), everything else the company Drive. Until DRIVE_FINANCE_SCRIPT_URL is set, the
+// Accounting areas stay on the company Drive. KEEP IN STEP with the Owner Portal (api/_lib.js).
 const ACCOUNT = { complaints: 'hr', dcomplaints: 'hr', applications: 'hr' };
+const FINANCE = new Set(['offline-payments', 'expenses', 'owner-payments', 'claims', 'claim-slips', 'agent-commissions']);
 // 11 Nov 2026: which complaint kind each area holds, and its ref format
 const COMPLAINT = { complaints: { kind: 'staff', ref: /^SC-\d{1,6}$/ }, dcomplaints: { kind: 'director', ref: /^DC-\d{1,6}$/ } };
-const acctOf = kind => ACCOUNT[kind] || 'main';
+const acctOf = kind => ACCOUNT[kind] || (FINANCE.has(kind) && process.env.DRIVE_FINANCE_SCRIPT_URL ? 'finance' : 'main');
+// 14 Dec 2026: with the Accounting Drive on, its areas are READ from both Drives (files uploaded before the switch stay on
+// the company Drive); uploads go to the Accounting Drive only.
+const storesOf = kind => (acctOf(kind) === 'finance' ? ['finance', 'main'] : [acctOf(kind)]);
 // Areas where only some roles may upload or remove (5 Nov 2026). Everyone signed in may still view and download.
 const WRITERS = { 'check-in': ['operations', 'director', 'branchDirector'], announcements: ['hr', 'director'], 'claim-slips': ['finance', 'director', 'branchDirector'] };   // claim-slips: 30 Nov 2026 (only Finance and Directors attach payment slips)
 // 1 Dec 2026: areas that share one folder per record, with a subfolder per kind and no month folder:
@@ -46,6 +53,7 @@ const b64 = v => Buffer.from(typeof v === 'string' ? v : JSON.stringify(v)).toSt
 
 let cached = { token: '', exp: 0, root: '' };
 const hrCached = { token: '', exp: 0, root: '' };
+const financeCached = { token: '', exp: 0, root: '' };
 // A token from one of the Apps Scripts (apps-script-uploads/Code.gs): the company one, or HR's copy
 async function scriptToken(url, key, into, who) {
   if (into.token && into.exp > Date.now() + 60000) return into.token;
@@ -63,6 +71,8 @@ async function driveToken(acct = 'main') {
     if (!process.env.DRIVE_HR_SCRIPT_URL) throw new HttpError(500, "HR's Drive is not connected yet (DRIVE_HR_SCRIPT_URL is not set).");
     return scriptToken(process.env.DRIVE_HR_SCRIPT_URL, process.env.DRIVE_HR_SCRIPT_KEY, hrCached, 'HR');
   }
+  // acctOf only says 'finance' when the URL is set
+  if (acct === 'finance') return scriptToken(process.env.DRIVE_FINANCE_SCRIPT_URL, process.env.DRIVE_FINANCE_SCRIPT_KEY, financeCached, 'Accounting');
   if (cached.token && cached.exp > Date.now() + 60000) return cached.token;
   // Company Drive through the uploads Apps Script
   if (process.env.DRIVE_SCRIPT_URL) return scriptToken(process.env.DRIVE_SCRIPT_URL, process.env.DRIVE_SCRIPT_KEY, cached, 'company');
@@ -91,6 +101,7 @@ async function driveToken(acct = 'main') {
 // The uploads folder: from the company Drive script when it is used, otherwise DRIVE_ROOT_FOLDER_ID. Call after driveToken().
 function rootId(acct = 'main') {
   if (acct === 'hr') { if (!hrCached.root) throw new HttpError(500, "HR's Drive script has no ROOT_FOLDER_ID."); return hrCached.root; }
+  if (acct === 'finance') { if (!financeCached.root) throw new HttpError(500, "Accounting's Drive script has no ROOT_FOLDER_ID."); return financeCached.root; }
   const root = process.env.DRIVE_SCRIPT_URL ? cached.root : process.env.DRIVE_ROOT_FOLDER_ID;
   if (!root) throw new HttpError(500, process.env.DRIVE_SCRIPT_URL ? 'The company Drive script has no ROOT_FOLDER_ID.' : 'DRIVE_ROOT_FOLDER_ID is not set on the server.');
   return root;
@@ -167,6 +178,19 @@ async function subFolder(tok, kind, kindId, recordId, label) {
     await g(`${API}/files/${recId}?supportsAllDrives=true`, tok, { method: 'PATCH', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ name: `${clean} (${tag})` }) });
   }
   return folder(tok, recId, SUB[kind]);
+}
+// Every folder one record already has in one Drive, from any month. Only looks, never makes.
+async function recordFolders(tok, acct, kind, recordId) {
+  const search = async where => (await (await g(`${API}/files?q=${encodeURIComponent(`${where} and mimeType='${FOLDER}' and trashed=false`)}&fields=files(id,name,parents)&pageSize=100&corpora=allDrives&supportsAllDrives=true&includeItemsFromAllDrives=true`, tok)).json()).files || [];
+  const kindId = (await search(`'${rootId(acct)}' in parents and name='${q(KINDS[kind])}'`))[0]?.id;
+  if (!kindId) return [];
+  const tag = `(${recordId.slice(-5)})`, out = [];
+  if (SUB[kind]) {   // <kind> / record / Receipt | Payslip
+    for (const r of await search(`'${kindId}' in parents and name contains '${tag}'`)) out.push(...(await search(`'${r.id}' in parents and name='${SUB[kind]}'`)).map(x => x.id));
+    return out;
+  }
+  for (const h of await search(`name contains '${tag}'`)) if (String(h.name || '').endsWith(tag) && await insideKind(tok, h.parents, kindId).catch(() => false)) out.push(h.id);
+  return out;
 }
 // Areas with a subfolder per kind share a top folder, so a file must also sit in its own kind's subfolder
 async function inSub(tok, kind, parents) {
@@ -485,7 +509,7 @@ export default async function handler(req, res) {
     const b = typeof req.body === 'string' ? JSON.parse(req.body || '{}') : (req.body || {});
     if (WRITERS[b.kind] && (b.action === 'session' || b.action === 'remove') && !WRITERS[b.kind].includes(await roleOf(user)))
       throw new HttpError(403, 'You cannot add or remove files here.');
-    const acct = acctOf(b.kind);
+    let acct = acctOf(b.kind);
     if (b.kind === 'applications') {
       // 9 Dec 2026: applicants' files: HR and Directors only open them; nothing is uploaded or removed from the PMS
       if (b.action !== 'file' || !['hr', 'director', 'branchDirector'].includes(await roleOf(user))) throw new HttpError(403, 'Only HR and Directors can open application files.');
@@ -495,7 +519,12 @@ export default async function handler(req, res) {
       await checkComplaint(user, b.recordId, b.action, b.kind);
       b.label = COMPLAINT[b.kind].ref.test(String(b.label || '')) ? b.label : '';
     }
-    const tok = await driveToken(acct);
+    let tok = await driveToken(acct);
+    // A file to open or remove may be an older one, still on the company Drive (the Accounting account cannot see those)
+    if (acct === 'finance' && ['file', 'remove'].includes(b.action) && SAFE.test(b.fileId || '')) {
+      const r = await fetch(`${API}/files/${b.fileId}?fields=id&supportsAllDrives=true`, { headers: { Authorization: `Bearer ${tok}` } });
+      if (r.status === 404 || r.status === 403) { acct = 'main'; tok = await driveToken(acct); }
+    }
     // ---- Read a printed PDF (24 Nov 2026, Bulk Upload > Cancel bookings) ----
     // { action: 'ocr', name, data: <PDF as base64> } -> { text }. eZee's Cancelled Reservation report can only be printed to PDF,
     // which holds pictures of the pages, not text. Drive reads the text (OCR) when the PDF is saved as a Google Doc; the
@@ -667,7 +696,7 @@ export default async function handler(req, res) {
     }
     if (b.action === 'setup') { // makes every page folder and this month's folder inside it
       const root = rootId(acct);
-      for (const [k, name] of Object.entries(KINDS)) if (acctOf(k) === 'main') { const id = await folder(tok, root, name); if (!SUB[k]) await folder(tok, id, monthName()); }
+      for (const [k, name] of Object.entries(KINDS)) if (acctOf(k) === acct) {const id = await folder(tok, root, name); if (!SUB[k]) await folder(tok, id, monthName()); }
       return res.status(200).json({ ok: true });
     }
     // Issue uploads on a customer ticket: the unit's Maintenance folder in Owner Files when it can be reached (17 Nov 2026)
@@ -694,9 +723,21 @@ export default async function handler(req, res) {
       return res.status(200).json({ uploadUrl: r.headers.get('location'), folderId, folderLink, note });
     }
     if (b.action === 'list') {
-      const url = `${API}/files?q=${encodeURIComponent(`'${folderId}' in parents and trashed=false`)}&fields=files(id,name,mimeType,size,webViewLink,createdTime)&orderBy=createdTime desc&pageSize=100&supportsAllDrives=true&includeItemsFromAllDrives=true`;
-      const files = (await (await g(url, tok)).json()).files || [];
-      return res.status(200).json({ folderLink, files: files.map(f => ({ id: f.id, name: f.name, mimeType: f.mimeType, size: +f.size || 0, link: f.webViewLink })) });
+      const inFolder = async (t, id) => (await (await g(`${API}/files?q=${encodeURIComponent(`'${id}' in parents and trashed=false`)}&fields=files(id,name,mimeType,size,webViewLink,createdTime)&orderBy=createdTime desc&pageSize=100&supportsAllDrives=true&includeItemsFromAllDrives=true`, t)).json()).files || [];
+      let files = [], filled = '';
+      if (FINANCE.has(b.kind) && b.recordId) {
+        // Accounting records: every month's folder, in both Drives; the link goes to the first folder that has files
+        for (const store of storesOf(b.kind)) {
+          const t = await driveToken(store);
+          for (const id of await recordFolders(t, store, b.kind, b.recordId)) {
+            const got = await inFolder(t, id);
+            if (got.length && !filled) filled = `https://drive.google.com/drive/folders/${id}`;
+            files.push(...got.filter(f => !files.some(x => x.id === f.id)));
+          }
+        }
+        files.sort((x, y) => String(y.createdTime || '').localeCompare(String(x.createdTime || '')));
+      } else files = await inFolder(tok, folderId);
+      return res.status(200).json({ folderLink: filled || folderLink, files: files.map(f => ({ id: f.id, name: f.name, mimeType: f.mimeType, size: +f.size || 0, link: f.webViewLink })) });
     }
     throw new HttpError(400, 'Unknown action.');
   } catch (e) {

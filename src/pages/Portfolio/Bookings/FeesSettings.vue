@@ -29,20 +29,24 @@
             <button type="button" class="mv" :disabled="i === fees.length - 1" @click="move(i, 1)" :aria-label="`Move ${f.label || 'fee'} down`">▼</button>
           </div>
           <div class="fs-name">
-            <input class="input" v-model="f.label" :maxlength="LABEL_MAX" :class="{ bad: problemOf(f) }" placeholder="Fee name" :aria-label="`Name of fee ${i + 1}`">
+            <input class="input" v-model="f.label" :disabled="f.id === AUTO_FEE" :maxlength="LABEL_MAX" :class="{ bad: problemOf(f) }" placeholder="Fee name" :aria-label="`Name of fee ${i + 1}`">
             <small class="help" v-if="f.builtIn">Built-in</small>
             <small class="help" v-else-if="isNew(f)">New fee</small>
             <small class="help" v-else>{{ usedText(f) }}</small>
             <small class="bad-text" v-if="problemOf(f)">{{ problemOf(f) }}</small>
           </div>
-          <div class="seg slide inline mini-seg" role="group" :aria-label="`${f.label} charged`">
+          <!-- 14 Dec 2026: agent commission = only "On the invoice" can be chosen -->
+          <span class="help mini-seg" v-if="f.id === AUTO_FEE">Set by the booking</span>
+          <div v-else class="seg slide inline mini-seg" role="group" :aria-label="`${f.label} charged`">
             <button type="button" :class="{ on: f.kind === 'oneOff' }" :aria-pressed="String(f.kind === 'oneOff')" @click="f.kind = 'oneOff'">One-off</button>
             <button type="button" :class="{ on: f.kind === 'monthly' }" :aria-pressed="String(f.kind === 'monthly')" @click="f.kind = 'monthly'">Monthly</button>
           </div>
-          <label class="fs-c"><input type="checkbox" class="fs-tick" :checked="f.deposit" @change="setDeposit(f, $event)" :aria-label="`${f.label} is a deposit`"><span class="fs-cl" aria-hidden="true">Deposit</span></label>
-          <input class="input fs-amt" type="number" min="0" step="0.01" placeholder="None" :value="defaultFor(f, rentTab) ?? ''" @input="setDefaultFor(f, rentTab, $event.target.value)" :aria-label="`${f.label} default amount`">
+          <span class="fs-c help" v-if="f.id === AUTO_FEE">-</span>
+          <label v-else class="fs-c"><input type="checkbox" class="fs-tick" :checked="f.deposit" @change="setDeposit(f, $event)" :aria-label="`${f.label} is a deposit`"><span class="fs-cl" aria-hidden="true">Deposit</span></label>
+          <span class="fs-amt help" v-if="f.id === AUTO_FEE">-</span>
+          <input v-else class="input fs-amt" type="number" min="0" step="0.01" placeholder="None" :value="defaultFor(f, rentTab) ?? ''" @input="setDefaultFor(f, rentTab, $event.target.value)" :aria-label="`${f.label} default amount`">
           <div class="fs-mode" :class="'m-' + f.mode[rentTab]">
-            <OptionPicker class="fs-pick" :model-value="f.mode[rentTab]" :options="MODES" :label="`${f.label}: on the invoice`" @update:model-value="v => setMode(f, rentTab, v)" />
+            <OptionPicker class="fs-pick" :model-value="f.mode[rentTab]" :options="f.id === AUTO_FEE ? AUTO_MODES : MODES" :label="`${f.label}: on the invoice`" @update:model-value="v => setMode(f, rentTab, v)" />
           </div>
           <div class="fs-act">
             <button type="button" class="link rm" v-if="canRemove(f)" @click="remove(i)">Remove</button>
@@ -73,18 +77,19 @@
 // One row per fee: name, One-off / Monthly, Deposit, default amount (one, or per type of rent) and the mode per type of rent.
 // Built-in fees can be renamed and set, not removed. A custom fee can be removed only when no booking has an amount in it
 // (customFees.<id> > 0, counted once when the tab opens); otherwise Hide sets it Not used everywhere.
-import { loadBookingFees, saveBookingFees, countFeeUse, normFees, newFeeId, cleanDefault, defaultFor, MODES, RENT_COLS, LABEL_MAX, MAX_ITEMS } from '@/lib/booking-settings.js';
+import { loadBookingFees, saveBookingFees, countFeeUse, normFees, newFeeId, cleanDefault, defaultFor, MODES, RENT_COLS, LABEL_MAX, MAX_ITEMS, AUTO_FEE } from '@/lib/booking-settings.js';
 import { askConfirm } from '@/lib/confirm.js';
 import OptionPicker from '@/components/OptionPicker.vue';
 
 const snap = l => JSON.stringify(l.map(f => [f.id, f.label.trim(), f.kind, !!f.deposit, cleanDefault(f.defaultAmount), f.mode.daily, f.mode.monthly, f.mode.yearly]));
+const AUTO_MODES = MODES.filter(m => m.value !== 'notUsed');
 const DEPOSIT_ASK = { title: 'Add a deposit into rent?', message: 'This deposit will look like rent to the tenant and is harder to show as refundable. Continue?', confirmText: 'Continue' };
 const copy = l => l.map(f => ({ ...f, mode: { ...f.mode }, defaultAmount: f.defaultAmount && typeof f.defaultAmount === 'object' ? { ...f.defaultAmount } : f.defaultAmount }));
 
 export default {
   components: { OptionPicker },
   emits: ['dirty'],
-  data() { return { MODES, RENT_COLS, LABEL_MAX, MAX_ITEMS, fees: [], before: [], start: '', meta: null, used: {}, perType: {}, rentTab: 'daily', loading: true, busy: false, error: '', okMsg: '', dragFrom: -1, overAt: -1 }; },
+  data() { return { AUTO_FEE, AUTO_MODES, MODES, RENT_COLS, LABEL_MAX, MAX_ITEMS, fees: [], before: [], start: '', meta: null, used: {}, perType: {}, rentTab: 'daily', loading: true, busy: false, error: '', okMsg: '', dragFrom: -1, overAt: -1 }; },
   computed: {
     dirty() { return !this.loading && snap(this.fees) !== this.start; },
     updatedText() {

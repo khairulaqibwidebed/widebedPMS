@@ -386,7 +386,7 @@ service cloud.firestore {
         : r == 'operations' ? ['owners.view', 'portfolio.view', 'bookings.view', 'bookings.edit', 'offlineInquiries.view', 'offlineInquiries.edit',
           'bookingForms.view', 'newOwnerListings.view', 'newOwnerListings.edit', 'offlinePayments.view', 'driveFolders.view', 'driveFolders.edit', 'split.v2']
         : r == 'it' ? ['split.v2']
-        : r == 'hr' ? ['playbook.edit', 'sops.edit', 'split.v2']
+        : r == 'hr' ? ['playbook.edit', 'sops.edit', 'qcInspection.view', 'split.v2']   // qcInspection: 14 Dec 2026 (QC Site Inspection)
         : r == 'procurement' ? ['owners.view', 'portfolio.view', 'bookings.view', 'newOwnerListings.view', 'newOwnerListings.edit', 'split.v2']
         : r == 'marketing' ? ['owners.view', 'portfolio.view', 'bookings.view', 'newOwnerListings.view', 'newOwnerListings.edit', 'agents.view', 'agents.edit', 'split.v2']   // Draft 0.94: agents
         : r == 'ai' ? ['portfolio.view', 'split.v2']
@@ -684,6 +684,10 @@ service cloud.firestore {
            (name == 'offlineInquiries' && isDirector())
         || (name == 'tenants' && (finOrDir() || isOps()))
         || (name == 'issues' && anyStaff()));
+      // 14 Dec 2026: QC Site Inspection refs (QC-0001), for anyone with the qcInspection tick
+      allow read: if name == 'qcInspections' && can('qcInspection.view');
+      allow create: if name == 'qcInspections' && can('qcInspection.view') && request.resource.data.next == 2;
+      allow update: if name == 'qcInspections' && can('qcInspection.view') && request.resource.data.next == resource.data.next + 1;
       // Direct bookings.
       allow read: if name == 'offlineBookings' && (finOrDir() || isOps());
       allow create: if name == 'offlineBookings' && (finOrDir() || isOps()) && request.resource.data.next == 2;
@@ -1449,6 +1453,19 @@ service cloud.firestore {
     // complaints/{id}, kind 'staff' (any staff -> HR) or 'director' (HR -> Directors). The parent holds only ref, kind,
     // date, createdAt and status/read (plus fromId on a named staff complaint); the text is in private/main.
     // An anonymous staff complaint has no fromId or fromName anywhere.
+    // 14 Dec 2026: Staff Center > QC Site Inspection. One record per PDF made (the PDF itself is in Google Drive,
+    // QC Site Inspections). Read and add: anyone with the qcInspection tick (Directors always). Never changed; Directors may delete.
+    match /qcInspections/{id} {
+      allow read: if can('qcInspection.view');
+      allow create: if can('qcInspection.view')
+        && request.resource.data.keys().hasOnly(['ref', 'property', 'date', 'visit', 'pic', 'picUid', 'pct', 'total', 'max', 'rating', 'photos',
+             'fileId', 'fileName', 'fileLink', 'folderLink', 'byUid', 'byName', 'createdAt'])
+        && request.resource.data.byUid == request.auth.uid
+        && request.resource.data.createdAt == request.time
+        && request.resource.data.ref is string && request.resource.data.fileId is string && request.resource.data.property is string;
+      allow delete: if isDirector();
+    }
+
     match /complaints/{id} {
       // HR reads everything. Directors read only Director complaints (never staff complaints).
       allow read: if (isHR() && (resource.data.kind == 'staff' || resource.data.fromId == request.auth.uid)) || (isDirector() && resource.data.kind == 'director');

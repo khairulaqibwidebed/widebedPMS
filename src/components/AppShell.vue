@@ -131,6 +131,8 @@
     </nav>
     <CommandPalette v-if="paletteOpen" :groups="groups" @close="paletteOpen = false" />
     <PushPrompt />
+    <!-- Tutorial Guide walkthroughs (14 Dec 2026): dims the page and points at one element per step -->
+    <TourOverlay />
   </div>
 </template>
 
@@ -153,6 +155,8 @@ import { whatsNew, checkWhatsNew } from '../lib/whats-new.js';
 import NotificationBell from '@/components/NotificationBell.vue'
 import { pwa, applyUpdate } from '../lib/pwa.js';
 import { restoreScroll } from '../lib/drafts.js';
+import TourOverlay from './tour/TourOverlay.vue';
+import { useTour } from '../stores/tour.js';
 
 
 // Whether the whole sidebar is collapsed to an icon rail, remembered in this browser.
@@ -165,7 +169,7 @@ function readCollapsed() { try { return localStorage.getItem(COLLAPSED_KEY) === 
 const DESKTOP_QUERY = '(min-width: 1025px)';
 
 export default {
-  components: { NavItem, CommandPalette, Avatar, NotificationBell, PushPrompt },
+  components: { NavItem, CommandPalette, Avatar, NotificationBell, PushPrompt, TourOverlay },
   data: () => ({
     ROLE_LABEL, quota, whatsNew, pwa, reloadingApp: false, menuOpen: false, userOpen: false, paletteOpen: false, openGroup: -1,
     collapsed: readCollapsed(),
@@ -174,6 +178,7 @@ export default {
   computed: {
     resetAt: () => resetTime(),
     me: () => useSession(),
+    tour: () => useTour(),
     // Main role's sidebar plus the pages of any extra departments (nav.js navFor).
     groups() { return navFor(this.me); },
     // navLabel: a sub-page that keeps its parent's sidebar item lit and its group open (e.g. New booking under Bookings)
@@ -190,6 +195,15 @@ export default {
     // Phone: the page behind the open menu doesn't scroll
     menuOpen(v) { document.documentElement.classList.toggle('nav-locked', v && !this.wide); },
     wide(v) { if (v) this.menuOpen = false; },
+    // Tutorial Guide (14 Dec 2026): a walkthrough step points at a sidebar item. Open its group, leave the icon rail
+    // for this visit (the saved choice is not changed) or open the drawer on small screens. label null = step is on
+    // the page: close the drawer again.
+    'tour.nav'(n) {
+      if (!n.label) { if (!this.wide) this.menuOpen = false; return; }
+      const i = this.groups.findIndex(g => g.items.some(it => it.label === n.label));
+      if (i !== -1 && this.groups[i].label) this.openGroup = i;
+      if (this.wide) this.collapsed = false; else this.menuOpen = true;
+    },
     // Only the current page's group is open. On an ungrouped page (Dashboard, What's New) every group stays closed —
     // it used to open the first group (Portfolio), which looked like Portfolio opening by itself.
     $route: {

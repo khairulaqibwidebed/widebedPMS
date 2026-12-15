@@ -101,9 +101,15 @@ export const feeColOf = b => TERM_COL[termOf(b)] || 'daily';
 export const BUILTIN_FEES = [
   ['utilityDeposit', 'Utility deposit', 'oneOff', true], ['internetFee', 'Internet fees', 'monthly'], ['carparkFee', 'Carpark fees', 'monthly'],
   ['cleaningFee', 'Cleaning fees', 'monthly'], ['taFee', 'Tenancy agreement fees', 'oneOff'], ['taStampFee', 'Tenancy agreement stamping fees', 'oneOff'],
-  ['gatewayFee', 'Payment gateway charges', 'oneOff'], ['cardFee', 'Credit card charges', 'oneOff'], ['othersFee', 'Others', 'oneOff']
+  ['gatewayFee', 'Payment gateway charges', 'oneOff'], ['cardFee', 'Credit card charges', 'oneOff'], ['othersFee', 'Others', 'oneOff'],
+  ['agentCommission', 'Agent commission', 'oneOff']
 ].map(([id, label, kind, deposit], order) => ({ id, label, kind, deposit: !!deposit, builtIn: true, order, defaultAmount: null, mode: { daily: 'show', monthly: 'show', yearly: 'show' } }));
 export const BUILTIN_IDS = BUILTIN_FEES.map(f => f.id);
+// 14 Dec 2026 (Khairul): the agent commission is listed only for its "On the invoice" choice (Show / Add into rent). Its
+// amount and months come from the booking (lib/agent-commission.js), so it is never a box on the form or a "+" charge:
+// booking screens use boxFees(), the invoice gets the whole list.
+export const AUTO_FEE = 'agentCommission';
+export const boxFees = fees => (fees || []).filter(f => f.id !== AUTO_FEE);
 // The shorter names the booking form used for some built-ins (only while the label is not changed)
 const SHORT = { taFee: 'Tenancy agreement', taStampFee: 'TA stamping', gatewayFee: 'Payment gateway' };
 export const feeShort = f => (SHORT[f.id] && BUILTIN_FEES.find(x => x.id === f.id)?.label === f.label ? SHORT[f.id] : f.label);
@@ -128,6 +134,7 @@ export function normFees(list) {
   }));
   BUILTIN_FEES.forEach(d => { if (!out.some(f => f.id === d.id)) out.push({ ...d, mode: { ...d.mode }, order: 1000 + d.order }); });
   out.forEach(f => { if (BUILTIN_IDS.includes(f.id)) f.builtIn = true; });
+  out.forEach(f => { if (f.id === AUTO_FEE) Object.assign(f, { label: 'Agent commission', deposit: false, defaultAmount: null }); });
   return out.sort((a, b) => a.order - b.order).map((f, i) => ({ ...f, order: i }));
 }
 export async function loadBookingFees(fresh = false) {
