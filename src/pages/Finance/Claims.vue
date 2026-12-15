@@ -86,6 +86,7 @@
 
         <div class="notice error" v-show="actErr" style="margin:12px 0 0">{{ actErr }}</div>
         <div class="modal-foot">
+          <button class="btn csd-open" type="button" @click="sheetFor = sel">Claim form (Excel)</button>
           <button class="btn" type="button" @click="sel = null">Close</button>
           <template v-if="canAct">
             <template v-if="rejecting">
@@ -101,6 +102,7 @@
         </div>
       </div>
     </div>
+    <ClaimSheetDialog v-if="sheetFor" :claim="sheetFor" @close="sheetFor = null" />
   </main>
 </template>
 
@@ -111,6 +113,7 @@ import { watchAllClaims, approveClaim, rejectClaim, payClaim, getClaimSettings, 
 import DriveFiles from '@/components/DriveFiles.vue';
 import ClaimLines from '@/components/claims/ClaimLines.vue';
 import ClaimSummary from '@/components/claims/ClaimSummary.vue';
+import ClaimSheetDialog from '@/components/claims/ClaimSheetDialog.vue';
 import OptionPicker from '@/components/OptionPicker.vue';
 import { can } from '@/lib/access.js';
 import { friendlyError } from '@/lib/finance-data.js';
@@ -124,7 +127,7 @@ const me = useSession();
 const blankPay = () => ({ payDate: todayIso(), payMethod: '', payRef: '', paySlipLink: '' });
 
 export default {
-  components: { ClaimLines, ClaimSummary, DateInput, DriveFiles, OptionPicker },
+  components: { ClaimLines, ClaimSummary, ClaimSheetDialog, DateInput, DriveFiles, OptionPicker },
   mixins: [liveMixin],
   // 4 Dec 2026 (lib/drafts.js): after a reload or update the search, filters and the open claim come back, with a half-filled
   // pay or reject form. If the claim moved on since (paid, rejected, edited), the draft is dropped with a warning.
@@ -152,7 +155,7 @@ export default {
   },
   data() {
     const isDir = ['director', 'branchDirector'].includes(me.role);
-    return { TYPES, PAY_METHODS, list: [], loading: true, loadErr: '', okMsg: '', sel: null, actErr: '', busy: false,
+    return { TYPES, PAY_METHODS, list: [], loading: true, loadErr: '', okMsg: '', sel: null, sheetFor: null, actErr: '', busy: false,
       isDir, isTop: me.role === 'director', canPay: can(me, 'claims.edit'), needDirector: true, pay: blankPay(), rejecting: false, reason: '',
       search: '', fStatus: 'all', fType: 'all', fMonth: 'all' };
   },
@@ -232,6 +235,7 @@ export default {
 </script>
 
 <style scoped>
+.modal-foot .csd-open { margin-right: auto; }   /* 15 Dec 2026: Claim form (Excel) sits on the left */
 .grid2 { display: grid; grid-template-columns: 1fr 1fr; gap: 0 16px; }
 @media (max-width: 640px) { .grid2 { grid-template-columns: 1fr; } }
 .cols { display: grid; grid-template-columns: 1fr 1fr; gap: 0 28px; align-items: start; }

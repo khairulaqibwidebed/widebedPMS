@@ -162,11 +162,13 @@
           </div>
         </div>
         <div class="modal-foot">
+          <button class="btn csd-open" type="button" @click="sheetFor = sel">Claim form (Excel)</button>
           <button class="btn" type="button" v-if="['submitted', 'checking'].includes(sel.status)" :disabled="busy" @click="withdraw()">Withdraw</button>
           <button class="btn btn-primary" type="button" @click="sel = null">Close</button>
         </div>
       </div>
     </div>
+    <ClaimSheetDialog v-if="sheetFor" :claim="sheetFor" @close="sheetFor = null" />
   </main>
 </template>
 
@@ -178,6 +180,7 @@ import { createClaim, newClaimId, watchMyClaims, withdrawClaim, blankItem, itemT
 import ClaimFiles from '@/components/claims/ClaimFiles.vue';
 import ClaimLines from '@/components/claims/ClaimLines.vue';
 import ClaimSummary from '@/components/claims/ClaimSummary.vue';
+import ClaimSheetDialog from '@/components/claims/ClaimSheetDialog.vue';
 import StepStrip from '@/components/StepStrip.vue';
 import DriveFiles from '@/components/DriveFiles.vue';
 import { listFiles, removeFile, ensureFolders } from '@/lib/drive.js';
@@ -195,7 +198,7 @@ const blank = () => ({ company: COMPANIES[0], payee: { ic: '', holder: '', bank:
 const started = f => f.items.length > 1 || f.items.some(x => x.date || x.amount || x.supplier || x.description || x.receipts.length || x.einvoiceFiles.length);
 
 export default {
-  components: { StepStrip, ClaimFiles, ClaimLines, ClaimSummary, DateInput, DriveFiles, SalaryAdvance },
+  components: { StepStrip, ClaimFiles, ClaimLines, ClaimSummary, ClaimSheetDialog, DateInput, DriveFiles, SalaryAdvance },
   mixins: [liveMixin],
   // 4 Dec 2026: the New claim popup comes back after a reload or update (lib/drafts.js). Files already uploaded stay in
   // the claim's Drive folder and on their expense line.
@@ -204,7 +207,7 @@ export default {
     save() { return { newOpen: true, newId: this.newId, f: this.f, openKey: this.openKey, payOpen: this.payOpen, setup: this.setup, step: this.step, draftClaim: this.draftClaim, savedJson: this.savedJson }; },
     ready() { return !this.loading; }, sending() { return this.busy || !!this.uploading; } },
   data() { return { intern: !!me.intern, tab: !me.intern && this.$route.query.tab === 'advances' ? 'advances' : 'claims', TYPES, PAY_METHODS, COMPANIES, MAX_ITEMS, ORIGINS, UNDER,
-    myName: me.name || '', list: [], loading: true, loadErr: '', okMsg: '', newOpen: false, newId: '', f: blank(), openKey: '', payOpen: false, setup: false, step: 0, savedPayee: null, uploading: 0, draft: null, draftClaim: '', savedJson: '', draftMsg: '', draftBusy: false, unitCodes: [], err: '', busy: false, sel: null, actErr: '' }; },
+    myName: me.name || '', list: [], loading: true, loadErr: '', okMsg: '', newOpen: false, newId: '', f: blank(), openKey: '', payOpen: false, setup: false, step: 0, savedPayee: null, uploading: 0, draft: null, draftClaim: '', savedJson: '', draftMsg: '', draftBusy: false, unitCodes: [], err: '', busy: false, sel: null, sheetFor: null, actErr: '' }; },
   watch: { '$route.query.tab'(t) { if (this.$route.path === '/Claims') this.tab = !this.intern && t === 'advances' ? 'advances' : 'claims'; },
     newOpen(open) { if (open) this.loadUnitCodes(); } },
   computed: {
@@ -370,6 +373,7 @@ export default {
 </script>
 
 <style scoped>
+.modal-foot .csd-open { margin-right: auto; }   /* 15 Dec 2026: Claim form (Excel) sits on the left */
 .head-r { display: flex; align-items: center; gap: 12px; }
 .grid2 { display: grid; grid-template-columns: 1fr 1fr; gap: 0 16px; }
 @media (max-width: 640px) { .grid2 { grid-template-columns: minmax(0, 1fr); } }
