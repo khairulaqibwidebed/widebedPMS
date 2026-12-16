@@ -75,7 +75,7 @@ export async function getDept(uid) {
   return d.exists() ? deptOf(d.data().role) : '';
 }
 // HR or a Director saves one person's IC and salary (limit in the same batch); position is filled with their role name
-// (the rules still expect it). intern: true clears them,
+// (the rules still expect it). intern: true keeps the IC, clears position and salary,
 // sets the limit to 0 and ticks users/{uid}.intern, so they lose the Salary Advance page.
 // joinDate (18 Nov 2026) is kept for interns too (the One To One form prints it).
 export const isDateKey = v => /^\d{4}-\d{2}-\d{2}$/.test(v || '');
@@ -83,7 +83,8 @@ export async function saveStaffHR(me, user, before, { ic, salary, intern, joinDa
   const uid = user.id, wasIntern = user.intern === true;
   const jd = String(joinDate || '').trim();
   if (jd && !isDateKey(jd)) throw new Error('Pick the join date from the calendar.');
-  const next = intern ? { ic: '', position: '', salary: 0, joinDate: jd } : { ic: String(ic || '').trim().slice(0, 40), position: deptOf(user.role).slice(0, 100), salary: money(salary), joinDate: jd };
+  const idNo = String(ic || '').trim().slice(0, 40);   // interns have one too (16 Dec 2026)
+  const next = intern ? { ic: idNo, position: '', salary: 0, joinDate: jd } : { ic: idNo, position: deptOf(user.role).slice(0, 100), salary: money(salary), joinDate: jd };
   if (!intern && !(next.salary > 0)) throw new Error('Enter the monthly salary.');
   const changed = ['ic', 'salary', 'joinDate'].filter(k => (before?.[k] ?? '') !== next[k]);
   if (!changed.length && wasIntern === !!intern) throw new Error('Nothing changed.');

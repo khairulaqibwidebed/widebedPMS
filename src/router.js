@@ -151,6 +151,7 @@ const routes = [
   page('/HR/attendance', () => import('./pages/HR/Attendance.vue'), 'Attendance', DH, { viewKey: 'attendance' }),   // switching tabs does not reload the page (3 Dec 2026)
   // Employment applications (9 Dec 2026): the public form needs no sign-in; the HR page is Directors and HR only, never tickable.
   { path: '/apply', component: () => import('./pages/HR/ApplyForm.vue'), meta: { public: true, title: 'Job application' } },
+  page('/HR/company-property', () => import('./pages/HR/CompanyProperty.vue'), 'Company Property', DH),   // 16 Dec 2026
   page('/HR/applications', () => import('./pages/HR/Applications.vue'), 'Applications', DH),
   page('/HR/applications/email', () => import('./pages/HR/ApplicationEmail.vue'), 'Applications', DH),
   page('/HR/applications/form', () => import('./pages/HR/FormBuilder.vue'), 'Applications', DH),   // keeps "Applications" lit in the sidebar

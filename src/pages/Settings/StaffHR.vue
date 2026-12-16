@@ -32,7 +32,7 @@
             <tr v-for="u in pageRows" :key="u.id" class="m-row">
               <td>{{ u.displayName || u.email }}<span class="you" v-show="u.id === myUid">You</span></td>
               <td>{{ ROLE_LABEL[u.role] || u.role || '—' }}<span class="intern-tag" v-if="u.intern">Intern</span></td>
-              <template v-if="u.intern"><td class="na">Not needed</td><td>{{ joinOf(u) || '—' }}</td><td class="num na">Not needed</td></template>
+              <template v-if="u.intern"><td>{{ hrOf(u).ic || '—' }}</td><td>{{ joinOf(u) || '—' }}</td><td class="num na">Not needed</td></template>
               <template v-else>
               <td>{{ hrOf(u).ic || '—' }}</td>
               <td>{{ joinOf(u) || '—' }}</td>
@@ -45,7 +45,7 @@
               <td class="ct-m"><div class="mc-body" role="button" tabindex="0" @click="edit(u)" @keydown.enter.prevent="edit(u)">
                 <div class="mc-top"><span class="mc-title">{{ u.displayName || u.email }}<span class="you" v-if="u.id === myUid">You</span></span><span class="mc-tags"><span class="intern-tag" v-if="u.intern">Intern</span></span></div>
                 <div class="mc-sub">{{ ROLE_LABEL[u.role] || u.role || '—' }}</div>
-                <div class="mc-sub">{{ [u.intern ? '' : `IC ${hrOf(u).ic || '—'}`, `Joined ${joinOf(u) || '—'}`].filter(Boolean).join(' · ') }}</div>
+                <div class="mc-sub">{{ `IC ${hrOf(u).ic || '—'} · Joined ${joinOf(u) || '—'}` }}</div>
                 <div class="mc-line" v-if="!u.intern"><span>Monthly salary</span><b>{{ hrOf(u).salary != null ? rm(hrOf(u).salary) : '—' }}</b></div>
                 <div class="mc-sub" v-if="hrOf(u).updatedAt">{{ `Changed ${day(hrOf(u).updatedAt)}${hrOf(u).updatedByName ? ' · ' + hrOf(u).updatedByName : ''}` }}</div>
               </div></td>
@@ -64,11 +64,9 @@
         <div class="notice error" v-show="formErr">{{ formErr }}</div>
         <!-- Properties are set on the Accounts tab only (removed here 12 Nov 2026, Khairul) -->
         <div class="field"><label for="hrJoin">Join date</label><DateInput id="hrJoin" v-model="form.joinDate" /><span class="help">Printed on the One To One Session form.</span></div>
-        <label class="check" v-if="sel.role !== 'director'"><input type="checkbox" v-model="form.intern"><span><b>Intern</b><small>No IC or salary needed (join date is still kept), and they can't open Salary Advance.</small></span></label>
-        <template v-if="!form.intern">
+        <label class="check" v-if="sel.role !== 'director'"><input type="checkbox" v-model="form.intern"><span><b>Intern</b><small>No salary needed, and they can't open Salary Advance.</small></span></label>
         <div class="field"><label for="hrIc">IC number</label><input class="input" id="hrIc" v-model="form.ic" maxlength="40" placeholder="e.g. 900101-14-5678"></div>
-        <div class="field"><label for="hrPay" class="req">Monthly salary (RM)</label><input class="input" id="hrPay" type="number" min="0" step="0.01" v-model="form.salary"></div>
-        </template>
+        <div class="field" v-if="!form.intern"><label for="hrPay" class="req">Monthly salary (RM)</label><input class="input" id="hrPay" type="number" min="0" step="0.01" v-model="form.salary"></div>
         <div class="modal-foot">
           <button type="button" class="btn" @click="sel = null">Cancel</button>
           <button class="btn btn-primary" type="submit" :disabled="busy">{{ busy ? 'Saving…' : 'Save' }}</button>
