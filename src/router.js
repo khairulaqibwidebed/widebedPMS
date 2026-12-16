@@ -50,7 +50,7 @@ const routes = [
   ticked('/Finance/invoices', () => import('./pages/Finance/Invoices.vue'), 'Invoices & Receipts', 'invoices'),
   ticked('/Finance/offline-payments', () => import('./pages/Finance/OfflinePayments.vue'), 'Offline Payments', 'offlinePayments'),
   // Claims (30 Nov 2026): the Director approves, Finance checks and pays. Claims tick (Finance and Directors). Staff send theirs on /Claims.
-  ticked('/Finance/claims', () => import('./pages/Finance/Claims.vue'), 'Staff Claims', 'claims'),
+  ticked('/Finance/claims', () => import('./pages/Finance/Claims.vue'), 'Staff Claims', 'claims', { keepTabs: true }),
 
   page('/Operations/issues', () => import('./pages/Operations/Issues.vue'), 'Issues', ALL),
   // 4 Dec 2026: reports from the tenant portal, reviewed before they become tickets. The Tenant Requests tick (lib/access.js).

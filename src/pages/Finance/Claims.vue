@@ -4,10 +4,16 @@
       <div><h1>Staff Claims</h1><div class="sub">Staff claims. The Director approves, Finance checks, pays and attaches the proof of payment slip. Salary advances stay under HR.</div></div>
     </div>
 
+    <div class="tabs" role="tablist" aria-label="Staff claims">
+      <button type="button" role="tab" :aria-selected="String(tab === 'claims')" :class="{ on: tab === 'claims' }" @click="go('claims')">Claims</button>
+      <button type="button" role="tab" :aria-selected="String(tab === 'suppliers')" :class="{ on: tab === 'suppliers' }" @click="go('suppliers')">Suppliers</button>
+    </div>
+    <SupplierList v-if="tab === 'suppliers'" />
+
     <div class="notice error" v-show="loadErr">{{ loadErr }}</div>
     <div class="loading-bar" v-show="loading"></div>
 
-    <div class="toolbar">
+    <div class="toolbar" v-show="tab === 'claims'">
       <input class="input" type="search" placeholder="Search ref, staff or description" v-model="search" aria-label="Search claims">
       <OptionPicker v-model="fStatus" :options="statusOpts" label="Status" />
       <OptionPicker v-model="fType" :options="typeOpts" label="Claim type" />
@@ -20,7 +26,7 @@
       </div>
     </div>
 
-    <section class="card">
+    <section class="card" v-show="tab === 'claims'">
       <div class="card-head"><h2>All claims</h2>
         <span class="help">{{ `Waiting for Director: ${count('submitted')} · To check and pay: ${count('checking')} · Paid: ${count('paid')}` }}</span></div>
       <Paged :items="shown" v-slot="{ pageRows }">
@@ -114,6 +120,7 @@ import DriveFiles from '@/components/DriveFiles.vue';
 import ClaimLines from '@/components/claims/ClaimLines.vue';
 import ClaimSummary from '@/components/claims/ClaimSummary.vue';
 import ClaimSheetDialog from '@/components/claims/ClaimSheetDialog.vue';
+import SupplierList from '@/components/claims/SupplierList.vue';
 import OptionPicker from '@/components/OptionPicker.vue';
 import { can } from '@/lib/access.js';
 import { friendlyError } from '@/lib/finance-data.js';
@@ -127,7 +134,7 @@ const me = useSession();
 const blankPay = () => ({ payDate: todayIso(), payMethod: '', payRef: '', paySlipLink: '' });
 
 export default {
-  components: { ClaimLines, ClaimSummary, ClaimSheetDialog, DateInput, DriveFiles, OptionPicker },
+  components: { SupplierList, ClaimLines, ClaimSummary, ClaimSheetDialog, DateInput, DriveFiles, OptionPicker },
   mixins: [liveMixin],
   // 4 Dec 2026 (lib/drafts.js): after a reload or update the search, filters and the open claim come back, with a half-filled
   // pay or reject form. If the claim moved on since (paid, rejected, edited), the draft is dropped with a warning.
@@ -157,8 +164,10 @@ export default {
     const isDir = ['director', 'branchDirector'].includes(me.role);
     return { TYPES, PAY_METHODS, list: [], loading: true, loadErr: '', okMsg: '', sel: null, sheetFor: null, actErr: '', busy: false,
       isDir, isTop: me.role === 'director', canPay: can(me, 'claims.edit'), needDirector: true, pay: blankPay(), rejecting: false, reason: '',
-      search: '', fStatus: 'all', fType: 'all', fMonth: 'all' };
+      search: '', fStatus: 'all', fType: 'all', fMonth: 'all', tab: this.$route.query.tab === 'suppliers' ? 'suppliers' : 'claims' };
   },
+  // The tab is kept in the address (?tab=suppliers) so a refresh lands on it
+  watch: { '$route.query.tab'(t) { if (this.$route.path === '/Finance/claims') this.tab = t === 'suppliers' ? 'suppliers' : 'claims'; } },
   computed: {
     // One list (1 Dec 2026, was four tabs). Claims that need action come first: Director's, then Finance's, then the rest in their saved order.
     // 1 Dec 2026: search (ref, staff, description) and filters by status, type and month spent.
@@ -195,6 +204,7 @@ export default {
   },
   methods: {
     rm, dmy, typeLabel,
+    go(t) { this.tab = t; this.$router.replace({ query: t === 'suppliers' ? { tab: t } : {} }); },
     count(s) { return this.list.filter(c => c.status === s).length; },
     clearFilters() { this.search = ''; this.fStatus = 'all'; this.fType = 'all'; this.fMonth = 'all'; },
     st(c) { return STATUS[c.status] || STATUS.submitted; },

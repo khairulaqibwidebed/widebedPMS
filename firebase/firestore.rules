@@ -1,4 +1,6 @@
 rules_version = '2';
+// Draft 1.62, 16 Dec 2026 (Khairul): claimSuppliers/{key}: saved claim suppliers with their TIN. Any staff reads and adds;
+//   only Claims Full changes or deletes. Also: Operations may add an owner's offline payment (kind 'owner'), Pending only.
 // Draft 1.61, 14 Dec 2026 (Khairul): claimPayees/{uid}: a person's saved claim payment details (I/C and bank), theirs only.
 // Draft 1.60, 14 Dec 2026 (Khairul): a staff claim may hold company, payee (I/C and bank) and up to 30 expense items
 //   (the Excel claim form). Optional, so the old form keeps working; no update may change them.
@@ -1014,6 +1016,11 @@ service cloud.firestore {
       allow create: if can('offlinePayments.edit') && request.resource.data.createdBy == request.auth.uid && request.resource.data.status in ['Pending', 'Checked', 'Unknown']
         && partsOk(request.resource.data);   // Draft 1.03
       allow update: if can('offlinePayments.edit') && (!changed().hasAny(['parts', 'billIds']) || partsOk(request.resource.data));   // Draft 1.03
+      // Draft 1.62: Operations add money received from an owner, always Pending, linked to no booking or bill.
+      allow create: if role() == 'operations' && nd().createdBy == request.auth.uid && nd().kind == 'owner' && nd().status == 'Pending'
+        && newKeysOnly(['state', 'kind', 'ownerId', 'date', 'amount', 'propertyId', 'propertyName', 'unitCode', 'guest', 'purpose', 'mode', 'bankRef', 'docsLink',
+          'remarks', 'status', 'verifiedByName', 'verifiedDate', 'createdAt', 'createdBy', 'submittedByName'])
+        && nd().ownerId is string && nd().amount is number && nd().amount > 0 && nd().verifiedByName == '' && nd().remarks == '';
       // Draft 1.03: the people who lodge utility bills (Operations) record a payment that pays bills, as Pending (Accounting checks it).
       allow create: if (finOrDir() || isOps() || can('bookingForms.view')) && request.resource.data.createdBy == request.auth.uid
         && request.resource.data.status == 'Pending' && request.resource.data.bookingId is string
@@ -2367,6 +2374,16 @@ service cloud.firestore {
         && newKeysOnly(['company', 'ic', 'holder', 'bank', 'account', 'updatedAt'])
         && sReq(nd().company, 100) && sReq(nd().ic, 30) && sReq(nd().holder, 120) && sReq(nd().bank, 60) && sReq(nd().account, 40);
       allow delete: if false;
+    }
+
+    // Draft 1.62: saved claim suppliers (see the header)
+    match /claimSuppliers/{id} {
+      function ok() { return newKeysOnly(['name', 'tin', 'origin', 'updatedAt', 'updatedBy', 'updatedByName'])
+        && sReq(nd().name, 120) && sReq(nd().tin, 40) && nd().origin in ['local', 'foreign'] && nd().updatedBy == request.auth.uid; }
+      allow read: if signedIn() && anyStaff();
+      allow create: if signedIn() && anyStaff() && ok();
+      allow update: if signedIn() && anyStaff() && ok() && can('claims.edit');
+      allow delete: if signedIn() && anyStaff() && can('claims.edit');
     }
 
     // Draft 1.22: staff claims (see the header). Cheap field checks first, role checks last.
