@@ -86,7 +86,7 @@ export async function buildPropertyPdf(f) {
   for (let i = 0; i < Math.max(MIN_ROWS, items.length); i++) {
     if (y > H - 90) { newPage(); head(); }
     const x = items[i];
-    row(cells([x ? String(i + 1) : '', x?.name, x?.serial, x ? dmy(x.received) : '', '']), 24);
+    row(cells([x ? String(i + 1) : '', x?.name, x?.serial, x ? dmy(x.received) : '', x ? dmy(x.returned) : '']), 24);
   }
 
   // The agreement, the four signing boxes and the foot stay together

@@ -1,4 +1,6 @@
 rules_version = '2';
+// Draft 1.65, 16 Dec 2026 (Khairul): company property handover (signed form).
+// Draft 1.64, 16 Dec 2026 (Khairul): company property returns (returns, draftReturn).
 // Draft 1.63, 16 Dec 2026 (Khairul): companyProperty/{id}: company property given to staff (holds the NRIC). HR and Directors.
 // Draft 1.62, 16 Dec 2026 (Khairul): claimSuppliers/{key}: saved claim suppliers with their TIN. Any staff reads and adds;
 //   only Claims Full changes or deletes. Also: Operations may add an owner's offline payment (kind 'owner'), Pending only.
@@ -2379,8 +2381,8 @@ service cloud.firestore {
 
     // Draft 1.63: company property acknowledgement forms (see the header)
     match /companyProperty/{id} {
-      function ok() { return newKeysOnly(['uid', 'name', 'ic', 'department', 'position', 'company', 'items', 'createdAt', 'createdBy', 'createdByName', 'updatedAt', 'updatedBy', 'updatedByName'])
-        && sReq(nd().name, 120) && lMax(nd().items, 30) && nd().updatedBy == request.auth.uid; }
+      function ok() { return newKeysOnly(['uid', 'name', 'ic', 'department', 'position', 'company', 'items', 'createdAt', 'createdBy', 'createdByName', 'updatedAt', 'updatedBy', 'updatedByName', 'returns', 'draftReturn', 'handover'])
+        && sReq(nd().name, 120) && lMax(nd().items, 30) && lMax(nd().get('returns', []), 60) && nd().updatedBy == request.auth.uid; }
       allow read, delete: if isHR() || isDirector();
       allow create: if (isHR() || isDirector()) && ok() && nd().createdBy == request.auth.uid;
       allow update: if (isHR() || isDirector()) && ok();
