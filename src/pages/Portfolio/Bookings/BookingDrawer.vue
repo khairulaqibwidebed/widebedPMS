@@ -186,7 +186,7 @@
           </div>
           <p class="help" v-if="editable" style="margin-top:6px">Use + on a month to add the security deposit or a fee to it. The deposit and fees typed on the booking form are on the first month.</p>
           <p class="help" v-if="editable && chargesChanged">Month charges changed: add a reason below and Save booking to keep them.</p>
-          <p class="help">{{ isLong ? `${leaseLabel(nightsNow)}: each month is rent and charges against the Checked payments for that month. Paid over a month's total is carried to the next month.` : 'Short term: the rental is due in the check-in month; Checked payments count in the month they are for.' }}</p>
+          <p class="help">{{ isLong ? `${leaseLabel(termNow)}: each month is rent and charges against the Checked payments for that month. Paid over a month's total is carried to the next month.` : 'Short term: the rental is due in the check-in month; Checked payments count in the month they are for.' }}</p>
         </template>
         <!-- 24 Nov 2026 (Khairul): Charges payments (Offline Payments, Payment for = Charges) on their own, never in a month's paid -->
         <template v-if="chargePays.length">
@@ -314,7 +314,7 @@
 </template>
 
 <script>
-import { leaseLabel } from '@/lib/lease-term.js';
+import { leaseLabel, leaseNights } from '@/lib/lease-term.js';
 import { payCounts, withCarry, duePaidParts, duePaidOf, isCommissionPart } from '@/lib/booking-pay.js';
 import { PILL, datesText, statusPill, kindLabel, KINDS, partsOf, billMailLink, saveBillEdit, deleteBill, noteEmailed, linesProblem } from '@/lib/utility-bills.js';
 import DriveFiles from '@/components/DriveFiles.vue';
@@ -514,7 +514,9 @@ export default {
     },
     guestEditable() { const b = this.bk; return this.editable && !!b.guestOk && (!b.tenantId || this.acc.guestOnTenant); },
     nightsNow() { const f = this.bk.f; return Math.max(0, Math.round((new Date(f.departure) - new Date(f.arrival)) / 86400000)) || 0; },
-    isLong() { const f = this.bk.f; return Math.round((new Date(f.departure) - new Date(f.arrival)) / 86400000) >= 30; },
+    // 16 Dec 2026: lease nights (a whole calendar month under 30 nights, 31 Jan - 28 Feb, counts as 30)
+    termNow() { const f = this.bk.f; return leaseNights(f.arrival, f.departure); },
+    isLong() { return this.termNow >= 30; },
     // Calendar of months for the booking: Checked payments for the month (For month, else payment date) against what is due
     cal() {
       const b = this.bk, f = b.f; if (!f.arrival || !f.departure || !b.payments) return [];
@@ -927,7 +929,7 @@ export default {
       if (!f.arrival || !f.departure || f.departure < f.arrival) return bad('Check-out can\'t be before check-in.', f.arrival ? 'bkOut' : 'bkIn');
       if (f.email && !/^\S+@\S+\.\S+$/.test(f.email)) return bad('The email doesn\'t look right.', 'bkEmail');
       if (!b.reason.trim()) return bad('Add a reason for the change.', 'bkReason');
-      const nights = Math.max(1, Math.round((new Date(f.departure) - new Date(f.arrival)) / 86400000)), longTerm = nights >= 30;
+      const nights = Math.max(1, Math.round((new Date(f.departure) - new Date(f.arrival)) / 86400000)), longTerm = leaseNights(f.arrival, f.departure) >= 30;   // 16 Dec 2026: a whole calendar month counts
       const c = x => Math.round((Number(x) || 0) * 100) / 100;
       const main = { arrival: f.arrival, departure: f.departure, nights, longTerm, extraNight: longTerm && !!f.extraNight, monthlyRent: longTerm ? c(f.rent) : 0,
         bookingSource: String(f.bookingSource || '').trim(), rentalStatus: f.rentalStatus.trim(), ezeeReservationNo: f.ezeeReservationNo.trim(), remark: f.remark.trim(),

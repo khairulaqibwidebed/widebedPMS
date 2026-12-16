@@ -5,6 +5,7 @@
 // Nothing is saved: each download makes a fresh PDF. The header, T&Cs and bank details come from config/invoiceDefaults
 // (Portfolio > Bookings > Booking settings > Invoice & T&Cs, 23 Nov 2026); the T&Cs can be changed per booking and are kept on it.
 import { rentTermLabel } from './rent-term.js';
+import { leaseNights } from './lease-term.js';
 import { doc, getDoc, writeBatch, serverTimestamp } from 'firebase/firestore';
 import { db } from './firebase.js';
 import { useSession } from '@/stores/session.js';
@@ -154,6 +155,8 @@ function monthsRaw(arrival, departure, rent, fullLast = false, { monthly = false
   if (monthly) {
     const plus = (d, n) => iso(new Date(Date.parse(d) + n * 86400000));
     const total = Math.round((Date.parse(departure) - Date.parse(arrival)) / 86400000);
+    // 16 Dec 2026: a stay under 30 nights that got here covers a whole calendar month (31 Jan - 28 Feb): one full month
+    if (total < 30) return [{ label: 'Month 1', from: arrival, to: departure, days: 0, rent: num(rent) }];
     for (let i = 0, at = arrival; i * 30 < total && i < 120; i++) {
       const nights = Math.min(30, total - i * 30), to = plus(arrival, i * 30 + nights);
       out.push({ label: `Month ${i + 1}`, from: at, to, days: nights < 30 ? nights : 0, rent: num(nights < 30 ? rent / 30 * nights : rent) });
@@ -178,7 +181,7 @@ const nightsOf = (a, d) => (a && d ? Math.round((Date.parse(d) - Date.parse(a)) 
 // offline payment form. b = { arrival, departure, earlyTermination }; rent = the monthly rent. [] for a stay under 30 nights.
 // Each: { m: 'YYYY-MM' the month starts in (payments' For month and month charges use it), label, from, to, days, rent }.
 export function leaseMonths(b, rent) {
-  const n = nightsOf(b?.arrival, b?.departure);
+  const n = leaseNights(b?.arrival, b?.departure);   // 16 Dec 2026: a whole calendar month counts as 30
   if (n < 30) return [];
   const et = b.earlyTermination && b.earlyTermination.date ? b.earlyTermination : null;
   return monthsOf(b.arrival, b.departure, Number(rent) || 0, et?.type === 'sudden', { monthly: n < 365 && !et, extraNight: !!b.extraNight })
@@ -204,7 +207,7 @@ export const leaseSpan = x => (x ? `${day(x.from).replace(/ \d{4}$/, x.from.slic
 // 23 Nov 2026: the calendar months ('YYYY-MM') the invoice months start in: where a Monthly fee typed on the booking form is
 // charged (one per invoice month, the last part month too). A stay under 30 nights: its check-in month only.
 export function invoiceMonthKeys(arrival, departure) {
-  const nights = arrival && departure ? Math.round((Date.parse(departure) - Date.parse(arrival)) / 86400000) : 0;
+  const nights = leaseNights(arrival, departure);   // 16 Dec 2026: a whole calendar month counts as 30
   if (!arrival) return [];
   if (nights < 30) return [String(arrival).slice(0, 7)];
   const ms = leaseMonths({ arrival, departure }, 1); return ms.map((_, i) => leaseKey(ms, i));   // 27 Nov 2026: one key per lease month
@@ -262,13 +265,14 @@ export const chargeLabel = c => {
 // Without fees (null) nothing is merged (as before).
 export function invoiceOf(b, t, { propertyName = '', unitCode = '', unitType = '', propertyAddress = '', fees = null } = {}) {
   const nights = b.arrival && b.departure ? Math.round((Date.parse(b.departure) - Date.parse(b.arrival)) / 86400000) : null;
-  const longTerm = nights != null && nights >= 30;
+  const termN = b.arrival && b.departure ? leaseNights(b.arrival, b.departure) : null;   // 16 Dec 2026: a whole calendar month counts as 30
+  const longTerm = termN != null && termN >= 30;
   const rental = num(longTerm ? (b.monthlyRent || b.rental) : b.rental);
   // 20 Nov 2026 (Khairul): a stay longer than one month gets a page per month after the summary page. Months run from the
   // move-in date (19 Oct - 19 Nov is month 1, 19 Nov - 19 Dec month 2); a last part month is charged by days (rent / 30 x days).
   // 20 Nov 2026: the deposit and fees are month charges too (older bookings: their old fields on the check-in month, see allMonthCharges).
   const et = b.earlyTermination && b.earlyTermination.date ? b.earlyTermination : null;
-  const months = longTerm && rental > 0 ? monthsOf(b.arrival, b.departure, rental, et?.type === 'sudden', { monthly: nights < 365 && !et, extraNight: !!b.extraNight }) : [];   // 24 Nov 2026: Monthly Lease in whole months
+  const months = longTerm && rental > 0 ? monthsOf(b.arrival, b.departure, rental, et?.type === 'sudden', { monthly: termN < 365 && !et, extraNight: !!b.extraNight }) : [];   // 24 Nov 2026: Monthly Lease in whole months
   // 20 Nov 2026: extra charges added to a month on the booking (Portfolio > Bookings > Total Payments), b.monthCharges
   // { 'YYYY-MM': [{ key, label, amount, note }] }. On a multi-month invoice each goes on the month that starts in that
   // calendar month (a later calendar month with no invoice month of its own goes on the last one).

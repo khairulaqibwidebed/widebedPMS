@@ -1,3 +1,4 @@
+import { leaseNights } from './lease-term.js';
 // Type of rent (16 Nov 2026, Khairul). Saved on offline bookings as Daily / Monthly / Yearly (unchanged, so older
 // bookings still read right); shown everywhere as Daily Lease / Monthly Lease / Yearly Lease (20 Nov 2026, Khairul;
 // was Short term / Mid term / Long term).
@@ -11,6 +12,7 @@ export const rentTermLabel = v => RENT_TERMS.find(x => x.value === v)?.label || 
 export function termOf(b) {
   const t = RENT_TERMS.find(x => x.value === b?.rentType);
   if (t) return t.key;
-  const n = Number(b?.nights) || (b?.arrival && b?.departure ? Math.round((Date.parse(b.departure) - Date.parse(b.arrival)) / 864e5) : 0);
+  // 16 Dec 2026: dates first, so a whole calendar month under 30 nights (31 Jan - 28 Feb) is Monthly
+  const n = b?.arrival && b?.departure ? leaseNights(b.arrival, b.departure) : Number(b?.nights) || 0;
   return n < 30 ? 'short' : n < 365 ? 'mid' : 'long';
 }
