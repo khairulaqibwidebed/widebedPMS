@@ -67,13 +67,15 @@ const READING = [P('SOPs', '/HR/sops', 'scrollText'), P('Onboarding', '/Playbook
 const HR_STAFF = G('Staff Center', 'idCard', [P('Announcements', '/HR/announcements', 'megaphone'), P('Raise a Complaint', '/HR/raise-complaint', 'flag'), ...READING]);
 // Attendance (11 Nov 2026): Directors and HR only, never tickable.
 const ATTENDANCE = P('Attendance', '/HR/attendance', 'clock');
+// Company property given to staff (16 Dec 2026): Directors and HR only, never tickable.
+const COMPANY_PROPERTY = P('Company Property', '/HR/company-property', 'clipboard');
 // Applications (9 Dec 2026): job applications. Directors and HR only, never tickable.
 const APPLICATIONS = P('Applications', '/HR/applications', 'filePlus');
 // QC Site Inspection (14 Dec 2026): tickable (qcInspection). HR has it to start; others get it here through navFor() when ticked.
 const QC_INSPECTION = P('QC Site Inspection', '/HR/qc-inspection', 'clipboard');
-const HR_DIR = G('Staff Center', 'idCard', [P('Announcements', '/HR/announcements', 'megaphone'), ATTENDANCE, APPLICATIONS, P('Salary Advance', '/HR/salary-advance', 'coins'), P('Raise a Complaint', '/HR/raise-complaint', 'flag'),
+const HR_DIR = G('Staff Center', 'idCard', [P('Announcements', '/HR/announcements', 'megaphone'), ATTENDANCE, APPLICATIONS, COMPANY_PROPERTY, P('Salary Advance', '/HR/salary-advance', 'coins'), P('Raise a Complaint', '/HR/raise-complaint', 'flag'),
   P('Director Complaints', '/HR/director-complaints', 'shieldAlert'), QC_INSPECTION, ...READING]);
-const HR_HR = G('Staff Center', 'idCard', [P('Announcements', '/HR/announcements', 'megaphone'), ATTENDANCE, APPLICATIONS, P('Salary Advance', '/HR/salary-advance', 'coins'),
+const HR_HR = G('Staff Center', 'idCard', [P('Announcements', '/HR/announcements', 'megaphone'), ATTENDANCE, APPLICATIONS, COMPANY_PROPERTY, P('Salary Advance', '/HR/salary-advance', 'coins'),
   P('Staff Complaints', '/HR/staff-complaints', 'messageAlert'), P('Director Complaints', '/HR/director-complaints', 'shieldAlert'), QC_INSPECTION, ...READING]);
 
 // Director-only pages (never for Branch Directors). KEEP IN STEP WITH meta.topOnly in router.js.

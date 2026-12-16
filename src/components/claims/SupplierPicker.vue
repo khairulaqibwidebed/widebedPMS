@@ -6,7 +6,7 @@
         @input="type($event.target.value)" @focus="open = true" @blur="open = false" @keydown="key">
       <span class="sp-saved" v-if="saved && !show">Saved</span>
     </div>
-    <!-- In the flow, not floating: the popup scrolls, so nothing is clipped on a phone -->
+    <!-- Floats over the form, so the fields beside and under it stay put -->
     <div class="sp-menu" :id="id + '-list'" role="listbox" v-if="show" @mousedown.prevent>
       <button type="button" role="option" class="sp-row" :class="{ hi: hi === i }" :aria-selected="String(hi === i)" v-for="(s, i) in matches" :key="s.id" @click="choose(s)">
         <span>{{ s.name }}</span><small>{{ `TIN ${s.tin}` }}</small>
@@ -52,10 +52,10 @@ export default {
 </script>
 
 <style scoped>
-.sp { display: grid; gap: 4px; min-width: 0; }
+.sp { position: relative; display: grid; min-width: 0; }
 .sp-box { position: relative; display: grid; }
 .sp-saved { position: absolute; right: 10px; top: 50%; transform: translateY(-50%); font-size: 11px; font-weight: 600; border-radius: 999px; padding: 2px 8px; background: var(--green-soft); color: var(--green); pointer-events: none; }
-.sp-menu { border: 1px solid var(--border); border-radius: 10px; background: var(--surface); overflow: hidden; box-shadow: 0 10px 26px rgba(20,28,40,.12); }
+.sp-menu { position: absolute; top: calc(100% + 4px); left: 0; right: 0; z-index: 20; max-height: 18rem; overflow-y: auto; border: 1px solid var(--border); border-radius: 10px; background: var(--surface); box-shadow: 0 10px 26px rgba(20,28,40,.12); }
 .sp-row { display: flex; flex-wrap: wrap; justify-content: space-between; align-items: center; gap: 2px 10px; width: 100%; min-height: 2.5rem; padding: 8px 12px; border: 0; background: none; font: inherit; color: inherit; text-align: left; cursor: pointer; }
 .sp-row + .sp-row { border-top: 1px solid var(--line); }
 .sp-row span { min-width: 0; overflow-wrap: anywhere; }
