@@ -10,7 +10,7 @@
         <!-- ONE-TIME (18 Nov 2026): the old Offline Payment Check System Excel into the PMS. Remove after the import (with lib/offline-import.js). -->
         <button type="button" class="btn" v-if="isDirector" @click="openImport">Import from Excel</button>
         <button type="button" class="btn" v-if="canEdit" @click="openReport">Report</button>
-        <button type="button" class="btn btn-primary" v-if="canEdit || canPayUtil" @click="openForm()">+ New offline payment</button>
+        <button type="button" class="btn btn-primary" v-if="canEdit || canPayUtil || canAddOwner" @click="openForm()">+ New offline payment</button>
       </div>
     </div>
 
@@ -31,6 +31,7 @@
              Search fills the rest of the row. -->
         <div class="field f-search"><label>Search</label><input class="input" v-model="q" placeholder="Search by name, property, ref…"></div>
         <div class="field f-status"><label>Status</label><OptionPicker class="fld-pick" v-model="status" :options="STATUS_OPTS" label="Status" /></div>
+        <div class="field f-status"><label>Type</label><OptionPicker class="fld-pick" v-model="type" :options="TYPE_OPTS" label="Type" /></div>
         <div class="field"><label>Month</label><MonthPicker v-model="month" all-label="All months" @change="pickMonth" /></div>
         <FormField label="From date" type="date" v-model="from" @input="month = ''" />
         <FormField label="To date" type="date" v-model="to" @input="month = ''" />
@@ -50,7 +51,7 @@
             <!-- 13 Nov 2026 hierarchy: who paid, then where, then what for, then the small print; amount and status on the right -->
             <div class="pc-main">
               <div class="pc-name">{{ r.guest || '—' }}</div>
-              <div class="pc-place"><span>{{ [r.kind === 'personal' ? 'Personal' : '', r.propertyName, r.unitCode].filter(Boolean).join(' · ') || 'No property' }}</span></div>
+              <div class="pc-place"><span>{{ [KIND_TAG[r.kind], r.propertyName, r.unitCode].filter(Boolean).join(' · ') || 'No property' }}</span></div>
               <div class="pc-meta">{{ [niceDate(r.date), r.mode, r.submittedByName || '', r.editedByName ? `Edited: ${r.editedByName}` : ''].filter(Boolean).join(' · ') }}</div>
             </div>
             <!-- 20 Nov 2026 (Khairul): what for, in the middle column (fixed width, centred); Payment code only when there is one -->
@@ -75,7 +76,7 @@
           <tbody>
             <tr class="clickable" v-for="r in pageRows" :key="r.id" @click="openRow(r)">
               <td>{{ r.date }}</td>
-              <td><div>{{ r.propertyName || (r.kind === 'personal' ? 'None' : '—') }}</div><div class="who" v-if="r.unitCode || r.kind === 'personal'">{{ r.unitCode || 'Personal' }}</div></td>
+              <td><div>{{ r.propertyName || (r.kind === 'personal' ? 'None' : '—') }}</div><div class="who" v-if="r.unitCode || KIND_TAG[r.kind]">{{ [r.kind === 'owner' ? 'Owner' : '', r.unitCode].filter(Boolean).join(' · ') || KIND_TAG[r.kind] }}</div></td>
               <td>{{ r.guest }}</td>
               <td class="purpose-cell"><span class="clamp" :title="r.purpose">{{ r.purpose || '—' }}</span><div class="op-code" v-if="r.remarks" :title="r.remarks"><span class="pc-k">Code</span>{{ r.remarks }}</div></td>
               <td class="num amt">{{ Number(r.amount || 0).toLocaleString('en-MY', { minimumFractionDigits: 2, maximumFractionDigits: 2 }) }}<div class="who" v-if="partsShort(r)">{{ partsShort(r) }}</div></td>
@@ -110,7 +111,7 @@
           <div class="v-grid" v-if="!editing">
             <div class="v-item"><span>Property</span><b>{{ view.propertyName || (view.kind === 'personal' ? 'None (Personal)' : '—') }}</b></div>
             <div class="v-item"><span>Unit</span><b>{{ view.unitCode || '—' }}</b></div>
-            <div class="v-item"><span>Guest / tenant</span><b>{{ view.guest || '—' }}</b></div>
+            <div class="v-item"><span>{{ view.kind === 'owner' ? 'Owner' : 'Guest / tenant' }}</span><b>{{ view.guest || '—' }}</b></div>
             <div class="v-item"><span>Payment method</span><b>{{ view.mode || '—' }}</b></div>
             <div class="v-item"><span>Bank reference</span><b>{{ view.bankRef || '—' }}</b></div>
             <div class="v-item"><span>Documents</span><b><a v-if="view.docsLink" :href="view.docsLink" target="_blank" rel="noopener">Open link</a><template v-else>None</template></b></div>
@@ -150,10 +151,12 @@
             <FormField label="Bank reference" v-model="ed.bankRef" placeholder="Reference no. on the bank slip" />
             <div class="field"><label :class="{ req: view.kind !== 'personal' }">Property</label>
               <PropertyPicker block class="fld-pick" v-model="ed.propertyId" :properties="properties" :before="[{ value: '', label: view.kind === 'personal' ? 'None' : 'Choose property' }, ...(view.kind === 'personal' ? [{ value: HQ, label: 'HQ' }] : [])]" @change="editProperty" /></div>
-            <div class="field"><label>Unit</label>
+            <FormField v-if="view.kind === 'owner'" label="Units" v-model="ed.unitCode" placeholder="e.g. A-12-03, A-12-05" />
+            <div class="field" v-else><label>Unit</label>
               <OptionPicker class="fld-pick" v-model="ed.unitCode" :disabled="!ed.propertyId || ed.propertyId === HQ" :options="[{ value: '', label: 'Choose unit' }, ...units.map(x => ({ value: x.unitCode, label: x.unitCode }))]" label="Unit" searchable /></div>
             <!-- 1 Dec 2026 (Khairul): an unlinked payment can search bookings here too (fills name, property and unit; not linked) -->
-            <div class="field" v-if="!ed.bookingId"><label class="req" for="edGuest">Guest / tenant name</label>
+            <div class="field" v-if="view.kind === 'owner'"><label>Owner</label><input class="input readonly" :value="ed.guest" readonly tabindex="-1"></div>
+            <div class="field" v-else-if="!ed.bookingId"><label class="req" for="edGuest">Guest / tenant name</label>
               <ComboInput id="edGuest" v-model="ed.guest" :options="bookingOptions" :max="80" placeholder="Search bookings or type the name" empty-text="No booking matches. What you typed is kept as it is." @pick="pickEditBooking" /></div>
             <FormField v-else label="Guest / tenant name" req v-model="ed.guest" placeholder="Full name as on IC / passport" />
             <!-- 24 Nov 2026 (Khairul): a booking's payment is edited as its lines (Rental / Utilities / Charges); bills follow the change -->
@@ -345,14 +348,12 @@
       <div class="modal-back" @click.self="closeNew" v-esc="closeNew">
         <!-- 23 Nov 2026 (Khairul): back to the simple flat form; "Payment for" picks Rental or Utilities (one part per payment).
              Rental shows Amount (+ For month with a booking); Utilities shows the booking's bills to tick. Old combined payments still open. -->
-        <form class="modal new-pay" role="dialog" aria-label="New offline payment" @submit.prevent="tab === 'group' ? submitGroup() : tab === 'personal' ? submitPersonal() : submit()" novalidate @wheel.capture="noWheel">
+        <form class="modal new-pay" role="dialog" aria-label="New offline payment" @submit.prevent="tab === 'group' ? submitGroup() : tab === 'owner' ? submitOwner() : tab === 'personal' ? submitPersonal() : submit()" novalidate @wheel.capture="noWheel">
           <div class="card-head np-top"><h2 style="margin:0">New offline payment</h2><button type="button" class="icon-btn" aria-label="Close" @click="closeNew">×</button></div>
-          <!-- 25 Nov 2026 (Khairul): Group booking tab: one transfer for several units booked together (same groupId) -->
-          <div class="np-tabs" role="tablist" aria-label="Payment for" v-if="canEdit">
-            <button type="button" role="tab" :aria-selected="String(tab === 'single')" :class="{ on: tab === 'single' }" @click="tab = 'single'">Single booking</button>
-            <button type="button" role="tab" :aria-selected="String(tab === 'group')" :class="{ on: tab === 'group' }" @click="tab = 'group'; if (f.status === 'Unknown') f.status = 'Pending'">Group booking</button>
-            <!-- 1 Dec 2026 (Khairul): Personal: a payment not tied to a booking (name, optional property, optional amount) -->
-            <button type="button" role="tab" :aria-selected="String(tab === 'personal')" :class="{ on: tab === 'personal' }" @click="tab = 'personal'; if (f.status === 'Unknown') f.status = 'Pending'">Personal</button>
+          <!-- 25 Nov 2026 (Khairul): one tab per payment type. Group and Personal need Offline Payments Full; Owner (16 Dec 2026) is
+               also for Operations (saved as Pending, rules Draft 1.62). -->
+          <div class="np-tabs" role="tablist" aria-label="Payment type" v-if="payTypes.length > 1">
+            <button type="button" role="tab" v-for="t in payTypes" :key="t.key" :aria-selected="String(tab === t.key)" :class="{ on: tab === t.key }" @click="pickType(t.key)">{{ t.label }}</button>
           </div>
           <div class="notice error" ref="newErr" v-show="formError">{{ formError }}</div>
           <div class="grid" v-if="tab === 'group'">
@@ -457,6 +458,34 @@
             <div class="op-sep wide"><span>Details</span></div>
             <div class="field wide"><label class="req">Purpose</label><textarea class="input purpose-box purpose-new gp-purpose" rows="4" maxlength="1000" v-model="f.purpose" placeholder="e.g. Rental for November, 3 units"></textarea></div>
             <div class="field wide"><label class="req">Receipts / documents</label><DriveFiles kind="offline-payments" :record-id="newId" :label="[f.date, groupNo(f.groupId), f.guest].filter(Boolean).join(' ')" :list-on-load="false" @folder="l => f.docsLink = l" /></div>
+            <div class="field wide" v-if="f.status === 'Checked'"><label class="req">Payment code</label><input class="input" v-model="f.remarks"></div>
+          </div>
+          <div class="grid" v-else-if="tab === 'owner'">
+            <div class="op-sep wide op-sep-first"><span>Payment</span></div>
+            <div class="field"><label class="req">Status</label>
+              <OptionPicker class="fld-pick" v-model="f.status" :options="newStatusOptions.filter(o => o.value !== 'Unknown')" label="Status" /></div>
+            <FormField label="Payment Date" req type="date" v-model="f.date" />
+            <div class="field"><label class="req">Payment method</label>
+              <OptionPicker class="fld-pick" v-model="f.mode" :options="MODES" label="Payment method" /></div>
+            <FormField v-if="f.mode !== 'Cash'" label="Bank reference" v-model="f.bankRef" placeholder="Reference no. on the bank slip" />
+
+            <div class="op-sep wide"><span>Owner</span></div>
+            <div class="field wide"><div class="lbl-row"><label class="req" for="opOwner">Owner</label><span class="link-line muted" v-if="ownerNote">{{ ownerNote }}</span></div>
+              <ComboInput id="opOwner" :model-value="f.ownerName" :options="ownerOptions" :max="120" placeholder="Search owners by name" empty-text="No owner matches." @update:model-value="typeOwner" @pick="pickOwner" /></div>
+            <div class="field wide"><label class="req">Property</label>
+              <PropertyPicker block class="fld-pick" v-model="f.oPropertyId" :properties="properties" :before="[{ value: '', label: 'Choose property' }]" @change="f.oUnits = []" /></div>
+            <div class="field wide" v-if="f.ownerId && f.oPropertyId"><label>Units <span class="muted">(optional, tick one or more)</span></label>
+              <div class="ow-units" v-if="ownerUnitCodes.length">
+                <label v-for="u in ownerUnitCodes" :key="u" :class="{ on: f.oUnits.includes(u) }"><input type="checkbox" :value="u" v-model="f.oUnits">{{ u }}</label>
+              </div>
+              <p class="help" style="margin:0" v-else>This owner has no units in this property yet.</p></div>
+
+            <div class="op-sep wide"><span>Amount</span></div>
+            <FormField label="Amount (RM)" req type="number" min="0" step="0.01" v-model="f.amount" placeholder="0.00" />
+
+            <div class="op-sep wide"><span>Details</span></div>
+            <div class="field wide"><label class="req">Purpose</label><textarea class="input purpose-box purpose-new" rows="3" maxlength="1000" v-model="f.purpose" placeholder="e.g. Renovation for 2 new units"></textarea></div>
+            <div class="field wide"><label class="req">Receipts / documents</label><DriveFiles kind="offline-payments" :record-id="newId" :label="[f.date, 'Owner', f.ownerName].filter(Boolean).join(' ')" :list-on-load="false" @folder="l => f.docsLink = l" /></div>
             <div class="field wide" v-if="f.status === 'Checked'"><label class="req">Payment code</label><input class="input" v-model="f.remarks"></div>
           </div>
           <div class="grid" v-else-if="tab === 'personal'">
@@ -564,7 +593,7 @@
 import { screenSize } from '@/lib/phone.js';
 import { collection, doc, getDoc, getDocs, limit, orderBy, query, where, writeBatch, serverTimestamp, Timestamp } from 'firebase/firestore';
 import { SHEET as IMPORT_SHEET, parseSheet, matchRows, sameKey, nameFromEmail, norm, unitKey, unitIndex, similarUnits, guessProperty, cleanCode } from '@/lib/offline-import.js';   // ONE-TIME import
-import { saveUnit, forgetUnits } from '@/lib/portfolio-data.js';
+import { saveUnit, forgetUnits, loadOwners, jointName } from '@/lib/portfolio-data.js';
 import { unitIdOf } from '@/lib/engine.js';
 import { db } from '@/lib/firebase.js';
 import { useSession } from '@/stores/session.js';
@@ -620,7 +649,12 @@ const monthsBetween = (a, b) => {
 // 23 Nov 2026: rental (Rental tab), u (Utilities tab, lib/utility-bills.js blankUtil); amount is only typed for Unknown payments
 // 1 Dec 2026 (Khairul): Personal payments at HQ: the picker's value; saved as propertyId '' and propertyName 'HQ' (not a property)
 const HQ = 'hq-office';
-const blank = () => ({ gNew: { on: false }, gSameRent: true, gRent: '', gSameBills: true, gPeriods: {}, gSameCharge: true, gCharge: '', groupChargeNote: '', groupId: '', groupSearch: '', groupRows: [], groupMonths: [], groupLabels: {}, groupAuto: '', date: today(), amount: '', lines: [newPayLine()], u: blankUtil(), lastAuto: '', propertyId: '', unitCode: '', guest: '', purpose: '', mode: '', bankRef: '', docsLink: '', status: 'Pending', remarks: '', bookingId: '', bookingNo: '', forMonth: '', bookingMonths: [], monthNotes: {}, monthLabels: {} });
+// 16 Dec 2026 (Khairul): payment types: the tabs on New, the Type filter and the tag in the list
+const KIND_TAG = { personal: 'Personal', owner: 'Owner' };
+const PAY_TYPES = [{ key: 'single', label: 'Single booking' }, { key: 'group', label: 'Group booking' }, { key: 'owner', label: 'Owner' }, { key: 'personal', label: 'Personal' }];
+const TYPE_OPTS = [{ value: '', label: 'All types' }, ...PAY_TYPES.map(t => ({ value: t.key, label: t.label }))];
+const typeOf = r => (r.kind === 'owner' || r.kind === 'personal' ? r.kind : r.isGroup || r.groupPayId || r.groupId ? 'group' : 'single');
+const blank = () => ({ ownerId: '', ownerName: '', oPropertyId: '', oUnits: [], gNew: { on: false }, gSameRent: true, gRent: '', gSameBills: true, gPeriods: {}, gSameCharge: true, gCharge: '', groupChargeNote: '', groupId: '', groupSearch: '', groupRows: [], groupMonths: [], groupLabels: {}, groupAuto: '', date: today(), amount: '', lines: [newPayLine()], u: blankUtil(), lastAuto: '', propertyId: '', unitCode: '', guest: '', purpose: '', mode: '', bankRef: '', docsLink: '', status: 'Pending', remarks: '', bookingId: '', bookingNo: '', forMonth: '', bookingMonths: [], monthNotes: {}, monthLabels: {} });
 
 export default {
   popups: { ok: 'done' },   // 16 Nov 2026: its messages show as corner popups (lib/page-popups.js)
@@ -631,13 +665,13 @@ export default {
   // edit form. If that payment was changed by someone else since, the draft is dropped with a warning.
   draft: {
     name: 'offline-payments', label: 'Offline payment',
-    when() { return (this.open && this.newDirty()) || !!this.view || !!(this.q || this.from || this.to || this.month || this.status); },
+    when() { return (this.open && this.newDirty()) || !!this.view || !!(this.q || this.from || this.to || this.month || this.status || this.type); },
     save() {
       const f = this.open && this.newDirty() ? JSON.parse(JSON.stringify(this.f)) : null;
       if (f) { if (f.u) f.u.bills = null; (f.groupRows || []).forEach(r => { delete r.bills; r.owing = 0; }); }
       let ed = null;
       if (this.view && this.editing) { ed = JSON.parse(JSON.stringify(this.ed)); if (ed.u) delete ed.u.bills; }
-      return { q: this.q, from: this.from, to: this.to, month: this.month, status: this.status,
+      return { q: this.q, from: this.from, to: this.to, month: this.month, status: this.status, type: this.type,
         newForm: f ? { tab: this.tab, newId: this.newId, f } : null, viewId: this.view?.id || '', editing: !!ed, ed };
     },
     stamp(d) {   // only matters while editing; a payment just being looked at simply opens as it is now
@@ -649,7 +683,7 @@ export default {
     ready() { return !this.loading; },
     sending() { return this.busy || !!this.imp?.busy || !!this.chk?.busy; },
     async restore(d) {
-      Object.assign(this, { q: d.q || '', from: d.from || '', to: d.to || '', month: d.month || '', status: d.status || '' });
+      Object.assign(this, { q: d.q || '', from: d.from || '', to: d.to || '', month: d.month || '', status: d.status || '', type: d.type || '' });
       if (d.newForm) {
         await this.openForm();
         this.tab = d.newForm.tab || 'single'; this.newId = d.newForm.newId || this.newId;
@@ -660,6 +694,7 @@ export default {
         if (f.unitCode && !this.units.some(u => u.unitCode === f.unitCode)) this.units = [...this.units, { unitCode: f.unitCode }];
         if (f.bookingId) this.loadBookingBills({ id: f.bookingId, propertyId: f.propertyId }, this.f.u);
         (this.f.groupRows || []).forEach(r => this.loadGroupBills(r));
+        if (this.tab === 'owner') { this.loadOwnerList(); this.loadOwnerUnits(f.ownerId); }
         return;
       }
       const r = d.viewId && this.rows.find(x => x.id === d.viewId);
@@ -674,8 +709,9 @@ export default {
     },
     discard() { this.open = false; this.editing = false; this.view = null; this.f = blank(); }
   },
-  data() { return { HQ, KINDS, MODES, STATUSES, STATUS_OPTS, rows: [], hist: [], showHist: false, loading: true, q: '', from: '', to: '', month: '', rep: null, imp: null, pendingLink: '', status: '', open: false, tab: 'single', newId: '', view: null, gKey: '', chk: null, rej: null, editing: false, ed: {}, f: blank(), activeBookings: [], names: guestNames, viewBills: {}, fSnap: '', bkNote: '', layout: savedLayout(), properties: [], units: [], busy: false, receiptBusy: false, receipts: [], error: '', formError: '', done: '' }; },
+  data() { return { owners: [], ownerUnitDocs: [], ownerNote: '', type: '', TYPE_OPTS, KIND_TAG, HQ, KINDS, MODES, STATUSES, STATUS_OPTS, rows: [], hist: [], showHist: false, loading: true, q: '', from: '', to: '', month: '', rep: null, imp: null, pendingLink: '', status: '', open: false, tab: 'single', newId: '', view: null, gKey: '', chk: null, rej: null, editing: false, ed: {}, f: blank(), activeBookings: [], names: guestNames, viewBills: {}, fSnap: '', bkNote: '', layout: savedLayout(), properties: [], units: [], busy: false, receiptBusy: false, receipts: [], error: '', formError: '', done: '' }; },
   watch: {
+    'f.ownerId'(id) { this.loadOwnerUnits(id); },
     view(r) { this.loadHistory(r); this.loadViewBills(r); this.loadReceiptList(r ? [r] : []); },
     gKey() { this.loadReceiptList(this.gView ? this.gView.members : []); },   // 11 Dec 2026: the group's receipts
     // 23 Nov 2026: the purpose fills itself from the Rental and Utilities tabs until it is typed over
@@ -695,6 +731,16 @@ export default {
           hint: [`Group ${this.groupNo(gid)}`, l.map(x => x.bookingNo || x.id).join(', '), l.map(x => x.unitCode || x.unitId).join(', '), b0.propertyName, `${b0.arrival} to ${b0.departure}`, `${live.length} unit${live.length === 1 ? '' : 's'}`].filter(Boolean).join(' · ') };
       });
     },
+    // Which types this person can add. Without Full: a booking's utility bills, and (Operations) an owner's payment.
+    payTypes() {
+      if (this.canEdit) return PAY_TYPES;
+      return PAY_TYPES.filter(t => (t.key === 'single' && this.canPayUtil) || (t.key === 'owner' && this.canAddOwner));
+    },
+    canAddOwner() { return this.canEdit || useSession().role === 'operations'; },
+    ownerOptions() {
+      return this.owners.map(o => ({ key: o.id, value: jointName(o.private?.fullName || o.name || '', o.private?.coOwners), hint: o.code || '' })).filter(o => o.value);
+    },
+    ownerUnitCodes() { return this.ownerUnitDocs.filter(u => u.propertyId === this.f.oPropertyId).map(u => u.unitCode).sort((a, b) => a.localeCompare(b, undefined, { numeric: true })); },
     nbLead() { return (this.f.groupRows || []).find(r => r.nb && r.nb.on) || null; },
     groupTotal() { return r2(this.groupSum('rent') + this.groupSum('util') + this.groupSum('charge')); },
     // Same bill dates for all units: the unpaid bills grouped by their dates ("29/09–29/10"), ticked once for every unit
@@ -798,7 +844,7 @@ export default {
     groupReceiptNo() { return (this.gView?.members || []).map(m => m.receiptNo).filter(Boolean).sort((a, b) => b.localeCompare(a, undefined, { numeric: true }))[0] || ''; },
     shown() {
       const q = this.q.trim().toLowerCase();
-      return this.listRows.filter(r => (!this.status || r.status === this.status) && (!this.from || r.date >= this.from) && (!this.to || r.date <= this.to)
+      return this.listRows.filter(r => (!this.status || r.status === this.status) && (!this.type || typeOf(r) === this.type) && (!this.from || r.date >= this.from) && (!this.to || r.date <= this.to)
         && (!q || [r.guest, r.propertyName, r.unitCode, r.bankRef, r.submittedByName, r.purpose, r.bookingNo].some(v => String(v || '').toLowerCase().includes(q))));
     }
   },
@@ -818,7 +864,7 @@ export default {
   methods: {
     // What the new payment form holds, to tell if anything was typed since it opened
     snapOf(f) {
-      return JSON.stringify([f.groupId, f.gNew, (f.groupRows || []).map(r => [r.amount, r.ticks, r.charges, r.chargeNote, r.nb]), f.gRent, f.gCharge, f.gPeriods, f.gSameRent, f.gSameBills, f.gSameCharge, f.groupChargeNote, f.date, f.amount, f.status, f.mode, f.bankRef, f.guest, f.propertyId, f.unitCode, f.purpose, f.docsLink, f.remarks, f.bookingId,
+      return JSON.stringify([f.ownerName, f.oPropertyId, f.oUnits, f.groupId, f.gNew, (f.groupRows || []).map(r => [r.amount, r.ticks, r.charges, r.chargeNote, r.nb]), f.gRent, f.gCharge, f.gPeriods, f.gSameRent, f.gSameBills, f.gSameCharge, f.groupChargeNote, f.date, f.amount, f.status, f.mode, f.bankRef, f.guest, f.propertyId, f.unitCode, f.purpose, f.docsLink, f.remarks, f.bookingId,
         (f.lines || []).map(x => [x.type, x.amount, x.forMonth, x.note]), r2(f.u?.amount), Object.keys(f.u?.ticks || {}).filter(k => f.u.ticks[k]).sort(), !!f.u?.add?.on]);
     },
     newDirty() { return this.open && !!this.fSnap && this.snapOf(this.f) !== this.fSnap; },
@@ -941,7 +987,9 @@ export default {
     // opts (23 Nov 2026): { bookingId, billId } from a bill's "Record payment" on the booking: opens on Utilities with that bill ticked
     async openForm(opts = {}) {
       this.tab = 'single'; this.f = blank(); if (!this.canEdit) this.f.lines = [newPayLine('utilities')]; this.newId = doc(collection(db, 'offlinePayments')).id; this.units = []; this.formError = ''; this.open = true;
+      if (!this.canEdit && !this.canPayUtil) this.tab = 'owner';
       this.fSnap = this.snapOf(this.f);
+      if (this.tab === 'owner') this.loadOwnerList();
       const list = this.loadActiveBookings();
       if (!this.properties.length) { try { this.properties = await loadProperties(); } catch { this.formError = 'Could not load the property list.'; } }
       if (!opts.bookingId) return;
@@ -960,6 +1008,61 @@ export default {
       catch { this.bkNote = 'Bookings could not be loaded. Type the name.'; }
     },
     r2, money, datesText,
+    pickType(t) {
+      this.tab = t; this.formError = '';
+      if (t !== 'single' && this.f.status === 'Unknown') this.f.status = 'Pending';
+      if (t === 'owner') this.loadOwnerList();
+    },
+    async loadOwnerList() {
+      if (this.owners.length) return;
+      this.ownerNote = 'Loading owners…';
+      try { this.owners = await loadOwners(true, true); this.ownerNote = ''; }
+      catch { this.ownerNote = 'Owners could not be loaded.'; }
+    },
+    // A name has to be picked from the list: typing again lets go of the owner
+    typeOwner(v) { this.f.ownerName = v; this.f.ownerId = ''; this.f.oUnits = []; },
+    pickOwner(o) { this.f.ownerName = o.value; this.f.ownerId = o.key; },
+    async loadOwnerUnits(id) {
+      this.ownerUnitDocs = [];
+      if (!id) return;
+      try {
+        const snap = await getDocs(query(collection(db, 'units'), where('ownerId', '==', id)));
+        if (id !== this.f.ownerId) return;
+        this.ownerUnitDocs = snap.docs.map(d => d.data()).filter(u => u.active !== false);
+        // Their property is filled in when there is only one to choose
+        const own = [...new Set(this.ownerUnitDocs.map(u => u.propertyId))].filter(pid => this.properties.some(p => p.id === pid));
+        if (!this.f.oPropertyId && own.length === 1) this.f.oPropertyId = own[0];
+      } catch (e) { console.warn('Owner units not loaded:', e); }
+    },
+    async submitOwner() {
+      if (this.f.mode === 'Cash') this.f.bankRef = '';
+      if (!this.canEdit) this.f.status = 'Pending';
+      const f = this.f, me = useSession(), amount = r2(f.amount);
+      this.formError = !f.date ? 'Choose the payment date.' : !f.mode ? 'Choose the payment method.'
+        : !f.ownerId ? 'Choose the owner from the list.' : !f.oPropertyId ? 'Choose the property.'
+        : !(amount > 0) ? 'Enter the amount.'
+        : (f.status === 'Checked' && !String(f.remarks || '').trim()) ? 'Enter the payment code (needed for a Checked payment).'
+        : !f.purpose.trim() ? 'Enter the purpose.'
+        : !f.docsLink.trim() ? 'Upload the receipt.'
+        : !/^https?:\/\//i.test(f.docsLink.trim()) ? 'The documents link should start with https://' : '';
+      if (this.formError) return this.showError('newErr');
+      this.busy = true;
+      try {
+        const pid = f.oPropertyId, prop = this.properties.find(p => p.id === pid), ref = doc(db, 'offlinePayments', this.newId), batch = writeBatch(db);
+        const unitCode = this.ownerUnitCodes.filter(u => f.oUnits.includes(u)).join(', '), name = f.ownerName.trim(), st = await stateFor(pid);
+        batch.set(ref, { ...(st ? { state: st } : {}), kind: 'owner', ownerId: f.ownerId, date: f.date, amount, propertyId: pid, propertyName: prop?.name || '', unitCode,
+          guest: name, purpose: f.purpose.trim(), mode: f.mode, bankRef: f.bankRef.trim(), docsLink: f.docsLink.trim(), remarks: f.status === 'Checked' ? f.remarks.trim() : '',
+          status: f.status, verifiedByName: f.status === 'Pending' ? '' : me.name, verifiedDate: f.status === 'Pending' ? '' : today(), createdAt: serverTimestamp(), createdBy: me.user.uid, submittedByName: me.name });
+        audit(batch, me, { action: 'offlinePayment.create', entity: `offlinePayments/${ref.id}`, propertyId: pid, changes: [['kind', 'owner'], ['amount', amount], ['date', f.date], ['propertyName', prop?.name || ''], ['unitCode', unitCode], ['guest', name], ['purpose', f.purpose.trim()], ['bankRef', f.bankRef.trim()], ['status', f.status]]
+          .filter(([, v]) => v !== '').map(([field, v]) => ({ field, old: null, new: v })) });
+        await batch.commit();
+        this.open = false; toast('Changes saved'); this.done = 'Owner payment submitted as ' + f.status + '.';
+        if (f.status === 'Checked') this.autoReceiptFor([ref.id]);
+        if (f.status === 'Pending') this.tellNew({ id: ref.id, amount, guest: name, unitCode, date: f.date, propertyId: pid, propertyName: prop?.name || '' }, me.name);
+        await this.load();
+      } catch (e) { this.formError = e.code === 'permission-denied' ? 'Firestore refused this. The latest security rules (Draft 1.62) need to be published first.' : friendlyError(e, 'save the payment'); this.showError('newErr'); }
+      this.busy = false;
+    },
     unpaidCount(u) { return (u.bills || []).filter(b => b.status !== 'paid').length; },
     utilTabText(f) {
       if (r2(f.u.amount) > 0 && f.bookingId) return money(f.u.amount);
@@ -1746,10 +1849,15 @@ export default {
 .op-sep-first { margin-top: 0.125rem; }
 .np-top { display: flex; justify-content: space-between; align-items: center; }
 /* 25 Nov 2026: Single booking / Group booking tabs and the group's unit table */
-.np-tabs { display: flex; gap: 0.25rem; border-bottom: 1px solid var(--border); margin: 0.5rem 0 0.75rem; }
-.np-tabs button { background: none; border: 0; border-bottom: 2px solid transparent; margin-bottom: -0.0625rem; padding: 0.5rem 0.875rem; font: inherit; font-size: 0.875rem; font-weight: 600; color: var(--muted); cursor: pointer; }
+.np-tabs { display: flex; gap: 0.25rem; border-bottom: 1px solid var(--border); margin: 0.5rem 0 0.75rem; overflow-x: auto; }
+.np-tabs button { flex: none; white-space: nowrap; background: none; border: 0; border-bottom: 2px solid transparent; margin-bottom: -0.0625rem; padding: 0.5rem 0.875rem; font: inherit; font-size: 0.875rem; font-weight: 600; color: var(--muted); cursor: pointer; }
 .np-tabs button.on { color: var(--accent); border-bottom-color: var(--accent); }
 .np-tabs button:hover:not(.on) { color: var(--text); }
+@media (max-width: 600px) { .np-tabs button { padding: 0.5rem 0.5rem; font-size: 0.8125rem; } }
+.ow-units { display: flex; flex-wrap: wrap; gap: 0.375rem; }
+.ow-units label { display: inline-flex; align-items: center; gap: 0.5rem; border: 1px solid var(--border); border-radius: 0.5625rem; padding: 0.4375rem 0.75rem; cursor: pointer; }
+.ow-units label.on { border-color: var(--accent); background: var(--accent-soft); }
+.ow-units input { accent-color: var(--accent); }
 .gp-sec { border: 1px solid var(--border); border-radius: var(--radius); padding: 0.75rem 0.875rem; display: grid; gap: 0.625rem; }
 .gp-sec-head { display: flex; align-items: center; gap: 0.625rem; flex-wrap: wrap; font-size: 0.875rem; }
 .gp-sub { font-size: 0.75rem; }
@@ -1991,7 +2099,9 @@ export default {
 /* 7 Dec 2026 (Khairul): Single booking and Personal back to one form with Purpose and Receipts at the bottom (two columns removed) */
 @media (min-width: 1024px) {
   .modal-back:has(> .new-pay) { padding-top: 1rem; }
-  .new-pay .modal-foot { position: sticky; bottom: 0; z-index: 6; background: var(--surface); border-top: 1px solid var(--line); }
+  /* 16 Dec 2026 (Khairul): the popup scrolls, not the page behind it, so the form can't show under the buttons */
+  .modal.new-pay { max-height: calc(100vh - 2rem); max-height: calc(100dvh - 2rem); overflow-y: auto; padding-bottom: 0; }
+  .new-pay .modal-foot { position: sticky; bottom: 0; z-index: 6; background: var(--surface); border-top: 1px solid var(--line); padding: 0.75rem 0 1rem; }
 }
 /* ONE-TIME import popup (18 Nov 2026) */
 .imp-modal { max-width: 45rem; display: grid; gap: 0.75rem; }

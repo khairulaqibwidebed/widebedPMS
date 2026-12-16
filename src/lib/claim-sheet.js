@@ -40,10 +40,9 @@ export function claimSheet(c) {
   }));
   const suppliers = [];
   for (const x of items) {
-    const name = String(x.supplier || '').trim();
-    if (!name) continue;
-    const had = suppliers.find(s => s.name.toLowerCase() === name.toLowerCase());
-    if (!had) suppliers.push({ name, tin: x.tin || '' }); else if (!had.tin && x.tin) had.tin = x.tin;
+    // 16 Dec 2026 (Khairul): only e-Invoice suppliers with a TIN, once each
+    const name = String(x.supplier || '').trim(), tin = x.einvoice ? String(x.tin || '').trim() : '';
+    if (name && tin && !suppliers.some(s => s.name.toLowerCase() === name.toLowerCase())) suppliers.push({ name, tin });
   }
   const hist = Array.isArray(c.history) ? c.history : [];
   const sent = hist.find(h => h.action === 'submitted'), ok = [...hist].reverse().find(h => h.action === 'approved');
