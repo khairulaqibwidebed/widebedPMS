@@ -3,7 +3,7 @@
        stores/tour.js says. Dims the screen, leaves a hole over the element the step is about (that element stays
        clickable) and puts the step's tooltip next to it. -->
   <Teleport to="body">
-    <div v-if="running" class="tour" :class="{ sheet: isSheet, 'sheet-top': isSheet && sheetTop }">
+    <div v-if="running && !confirmOpen" class="tour" :class="{ sheet: isSheet, 'sheet-top': isSheet && sheetTop }">
       <svg class="tour-dim" aria-hidden="true" :viewBox="`0 0 ${vw} ${vh}`" preserveAspectRatio="none">
         <defs>
           <mask id="tourHoleMask" maskUnits="userSpaceOnUse" x="0" y="0" :width="vw" :height="vh">
@@ -25,13 +25,13 @@
 
       <div class="tour-tip" ref="tipBox" :style="tipStyle">
         <TourTooltip ref="tip" :key="tour.tutorialId + ':' + tour.index"
-          :width="tipWidth" :title="step.title" :body="step.body" :tip="step.tip" :image="step.image" :n="tour.index + 1" :total="tour.total"
+          :width="tipWidth" :title="step.title" :body="step.body" :tip="step.tip" :image="step.image" :more="step.more" :example="step.example" :next="step.next" :n="tour.index + 1" :total="tour.total"
           :side="isSheet ? 'center' : pos.side" :arrow="isSheet ? null : pos.arrow" :missing="missing" :searching="searching"
           @next="onNext" @back="onBack" @skip="onExit" @close="onExit" />
       </div>
       <div class="sr-only" aria-live="polite">{{ live }}</div>
     </div>
-    <TourComplete v-if="tour.phase === 'done' && tour.tutorial" :title="tour.tutorial.title" :total="tour.total"
+    <TourComplete v-if="tour.phase === 'done' && tour.tutorial && !confirmOpen" :title="tour.tutorial.title" :total="tour.total"
       :next="upNext" :next-dept="upNextDept" @close="tour.exit()" @repeat="tour.repeat()" @start="startNext" @guide="toGuide" />
   </Teleport>
 </template>
@@ -42,6 +42,7 @@ import { useTour } from '../../stores/tour.js';
 import { useSession } from '../../stores/session.js';
 import { TUTORIALS, deptById } from '../../data/tutorials.js';
 import { placeTooltip, statusOf, unionRect } from '../../lib/tutorials.js';
+import { confirmState } from '../../lib/confirm.js';
 import { canOpen } from '../../lib/access.js';
 import { ALLOWED_ROLES } from '../../lib/firebase.js';
 import TourTooltip from './TourTooltip.vue';
@@ -61,12 +62,24 @@ function choices(sel) {
   }
   return out.concat(cur.trim()).filter(Boolean);
 }
+// Text targets: "btn:Add owner" = a button or link whose text starts with "Add owner" (any case, not in the sidebar);
+// "tab:Salary advance" = a tab with that text; "text:<css>::<text>" = any element matching css with that text.
+const TEXT_KINDS = { btn: 'button, a.btn, a[role="button"], [role="button"]', tab: '[role="tab"], .tabs button, .tabs a, .seg button' };
+const norm = t => (t || '').replace(/\s+/g, ' ').trim().toLowerCase();
+function byText(one) {
+  const m = /^(btn|tab):(.+)$/.exec(one) || /^text:(.+?)::(.+)$/.exec(one);
+  if (!m) return null;
+  const css = TEXT_KINDS[m[1]] || m[1], want = norm(m[2]);
+  let list;
+  try { list = [...document.querySelectorAll(css)]; } catch { return []; }
+  return list.filter(el => !el.closest('.sidebar') && norm(el.textContent).startsWith(want));
+}
 // The first element matching the selector that is actually on screen (not hidden, not in a closed sidebar group).
 // A form control is widened to its whole field (label and box), so the step lights up the full box.
 function findVisible(sel) {
   for (const one of choices(sel)) {
-    let list;
-    try { list = document.querySelectorAll(one); } catch { continue; }
+    let list = byText(one);
+    if (!list) try { list = document.querySelectorAll(one); } catch { continue; }
     for (const el of list) {
       if (el.closest('[inert]') || el.closest('.tour')) continue;
       const r = el.getBoundingClientRect();
@@ -88,6 +101,8 @@ export default {
     tour: () => useTour(),
     me: () => useSession(),
     running() { return this.tour.phase === 'running' && !!this.step; },
+    // A confirm box (e.g. "Leave this payment?") sits under the tour's layer: the tour steps aside until it is answered
+    confirmOpen() { return confirmState.open; },
     step() { return this.tour.step; },
     isSheet() { return this.vw < 640; },
     // Bottom sheet on phones; at the top instead when the element is in the lower half of the screen
@@ -119,14 +134,18 @@ export default {
     upNextDept() { return deptById(this.tour.tutorial?.dept)?.label || ''; }
   },
   watch: {
-    'tour.tutorialId'() { this.show(); },
-    'tour.index'() { this.show(); },
-    'tour.phase'(v) { if (v === 'running') this.show(); else this.stop(); }
+    // Another tutorial (or a fresh start): close whatever popup is still open, e.g. a form left by the last one
+    'tour.tutorialId'(id) { this.closePopup(true); this.opener = -1; this.stayPaths = {}; if (id) this.show(); },
+    // Back to (or before) the step whose Next opened a popup: close it, so that step shows the page again
+    'tour.index'(i) { if (this.opener >= 0 && i <= this.opener) { this.closePopup(); this.opener = -1; } this.show(); },
+    // Exit, Skip or Finish: close the popup the tour opened, so the page is left as it was
+    'tour.phase'(v) { if (v === 'running') this.show(); else { this.stop(); if (this.opener >= 0) this.closePopup(); this.opener = -1; } }
   },
-  created() { this.els = []; this.sels = []; },
+  created() { this.els = []; this.sels = []; this.opener = -1; this.stayPaths = {}; },
   mounted() {
     this.onKey = e => {
       if (e.tourSynthetic) return;
+      if (confirmState.open) return;   // the confirm box handles its own keys
       if (this.tour.phase === 'done' && e.key === 'Escape') { e.stopImmediatePropagation(); this.tour.exit(); return; }
       if (!this.running) return;
       const typing = /^(INPUT|TEXTAREA|SELECT)$/.test(e.target?.tagName) || e.target?.isContentEditable;
@@ -151,19 +170,25 @@ export default {
       this.live = `Step ${this.tour.index + 1} of ${this.tour.total}: ${s.title}. ${s.body}`;
       this.loop();
 
-      const route = s.route || (navLabel ? null : t.route);
-      if (route && this.$route.path !== route) {
+      // stay: the step is on the page an earlier Next opened (e.g. one master file)
+      // Any step shown again (Back) returns to the exact page it was first shown on (a list before Open records, one record)
+      const idx = this.tour.index, seen = this.stayPaths[idx];
+      const route = seen || (s.stay ? null : s.route || (navLabel ? null : t.route));
+      if (route && (seen || route.includes('?') ? this.$route.fullPath : this.$route.path) !== route) {
         try { await this.$router.push(route); } catch {}
         if (token !== this.token) return;
       }
+      // Remembered once the step has settled (a link the last Next clicked may still be opening its page)
+      const remember = () => { if (!seen && token === this.token) this.stayPaths[idx] = this.$route.fullPath; };
       this.tour.revealNav(navLabel);
-      if (!target) { this.searching = false; this.focusTip(); return; }
+      if (!target) { this.searching = false; this.focusTip(); setTimeout(remember, 600); return; }
 
       const sels = navLabel ? [`[data-tour-nav="${CSS.escape(navLabel)}"]`] : [].concat(target);
       const els = await this.waitFor(sels, token);
       if (token !== this.token) return;
       this.searching = false;
       if (!els.length) { this.missing = true; this.focusTip(); return; }
+      remember();
       this.sels = sels; this.els = els;
       // Scroll only when it is not fully on screen (scrolling a sidebar item used to shift the whole page)
       const r = unionRect(els.map(e => toRect(e.getBoundingClientRect())));
@@ -188,7 +213,10 @@ export default {
     loop() {
       if (this.raf) return;
       const same = (a, b) => (!a && !b) || (a && b && Math.abs(a.x - b.x) < .5 && Math.abs(a.y - b.y) < .5 && Math.abs(a.w - b.w) < .5 && Math.abs(a.h - b.h) < .5);
+      // Each check runs on the next frame, or after 120 ms if frames stall (a throttled or background tab)
+      const next = () => { this.raf = requestAnimationFrame(tick); this.rafT = setTimeout(tick, 120); };
       const tick = () => {
+        cancelAnimationFrame(this.raf); clearTimeout(this.rafT);
         if (!this.running) { this.raf = 0; return; }
         try {
           if (this.vw !== window.innerWidth) this.vw = window.innerWidth;
@@ -206,7 +234,8 @@ export default {
           const off = rect && (rect.y < 0 || rect.y + rect.h > window.innerHeight || rect.x < 0 || rect.x + rect.w > window.innerWidth);
           if (off && this.stillFrames > 8 && Date.now() - (this.scrolledAt || 0) > 800) {
             this.scrolledAt = Date.now();
-            this.els[0].scrollIntoView({ block: rect.h > window.innerHeight * 0.6 ? 'start' : 'center', inline: 'nearest', behavior: reduceMotion() ? 'auto' : 'smooth' });
+            // The first scroll (in show) is smooth; still off screen after it (it was cut short), jump there instead
+            this.els[0].scrollIntoView({ block: rect.h > window.innerHeight * 0.6 ? 'start' : 'center', inline: 'nearest', behavior: 'auto' });
           }
           this.stillFrames = same(rect, this.lastRect) ? (this.stillFrames || 0) + 1 : 0;
           this.lastRect = rect;
@@ -217,32 +246,37 @@ export default {
           const box = this.$refs.tipBox?.firstElementChild;
           if (box) { const b = box.getBoundingClientRect(); if (Math.abs(b.width - this.tipW) > 1 || Math.abs(b.height - this.tipH) > 1) { this.tipW = b.width; this.tipH = b.height; } }
         } catch { /* keep going: one bad frame must not freeze the highlight */ }
-        this.raf = requestAnimationFrame(tick);
+        next();
       };
-      this.raf = requestAnimationFrame(tick);
+      next();
     },
     padded(r) {
       const x = Math.max(0, r.x - PAD), y = Math.max(0, r.y - PAD);
       return { x, y, w: Math.min(this.vw, r.x + r.w + PAD) - x, h: Math.min(this.vh, r.y + r.h + PAD) - y };
     },
-    stop() { if (this.raf) cancelAnimationFrame(this.raf); this.raf = 0; this.els = []; this.sels = []; this.rect = null; this.rects = []; this.avoid = null; this.token = (this.token || 0) + 1; },
+    stop() { if (this.raf) cancelAnimationFrame(this.raf); clearTimeout(this.rafT); this.raf = 0; this.els = []; this.sels = []; this.rect = null; this.rects = []; this.avoid = null; this.token = (this.token || 0) + 1; },
     focusTip() { nextTick(() => this.$refs.tip?.focusNext()); },
     onNext() {
       if (!this.running) return;
       const el = this.els?.[0];
-      if (this.step.clickOnNext && el && el.isConnected) el.click();
+      if (this.step.clickOnNext && el && el.isConnected) {
+        if (!document.querySelector(POPUP) && this.opener < 0) this.opener = this.tour.index;   // this Next opens a popup
+        el.click();
+      }
       this.tour.next();
     },
     onBack() {
       if (!this.running || this.tour.index === 0) return;
-      if (this.step.closeOnBack) {   // close the popup an earlier Next opened (every popup closes on Escape, v-esc)
-        const e = new KeyboardEvent('keydown', { key: 'Escape', bubbles: true });
-        e.tourSynthetic = true;
-        window.dispatchEvent(e);
-      }
-      this.tour.back();
+      this.tour.back();   // the index watcher closes the popup when Back goes past the step that opened it
     },
     onExit() { this.tour.exit(); },
+    // Closes the popup on top (every popup closes on Escape, v-esc). any: also one the tour did not open (a new tutorial)
+    closePopup(any = false) {
+      if (!document.querySelector(POPUP) || (!any && this.opener < 0)) return;
+      const e = new KeyboardEvent('keydown', { key: 'Escape', bubbles: true });
+      e.tourSynthetic = true;
+      window.dispatchEvent(e);
+    },
     toGuide() { this.tour.exit(); if (this.$route.path !== GUIDE) this.$router.push(GUIDE); },
     startNext(id) { this.tour.start(id); }
   }

@@ -61,6 +61,7 @@ export async function savedReceipt(rows, no, known = null) {
 // A new receipt for these payments (one payment, or every unit of a group payment), from the payment as it is now.
 // first: only make one if none exists yet (another person may have just made it): then that one is returned instead.
 export async function newReceipt(me, rows, { first = false } = {}) {
+  const user = await salesPersonOf(rows);
   return runTransaction(db, async tx => {
     const counter = doc(db, 'counters', 'receipts');
     const cs = await tx.get(counter);
@@ -69,7 +70,7 @@ export async function newReceipt(me, rows, { first = false } = {}) {
     if (first && prev) return { values: null, no: prev };
     const n = cs.exists() ? cs.data().next || 1 : 1;
     const no = 'RC-' + String(n).padStart(4, '0');
-    const values = receiptValues(rows, { no, at: new Date(), byName: me.name || '' });
+    const values = receiptValues(rows, { no, at: new Date(), byName: user || me.name || '' });
     tx.set(counter, { next: n + 1 });
     tx.set(doc(db, 'offlineReceipts', no), { no, paymentIds: rows.map(r => r.id), values, replaces: prev,
       createdAt: serverTimestamp(), createdBy: me.user.uid, createdByName: me.name || '' });
@@ -77,6 +78,28 @@ export async function newReceipt(me, rows, { first = false } = {}) {
     rows.forEach(r => audit(tx, me, { action: 'offlinePayment.receipt', entity: `offlinePayments/${r.id}`, propertyId: r.propertyId || null, changes: [{ field: 'receiptNo', old: prev || null, new: no }] }));
     return { values, no };
   });
+}
+
+// 15 Dec 2026 (Khairul): the User line is the booking's Sales person (offlineBookings.salesPersonName); a group with several
+// different ones lists each once. No booking (Personal), no sales person set, or the booking can't be read: '' (the caller
+// then uses the person making the receipt, as before).
+async function salesPersonOf(rows) {
+  const ids = uniq(rows.map(r => r.bookingId));
+  if (!ids.length) return '';
+  const names = await Promise.all(ids.map(id => getDoc(doc(db, 'offlineBookings', id)).then(s => s.data()?.salesPersonName || '').catch(() => '')));
+  return uniq(names).join(', ');
+}
+
+// 15 Dec 2026 (Khairul): a receipt is made by itself when a payment turns Checked (a group: when every unit is Checked).
+// ids = the payment(s) just saved; they are read fresh (createdAt is stamped by the server). Nothing is made when one of them
+// is not Checked or already has a receipt. Returns { no } when one was made, else null.
+export async function autoReceipt(me, ids) {
+  const snaps = await Promise.all(ids.map(id => getDoc(doc(db, 'offlinePayments', id))));
+  if (!snaps.length || snaps.some(s => !s.exists())) return null;
+  const rows = snaps.map(s => ({ id: s.id, ...s.data() }));
+  if (!canReceipt(rows) || rows.some(r => r.receiptNo)) return null;
+  const r = await newReceipt(me, rows, { first: true });
+  return r.values ? { no: r.no } : null;   // values null: someone else made it a moment ago
 }
 
 // The Remark line (Khairul, 11 Dec 2026): the purpose only (the payment code stays in the PMS). A group's units often
@@ -94,7 +117,9 @@ export function receiptValues(rows, rc) {
     guest: rows[0]?.guest || '',
     folio: uniq(rows.map(r => r.bookingNo)).join(', '),
     paymentDate: dmy(rows[0]?.date),
-    enteredOn: enteredOn(rc.at),
+    // 15 Dec 2026 (Khairul): Entered On = when the payment was submitted (its createdAt; a group: the earliest), not when
+    // the receipt was made. A payment without one (not stamped yet) falls back to the receipt's time.
+    enteredOn: enteredOn(rows.map(r => toDate(r.createdAt)).filter(Boolean).sort((a, b) => a - b)[0] || rc.at),
     mode: rows[0]?.mode || '',
     amount: money(rows.reduce((t, r) => t + (Number(r.amount) || 0), 0)),
     remark: remarkText(rows),

@@ -1,8 +1,10 @@
 // lib/tenant-portal.js (2 Dec 2026, Khairul): the PMS side of the tenant portal (PMS-Assist, the Owner Portal site).
 // Tenant passwords are made, kept (as a hash) and checked by the OWNER PORTAL server (OwnerPortal/api/tenant.js), never here
 // and never in the PMS Firestore. The PMS only asks it, with the signed-in staff member's login:
-//   status { bookingId }   has this booking a password, when and by whom, the days the tenant can sign in
+//   status { bookingId }   has this booking a password, when and by whom, the days the tenant can sign in, and whether the
+//                          tenant portal login email has been sent for the booking's current arrival date
 //   reset  { bookingId }   a new password (shown once). Directors, Branch Directors and Operations (their own properties).
+//   sendLoginEmail { bookingId, password }   emails the login already shown once this session via the automation. Same roles.
 //   settings / saveSettings { daysAfter, daysBefore }   Booking settings > Tenant portal
 // VITE_TENANT_PORTAL_URL = the Owner Portal's address, e.g. https://<portal>.vercel.app (in .env.local and the PMS Vercel
 // project). The portal must allow this site's address (TENANT_STAFF_ORIGINS on the portal, see OwnerPortal/SETUP.md).

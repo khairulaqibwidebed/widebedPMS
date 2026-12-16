@@ -20,7 +20,7 @@
     <label class="dropzone" :class="{ over: dragging }" v-show="!checked && !busy && !doneMsg"
       @dragover.prevent="dragging = true" @dragleave="dragging = false" @drop.prevent="dragging = false; pick($event.dataTransfer.files)">
       <svg class="dz-icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3l6 6h-4v6h-4V9H6zM4 19h16v2H4z"/></svg>
-      <b>{{ isNew ? 'Drag the eZee Reservation report here, or' : 'Drag the Cancelled Reservation report here, or' }}</b>
+      <b>{{ isNew ? 'Drag the eZee Reservation report or Arrival List here, or' : 'Drag the Cancelled Reservation report here, or' }}</b>
       <span class="btn">Choose file</span>
       <small>.xlsx, .csv or .pdf · any number of properties in one file</small>
       <input type="file" hidden accept=".csv,.xlsx,.xls,.pdf" @change="pick($event.target.files); $event.target.value = ''">
@@ -72,11 +72,19 @@
         <!-- A property that could not be found, or a code shared by several properties -->
         <section class="card bz-ask" v-if="!cur.prop">
           <template v-if="cur.ask && cur.ask.length">
-            <p style="margin-top:0">{{ `Code ${cur.code} belongs to more than one property. Which one are these ${cur.size} rows for?` }}</p>
+            <!-- 14 Dec 2026: a code the PMS doesn't have: the similar properties (lib/ezee-match.js), the best one picked -->
+            <p style="margin-top:0" v-if="cur.similar">{{ `No property with the code ${cur.code} in the PMS. It looks like ${propLabel(cur.ask[0])}${cur.ask.length > 1 ? ' (or another below)' : ''}. Check it (or pick another), then Check these rows. Its rooms then use that property's unit codes.` }}</p>
+            <p style="margin-top:0" v-else>{{ `Code ${cur.code} belongs to more than one property. Which one are these ${cur.size} rows for?` }}</p>
             <div class="bz-ask-row">
               <select class="input" v-model="cur.pick" :aria-label="`Property for code ${cur.code}`">
                 <option value="">Choose…</option>
-                <option v-for="id in cur.ask" :key="id" :value="id">{{ propLabel(id) }}</option>
+                <optgroup v-if="cur.similar" label="Similar">
+                  <option v-for="id in cur.ask" :key="id" :value="id">{{ propLabel(id) }}</option>
+                </optgroup>
+                <template v-else><option v-for="id in cur.ask" :key="id" :value="id">{{ propLabel(id) }}</option></template>
+                <optgroup v-if="cur.similar" label="Other properties">
+                  <option v-for="o in properties.filter(x => !cur.ask.includes(x.id))" :key="o.id" :value="o.id">{{ propLabel(o.id) }}</option>
+                </optgroup>
               </select>
               <button type="button" class="btn btn-primary" :disabled="!cur.pick || busy" @click="choose(cur)">Check these rows</button>
             </div>
@@ -315,7 +323,9 @@ import { askConfirm } from '@/lib/confirm.js';
 import { collection, doc, getDoc, getDocs, query, where, writeBatch, serverTimestamp, deleteField, arrayUnion } from 'firebase/firestore';
 import { db } from '@/lib/firebase.js';
 import { clearCache } from '@/lib/cache.js';
-import { parseCSV, readEzee } from '@/lib/engine.js';
+import { parseCSV } from '@/lib/engine.js';
+import { readEzeeSheet } from '@/lib/ezee-templates.js';
+import { similarProperties, toPmsUnits } from '@/lib/ezee-match.js';
 import { sheetText } from '@/lib/finance-import.js';
 import { classifyNew, monthsOf, clashesFor, classifyMissing, mainMonth } from '@/lib/ezee-bulk.js';
 import { parseCancelReport, matchCancellations } from '@/lib/ezee-cancel.js';
@@ -702,6 +712,7 @@ export default {
         const hits = ezeeCandidates(this.properties, { code, building: buildingOf ? buildingOf(rows) : '' });
         if (hits.length === 1) { part.prop = hits[0]; part.label = hits[0].name; }
         else if (hits.length > 1) part.ask = hits.map(p => p.id);
+        else if (this.isNew && (part.ask = similarProperties(this.properties, { code, building: buildingOf ? buildingOf(rows) : '' }).map(p => p.id)).length) { part.similar = true; part.pick = part.ask[0]; }
         else part.why = `No property with the code ${code} in the PMS (or not one you can see). These ${plural(rows.length, 'row', 'rows')} are left out. Add the property in Portfolio first, or ask a Director.`;
         return part;
       });
@@ -737,7 +748,7 @@ export default {
       let records;
       // 25 Nov 2026: the report printed or saved as PDF (lib/ezee-files.js)
       if (/\.pdf$/i.test(file.name)) records = readEzeePdf(await pdfLines(await loadPdfJs(), new Uint8Array(await file.arrayBuffer()))).records;
-      else records = readEzee(await this.sheetRows(file)).records;
+      else records = readEzeeSheet(await this.sheetRows(file)).records;   // 14 Dec 2026: Reservation / Detail Revenue report or Arrival List (lib/ezee-templates.js)
       if (!records.length) throw new Error('No reservations in this file.');
       records.forEach((r, i) => { r.rowKey = i; });   // a row's own key (edits are kept by it)
       this.rows = markRaw(records);
@@ -751,8 +762,12 @@ export default {
     },
 
     async checkNew(part) {
-      const p = part.prop, records = part.rows;
+      const p = part.prop;
       const units = await loadUnits(p.id);
+      // 14 Dec 2026: rooms in the property's own unit codes (ANGG 20-03 -> ANG 2003; lib/ezee-match.js). From the file's
+      // rows each time, so picking another property starts again from them.
+      part.fileRows = part.fileRows || part.rows;
+      const records = part.rows = markRaw(toPmsUnits(part.fileRows, p, units));
       const months = monthsOf(records);
       const first = records.filter(r => r.arrival).map(r => r.arrival.slice(0, 7)).sort()[0] || months[0], last = months[months.length - 1];
       const range = first && last ? monthRange(first, monthAdd(last, 1)) : [];

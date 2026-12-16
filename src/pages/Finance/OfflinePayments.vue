@@ -599,7 +599,7 @@ import { withState } from '@/lib/states.js';
 import LiveStatus from '@/components/LiveStatus.vue';
 import DateInput from '@/components/DateInput.vue';
 import FileViewer from '@/components/FileViewer.vue';
-import { newReceipt, savedReceipt, loadReceipts, buildReceiptPdf, canReceipt } from '@/lib/receipt-pdf.js';   // 11 Dec 2026: receipts
+import { newReceipt, savedReceipt, loadReceipts, buildReceiptPdf, canReceipt, autoReceipt } from '@/lib/receipt-pdf.js';   // 11 Dec 2026: receipts
 
 // 25 Nov 2026: OTA (paid through the booking site), as on the booking form
 const MODES = ['OTA', 'Bank transfer', 'Cash', 'Card', 'Online banking / QR', 'Cheque', 'Other'].map(x => ({ value: x, label: x })); MODES.unshift({ value: '', label: 'Choose method' });
@@ -866,6 +866,17 @@ export default {
       rows.forEach(x => { x.receiptNo = r.no; });   // the live list brings the rest; this keeps the buttons right meanwhile
       await this.openReceiptPdf(r.values || await savedReceipt(rows, r.no));
       this.loadReceiptList(rows);
+    },
+    // 15 Dec 2026 (Khairul): Checked makes the receipt by itself (lib/receipt-pdf.js autoReceipt). Runs after the save; if it
+    // fails the payment stays Checked and "Make receipt" in its popup still works.
+    async autoReceiptFor(ids) {
+      try {
+        const r = await autoReceipt(useSession(), ids);
+        if (!r) return;
+        toast(`Receipt ${r.no} made`);
+        const open = this.view ? [this.view] : this.gView ? this.gView.members : [];
+        if (open.length && open.every(x => ids.includes(x.id))) { open.forEach(x => { x.receiptNo = r.no; }); this.loadReceiptList(open); }
+      } catch (e) { toast.error(`The payment is Checked, but its receipt was not made (${friendlyError(e, 'make the receipt')}). Open it and press Make receipt.`); }
     },
     openRow(r) { if (r.isGroup) { this.gKey = r.id; return; } this.view = r; this.editing = false; this.pendingLink = ''; },
     setLayout(v) { this.layout = v; try { localStorage.setItem(LAYOUT_KEY, v); } catch { /* not remembered */ } },
@@ -1151,11 +1162,12 @@ export default {
       if (this.formError) return this.showError('newErr');
       this.busy = true;
       try {
-        const batch = writeBatch(db), states = {};
+        const batch = writeBatch(db), states = {}, ids = [];
         for (const [i, r] of rows.entries()) {
           if (!(r.propertyId in states)) states[r.propertyId] = await stateFor(r.propertyId);
           const st = states[r.propertyId], rent = this.rentOf(r), util = this.utilOf(r), ch = this.chargeOf(r), amount = this.rowTotal(r), note = this.chargeNoteOf(r);
           const ref = i === 0 ? doc(db, 'offlinePayments', this.newId) : doc(collection(db, 'offlinePayments'));
+          ids.push(ref.id);
           const nbAmt = this.newBillOf(r), fresh = {};
           let nb = null;
           if (nbAmt > 0) {   // the new bill on this unit's booking, paid in full by this payment
@@ -1190,6 +1202,7 @@ export default {
         }
         this.done = `${rows.length} offline payment${rows.length === 1 ? '' : 's'} submitted as ${f.status} for group ${this.groupNo(f.groupId)} (${money(this.groupTotal)}).`;
         await this.load();
+        if (f.status === 'Checked') this.autoReceiptFor(ids);   // 15 Dec 2026: one receipt for the group
       } catch (e) { this.formError = e.code === 'permission-denied' ? 'Firestore refused this. Utilities or Charges need the latest security rules (Draft 1.11 or later) published, and the Offline Payments Edit tick.' : friendlyError(e, 'save the payments'); this.showError('newErr'); }
       this.busy = false;
     },
@@ -1305,6 +1318,7 @@ export default {
           ...(linked ? [['bookingNo', f.bookingNo], ['forMonth', forMonth]] : []), ...(parts ? [['parts', this.partsText({ parts })], ['utilities', alloc.map(x => `${x.billId} ${x.amount.toFixed(2)}`).join(', ')]] : [])].filter(([, v]) => v !== '').map(([field, v]) => ({ field, old: null, new: v })) });
         await batch.commit();
         this.open = false; toast('Changes saved'); this.done = 'Offline payment submitted as ' + f.status + '.';
+        if (f.status === 'Checked') this.autoReceiptFor([ref.id]);   // 15 Dec 2026
         if (f.status === 'Unknown') this.tellOperations({ id: ref.id, amount: total, guest: f.guest.trim(), unitCode: f.unitCode, date: f.date, propertyId: f.propertyId });
         if (f.status === 'Pending') this.tellNew({ id: ref.id, amount: total, guest: f.guest.trim(), unitCode: f.unitCode, date: f.date, propertyId: f.propertyId, propertyName: prop?.name || '' }, me.name);
         await this.load();
@@ -1334,6 +1348,7 @@ export default {
           .filter(([, v]) => v !== '').map(([field, v]) => ({ field, old: null, new: v })) });
         await batch.commit();
         this.open = false; toast('Changes saved'); this.done = 'Personal payment submitted as ' + f.status + '.';
+        if (f.status === 'Checked') this.autoReceiptFor([ref.id]);   // 15 Dec 2026
         if (f.status === 'Pending') this.tellNew({ id: ref.id, amount, guest: f.guest.trim(), unitCode: '', date: f.date, propertyId: pid || null, propertyName: hq ? 'HQ' : (prop?.name || '') }, me.name);
         await this.load();
       } catch (e) { this.formError = friendlyError(e, 'save the payment'); this.showError('newErr'); }
@@ -1487,6 +1502,7 @@ export default {
     rejWho(r) {
       const m = r.isGroup ? r.members?.[0] : r;
       if (Array.isArray(m?.tenantBills) && m.tenantBills.length) return 'The tenant sees this reason under Bills on the tenant portal, and the bills can be paid again.';
+      if (Array.isArray(m?.tenantRent) && m.tenantRent.length) return 'The tenant sees this reason on the rent month under Bills on the tenant portal, and can pay again.';   // 15 Dec 2026
       if (m?.kind === 'cleaning') return 'The tenant sees this reason on their cleaning request and can pay again by QR.';
       return 'The person who submitted it is told the reason.';
     },
@@ -1512,8 +1528,12 @@ export default {
       if (ok) this.chk = null; else { c.busy = false; c.error = this.error || 'Could not save. Try again.'; }
     },
     // Saves a status change (plus any extra fields, e.g. the payment code) and sends the usual notifications. true when saved.
-    async applyStatus(r, v, extra = {}, more = []) {
-      if (r.isGroup) { let ok = true; for (const x of r.members) if ((x.status !== v || extra.remarks || extra.rejectReason) && !(v === 'Rejected' && x.status === 'Checked')) ok = (await this.applyStatus(x, v, extra, more)) && ok; return ok; }
+    async applyStatus(r, v, extra = {}, more = [], inGroup = false) {
+      if (r.isGroup) {
+        let ok = true; for (const x of r.members) if ((x.status !== v || extra.remarks || extra.rejectReason) && !(v === 'Rejected' && x.status === 'Checked')) ok = (await this.applyStatus(x, v, extra, more, true)) && ok;
+        if (v === 'Checked' && r.members.every(x => x.status === 'Checked')) this.autoReceiptFor(r.members.map(x => x.id));   // 15 Dec 2026: one for the group
+        return ok;
+      }
       const me = useSession();
       const data = { ...(v !== 'Rejected' && r.rejectReason ? { rejectReason: '' } : {}), ...extra, status: v, verifiedByName: v === 'Pending' ? '' : me.name, verifiedDate: v === 'Pending' ? '' : today() };
       if (v === 'Checked' && this.tenantBillsWaiting(r)) await this.checkTenantBills(r, data, more);
@@ -1522,6 +1542,7 @@ export default {
       if (v === 'Unknown') this.tellOperations(r);
       if (v === 'Checked') this.tellFiller(r, me);
       if (v === 'Rejected') this.tellRejected(r, me);
+      if (v === 'Checked' && !inGroup) this.autoReceiptFor([r.id]);   // 15 Dec 2026
       return true;
     },
     // 7 Dec 2026 (Khairul): a tenant's utility bill payment from the tenant portal (OwnerPortal api/_bills.js) comes in Pending
@@ -1541,7 +1562,11 @@ export default {
           if (a > 0) now[b.id] = r2((now[b.id] || 0) + a);
         }
         const bills = Object.entries(now).map(([billId, amount]) => ({ billId, amount }));
-        const upd = { ...data, parts: [{ type: 'utilities', amount: r2(r.amount), bills }], billIds: bills.map(x => x.billId), billsAt: serverTimestamp() };
+        // 15 Dec 2026: a portal payment may also pay rent months (Rental lines with forMonth) in the same transfer: those lines are
+        // kept as they are and only the Utilities part gets its bills. A utilities-only payment works as before.
+        const was = Array.isArray(r.parts) ? r.parts : [], others = was.filter(p => p?.type !== 'utilities');
+        const uAmt = others.length ? r2(was.filter(p => p?.type === 'utilities').reduce((t, p) => t + (Number(p.amount) || 0), 0)) : r2(r.amount);
+        const upd = { ...data, parts: [...others, { type: 'utilities', amount: uAmt, bills }], billIds: bills.map(x => x.billId), billsAt: serverTimestamp() };
         const batch = writeBatch(db);
         if (bills.length) await linkBills(batch, r.id, {}, now);
         batch.update(doc(db, 'offlinePayments', r.id), upd);
