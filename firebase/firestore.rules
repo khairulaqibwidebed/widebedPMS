@@ -1,4 +1,5 @@
 rules_version = '2';
+// Draft 1.63, 16 Dec 2026 (Khairul): companyProperty/{id}: company property given to staff (holds the NRIC). HR and Directors.
 // Draft 1.62, 16 Dec 2026 (Khairul): claimSuppliers/{key}: saved claim suppliers with their TIN. Any staff reads and adds;
 //   only Claims Full changes or deletes. Also: Operations may add an owner's offline payment (kind 'owner'), Pending only.
 // Draft 1.61, 14 Dec 2026 (Khairul): claimPayees/{uid}: a person's saved claim payment details (I/C and bank), theirs only.
@@ -2374,6 +2375,15 @@ service cloud.firestore {
         && newKeysOnly(['company', 'ic', 'holder', 'bank', 'account', 'updatedAt'])
         && sReq(nd().company, 100) && sReq(nd().ic, 30) && sReq(nd().holder, 120) && sReq(nd().bank, 60) && sReq(nd().account, 40);
       allow delete: if false;
+    }
+
+    // Draft 1.63: company property acknowledgement forms (see the header)
+    match /companyProperty/{id} {
+      function ok() { return newKeysOnly(['uid', 'name', 'ic', 'department', 'position', 'company', 'items', 'createdAt', 'createdBy', 'createdByName', 'updatedAt', 'updatedBy', 'updatedByName'])
+        && sReq(nd().name, 120) && lMax(nd().items, 30) && nd().updatedBy == request.auth.uid; }
+      allow read, delete: if isHR() || isDirector();
+      allow create: if (isHR() || isDirector()) && ok() && nd().createdBy == request.auth.uid;
+      allow update: if (isHR() || isDirector()) && ok();
     }
 
     // Draft 1.62: saved claim suppliers (see the header)
