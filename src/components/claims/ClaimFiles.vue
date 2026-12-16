@@ -26,11 +26,12 @@ import FileViewer from '@/components/FileViewer.vue';
 
 export default {
   components: { FileViewer },
-  props: { claimId: { type: String, required: true }, files: { type: Array, required: true }, prefix: { type: String, default: '' }, readonly: { type: Boolean, default: false } },
+  props: { claimId: { type: String, required: true }, files: { type: Array, required: true }, prefix: { type: String, default: '' }, readonly: { type: Boolean, default: false },
+    kind: { type: String, default: 'claims' }, label: { type: String, default: 'Claim' } },   // other Drive areas (16 Dec 2026: Company Property)
   emits: ['add', 'remove', 'folder', 'busy'],   // busy(+1 | -1): an upload started or finished
   data() { return { drag: false, busy: false, pct: 0, error: '' }; },
   methods: {
-    view(f) { this.$refs.viewer.open({ ...f, kind: 'claims', download: true }); },
+    view(f) { this.$refs.viewer.open({ ...f, kind: this.kind, download: true }); },
     pick(e) { const l = [...e.target.files]; e.target.value = ''; return this.send(l); },
     drop(e) { this.drag = false; return this.send([...e.dataTransfer.files]); },
     async send(list) {
@@ -40,7 +41,7 @@ export default {
         for (const [i, raw] of list.entries()) {
           if (!/^image\/|^application\/pdf$/.test(raw.type)) throw new Error(`${raw.name}: only photos and PDF files.`);
           const file = this.prefix ? new File([raw], `${this.prefix} - ${raw.name}`, { type: raw.type }) : raw;
-          const r = await uploadFile('claims', this.claimId, file, p => { this.pct = Math.round(((i + p) / list.length) * 100); }, 'Claim');
+          const r = await uploadFile(this.kind, this.claimId, file, p => { this.pct = Math.round(((i + p) / list.length) * 100); }, this.label);
           if (!r.file?.id) throw new Error('The upload did not finish. Try again.');
           this.$emit('folder', String(r));
           this.$emit('add', { id: r.file.id, name: r.file.name || file.name, url: r.file.webViewLink || String(r), mimeType: r.file.mimeType || raw.type });
@@ -51,7 +52,7 @@ export default {
     async remove(f) {
       if (!await askConfirm({ title: 'Remove this file?', message: `${f.name} will be moved to the Drive trash.`, confirmText: 'Remove', danger: true })) return;
       this.error = '';
-      try { await removeFile('claims', f.id); this.$emit('remove', f); }
+      try { await removeFile(this.kind, f.id); this.$emit('remove', f); }
       catch (e) { this.error = e.message; }
     }
   }
