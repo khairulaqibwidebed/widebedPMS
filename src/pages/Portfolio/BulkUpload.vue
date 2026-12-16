@@ -218,6 +218,7 @@ import { DEFAULT_OTA, unitIdOf } from '@/lib/engine.js';
 import { legacyRate } from '@/lib/fee-types.js';
 import { markFrom } from '@/lib/summary-data.js';
 import { ALL_MONTHS } from '@/lib/summaries.js';
+import { leaseNights } from '@/lib/lease-term.js';
 import { audit, friendlyError, loadXlsxLib, loadProperties, loadUnits } from '@/lib/finance-data.js';
 import { useSession } from '@/stores/session.js';
 import { stateFor, normState, stateOf, stateChoices, clashIn, newPropertyId, propertyFields, propertyLabel, shortState, stateTag } from '@/lib/states.js';
@@ -1113,7 +1114,7 @@ export default {
     },
     writeBooking(b, r) {
       const d = r.data, id = `offline_${r.id}`, ref = doc(db, 'offlineBookings', id), c = x => Math.round((Number(x) || 0) * 100) / 100;
-      const longTerm = d.nights >= 30;
+      const longTerm = leaseNights(d.checkIn, d.checkOut) >= 30;   // 16 Dec 2026: a whole calendar month counts as a month
       b.set(ref, { source: 'import', inquiryId: null, bookingNo: r.id, tenantId: r.tenant?.tenantId || null,
         propertyId: r.pid, propertyName: r.propertyName, unitId: r.unitId, unitCode: r.unitCode, ...stateTag(r.pid),
         arrival: d.checkIn, departure: d.checkOut, nights: d.nights, longTerm,

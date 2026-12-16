@@ -132,7 +132,7 @@
             <BookedDateField id="bIn" label="Check-in" req v-model="bk.arrival" :booked="bookedRanges" :loading="bookedLoading" :has-unit="!!bookedKeys.length" />
             <BookedDateField id="bOut" label="Check-out" req v-model="bk.departure" :booked="bookedRanges" :loading="bookedLoading" :has-unit="!!bookedKeys.length" :near="bk.arrival" />
           </div>
-          <p class="help" v-if="hasStay">{{ nights === 0 ? 'Same-day check-out (0 nights) · Daily Lease' : `${nights} night${nights === 1 ? '' : 's'} · ${leaseLabel(nights)} (${leaseHint(nights)})` }}</p>
+          <p class="help" v-if="hasStay">{{ nights === 0 ? 'Same-day check-out (0 nights) · Daily Lease' : `${nights} night${nights === 1 ? '' : 's'} · ${leaseLabel(termNights)} (${isFullMonth(bk.arrival, bk.departure) ? 'one full calendar month' : leaseHint(termNights)})` }}</p>
           <!-- 25 Nov 2026 (Khairul): a stay ending one night past a whole month or year (15 Dec - 15 Jan, a 31-day month): that night
                is in the last month at the same rent, not a 1-night month of its own (lib/booking-invoice.js monthsOf extraNight). Off by default. -->
           <label class="xu-same" v-if="longTerm && hasStay"><span class="tgl"><input type="checkbox" role="switch" v-model="bk.extraNight" aria-label="Last night is part of the month"><span class="tgl-track"></span></span>
@@ -145,7 +145,7 @@
           <h3>Rent &amp; deposit</h3>
           <!-- 20 Nov 2026 (Khairul): the 2-month deposit is worked out for Long-term leases only (365+ nights) and can be typed over;
                Monthly term and Short term: the deposit is optional -->
-          <p class="help" style="margin:0 0 10px" v-if="hasStay">{{ autoDeposit ? `${leaseLabel(nights)}: the security deposit is 2 months of rent. Type another amount to change it.` : `${leaseLabel(nights)}: a security deposit is optional.` }}</p>
+          <p class="help" style="margin:0 0 10px" v-if="hasStay">{{ autoDeposit ? `${leaseLabel(termNights)}: the security deposit is 2 months of rent. Type another amount to change it.` : `${leaseLabel(termNights)}: a security deposit is optional.` }}</p>
           <!-- 16 Nov 2026 (Khairul): grouped and compact - Booking and Rent three across, the fees as a two-column list -->
           <div class="rd-sec">Booking</div>
           <div class="rd-3">
@@ -407,7 +407,7 @@ import FormField from '@/components/FormField.vue';
 import DriveFiles from '@/components/DriveFiles.vue';
 import StepStrip from '@/components/StepStrip.vue';
 import { RENT_TERMS, rentTermLabel, termOf } from '@/lib/rent-term.js';
-import { leaseLabel, leaseTerm, LEASE_HINT } from '@/lib/lease-term.js';
+import { leaseLabel, leaseTerm, LEASE_HINT, leaseNights, isFullMonth } from '@/lib/lease-term.js';
 import FormSaved from '@/components/FormSaved.vue';
 import { idPrefix } from '@/lib/lodgment.js';
 import { loadProperties, loadUnits, audit, friendlyError } from '@/lib/finance-data.js';
@@ -568,8 +568,8 @@ export default {
     sourceOpts() { return sourceOptions(this.sources, this.bk.bookingSource); },
     isAgent() { return isAgentSource(this.sources, this.bk.bookingSource); },
     showComm() { return this.isAgent && !!this.bk.rentType; },
-    commNeeded() { return this.showComm && commissionRequired(this.bk.rentType, this.nights); },   // optional for Daily and short stays
-    commText() { return commHint(this.bk.rentType, this.nights); },
+    commNeeded() { return this.showComm && commissionRequired(this.bk.rentType, this.termNights); },   // optional for Daily and short stays
+    commText() { return commHint(this.bk.rentType, this.termNights); },
     // 14 Dec 2026: Commission included in rental. The % is the agent's for this Type of rent today; a saved booking opened
     // again keeps the % it was saved with (same agent and Type of rent).
     commOn() { return this.showComm && !!this.bk.commIncluded; },
@@ -645,16 +645,18 @@ export default {
       const { arrival: a, departure: b } = this.bk;
       return a && b ? Math.round((Date.parse(b) - Date.parse(a)) / 86400000) : 0;
     },
+    // 16 Dec 2026: the nights the lease term goes by (a whole calendar month under 30 nights, 31 Jan - 28 Feb, counts as 30)
+    termNights() { return leaseNights(this.bk.arrival, this.bk.departure); },
     // Both dates set and check-out not before check-in (a same-day check-out, 0 nights, is allowed)
     yearly() { return this.bk.rentType === 'Yearly'; },
     // The last day of a Yearly Lease (the day before check-out): 1 Jan 2027, 1 year -> 31 Dec 2027
     leaseEnd() { const d = this.bk.departure; if (!d) return ''; const t = new Date(Date.parse(d) - 864e5); return t.toISOString().slice(0, 10); },
     hasStay() { return !!(this.bk.arrival && this.bk.departure) && this.nights >= 0; },
-    longTerm() { return this.nights >= LONG_TERM_NIGHTS; },
+    longTerm() { return this.termNights >= LONG_TERM_NIGHTS; },
     isOta() { return this.bk?.payMode === 'OTA'; },   // 25 Nov 2026: paid through the booking site, receipt optional
     // 20 Nov 2026: 2 months of rent is worked out for a Long-term lease (365+ nights) only; an amount typed in the box wins.
     // Monthly term and Short term: only what is typed (empty = no deposit).
-    autoDeposit() { return leaseTerm(this.nights) === 'long'; },
+    autoDeposit() { return leaseTerm(this.termNights) === 'long'; },
     autoDepositAmt() { return this.autoDepOf(this.bk); },
     depositChanged() { return this.depChanged(this.bk); },
     deposit() { return this.depositOf(this.bk); },   // 25 Nov 2026: per unit in depositOf(u)
@@ -741,7 +743,7 @@ export default {
           ...(b.existing ? [['Existing tenant', b.existing.id]] : []), ...(b.coTenants.length ? [['Other tenants', b.coTenants.map(c => c.name || '(no name)').join(', ')]] : [])] },
         { key: 'stay', label: 'Stay', rows: [...(this.multi ? this.allUnits.map((u, i) => [`Unit ${i + 1}`, `${this.unitLabel(u)} · ${this.properties.find(p => p.id === u.propertyId)?.name || '—'}`])
           : [['Property', prop?.name || '—'], ['Unit', this.units.find(u => u.id === b.unitId)?.unitCode || d(b.unitId)]]), ['Check-in', b.arrival ? this.full(b.arrival) : '—'], ['Check-out', b.departure ? this.full(b.departure) : '—'],
-          ['Nights', this.hasStay ? (this.nights === 0 ? '0 · Same-day check-out' : `${this.nights} · ${leaseLabel(this.nights)}`) : '—'], ['Type of rent', d(rentTermLabel(b.rentType))]] },
+          ['Nights', this.hasStay ? (this.nights === 0 ? '0 · Same-day check-out' : `${this.nights} · ${leaseLabel(this.termNights)}`) : '—'], ['Type of rent', d(rentTermLabel(b.rentType))]] },
         { key: 'rent', label: 'Rent & deposit', rows: [['Booking source', d(b.bookingSource)], ['Sales person', d(this.staff.find(s => s.uid === b.salesPersonUid)?.name)], ...(this.isAgent ? [['Agent', d(this.agentOf(b.agentId)?.name)]] : []), ...(this.showComm ? this.allUnits.map((u, i) => [this.multi ? `Agent Commission, unit ${i + 1}` : 'Agent Commission', this.commOf(u) > 0 ? this.rm(this.commOf(u)) + (this.commOn ? ' (included in rental)' : '') : '—']) : []), ['Rental status', d(b.rentalStatus)],
           ...(this.multi ? this.allUnits.flatMap((u, i) => this.unitRows(u, i)).concat([[`Total for all ${this.allUnits.length} units`, this.rm(this.allTotal)]])
             : [['Rental', money(this.longTerm ? b.monthlyRent : b.rental)], ['Security deposit', this.rm(this.deposit)], ...fees,
@@ -780,7 +782,7 @@ export default {
     // 20 Nov 2026: Type of rent is now picked first (required), so the dates only fill it in when it is still empty
     nights(n) {
       if (!this.hasStay || n <= 0) return;
-      if (!this.bk.rentType) this.bk.rentType = termValue({ nights: n });
+      if (!this.bk.rentType) this.bk.rentType = termValue({ nights: n, arrival: this.bk.arrival, departure: this.bk.departure });
     },
     // Yearly Lease: the move-in moves to the 1st of its month and check-out follows the number of years
     // 20 Nov 2026 (Khairul): Yearly Lease no longer sets the dates from a month + years (setYearly kept, unused)
@@ -800,6 +802,7 @@ export default {
   beforeUnmount() { clearTimeout(this.nameTimer); clearTimeout(this.clashTimer); },
   methods: {
     leaseLabel,
+    isFullMonth,   // 16 Dec 2026: the Stay help line uses it ("one full calendar month")
     // 23 Nov 2026: a fee box's value (built-in fees keep their booking keys; custom fees are in bk.customFees)
     // 25 Nov 2026: u = the unit (bk for unit 1, an extra unit for units 2+)
     feeVal(f, u = this.bk) { return f.builtIn ? u[f.id] ?? '' : u.customFees?.[f.id] ?? ''; },
@@ -1082,7 +1085,7 @@ export default {
       b.unitId = this.units.some(u => u.id === p.unitId) ? p.unitId : '';
       const n = b.arrival && b.departure ? Math.round((Date.parse(b.departure) - Date.parse(b.arrival)) / 864e5) : 0;
       if (n > 0) b.rentType = termValue({ nights: n, arrival: b.arrival, departure: b.departure });
-      if (+p.total > 0) { if (n >= LONG_TERM_NIGHTS) b.monthlyRent = ''; else b.rental = String(Math.round(+p.total * 100) / 100); }
+      if (+p.total > 0) { if (leaseNights(b.arrival, b.departure) >= LONG_TERM_NIGHTS) b.monthlyRent = ''; else b.rental = String(Math.round(+p.total * 100) / 100); }
     },
     // 24 Nov 2026: Fill in blank details. The booking's own details win; what it has blank keeps the file's value (applyPrefill).
     async loadFill(p, overlay) {
