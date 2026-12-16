@@ -28,11 +28,11 @@ const KINDS = { 'offline-payments': 'Offline Payments', 'utility-bills': 'Utilit
   agents: 'Agent Business Cards', terminations: 'Tenancy Notices', 'agent-commissions': 'Agent Commission Payments',
   claims: 'Claims', 'claim-slips': 'Claims', 'cleaning-cash': 'Cleaning Cash Payments', 'cleaning-photos': 'Cleaning Photos', 'cleaning-reviews': 'Cleaning Reviews',
   'property-photos': 'Property Photos', applications: 'Job Applications', 'check-in': 'Check-in Guides',
-  'qc-inspections': 'QC Site Inspections' };   // qc-inspections: 14 Dec 2026 (Staff Center > QC Site Inspection PDFs, one folder per inspection)   // applications: 9 Dec 2026 (job applicants' resumes and salary slips; written by api/apply.js)   // cleaning-reviews: 8 Dec 2026 (photos tenants add to a cleaning review on the tenant portal; read only here)   // property-photos: 4 Dec 2026 (a building's photo for the owner portal, Portfolio > Properties > Overview)   // cleaning-photos: 2 Dec 2026 (optional photos of the unit after cleaning, on Mark done)   // cleaning-cash: 2 Dec 2026 (the housekeeper's photo of a cash payment, on Mark done)   // 30 Nov 2026: staff claim receipts, and Finance's proof of payment slips   // agent-commissions: 24 Nov 2026 (pay slips of agent commissions)   // agents: 20 Nov 2026 (Marketing > Agent Database); terminations: 20 Nov 2026 (the tenant's notice on an early termination)
+  'qc-inspections': 'QC Site Inspections', 'company-property': 'Company Property' };   // qc-inspections: 14 Dec 2026 (Staff Center > QC Site Inspection PDFs, one folder per inspection)   // applications: 9 Dec 2026 (job applicants' resumes and salary slips; written by api/apply.js)   // cleaning-reviews: 8 Dec 2026 (photos tenants add to a cleaning review on the tenant portal; read only here)   // property-photos: 4 Dec 2026 (a building's photo for the owner portal, Portfolio > Properties > Overview)   // cleaning-photos: 2 Dec 2026 (optional photos of the unit after cleaning, on Mark done)   // cleaning-cash: 2 Dec 2026 (the housekeeper's photo of a cash payment, on Mark done)   // 30 Nov 2026: staff claim receipts, and Finance's proof of payment slips   // agent-commissions: 24 Nov 2026 (pay slips of agent commissions)   // agents: 20 Nov 2026 (Marketing > Agent Database); terminations: 20 Nov 2026 (the tenant's notice on an early termination)
 // Which Google account an area uses: 'hr' = HR's own Drive (DRIVE_HR_SCRIPT_*), 'finance' = the Accounting Drive
 // (DRIVE_FINANCE_SCRIPT_*, 14 Dec 2026), everything else the company Drive. Until DRIVE_FINANCE_SCRIPT_URL is set, the
 // Accounting areas stay on the company Drive. KEEP IN STEP with the Owner Portal (api/_lib.js).
-const ACCOUNT = { complaints: 'hr', dcomplaints: 'hr', applications: 'hr' };
+const ACCOUNT = { complaints: 'hr', dcomplaints: 'hr', applications: 'hr', 'company-property': 'hr' };
 const FINANCE = new Set(['offline-payments', 'expenses', 'owner-payments', 'claims', 'claim-slips', 'agent-commissions']);
 // 11 Nov 2026: which complaint kind each area holds, and its ref format
 const COMPLAINT = { complaints: { kind: 'staff', ref: /^SC-\d{1,6}$/ }, dcomplaints: { kind: 'director', ref: /^DC-\d{1,6}$/ } };
@@ -513,6 +513,9 @@ export default async function handler(req, res) {
     if (b.kind === 'applications') {
       // 9 Dec 2026: applicants' files: HR and Directors only open them; nothing is uploaded or removed from the PMS
       if (b.action !== 'file' || !['hr', 'director', 'branchDirector'].includes(await roleOf(user))) throw new HttpError(403, 'Only HR and Directors can open application files.');
+    } else if (b.kind === 'company-property') {
+      // 16 Dec 2026: item photos and signed forms (they show the NRIC): HR and Directors only, for everything
+      if (!['session', 'file', 'remove'].includes(b.action) || !['hr', 'director', 'branchDirector'].includes(await roleOf(user))) throw new HttpError(403, 'Only HR and Directors can open company property files.');
     } else if (acct === 'hr') {
       // Staff complaints: nothing is removed, and the folder is named by the ref only (never the sender)
       if (!['session', 'list', 'file'].includes(b.action)) throw new HttpError(403, 'Complaint files cannot be removed.');

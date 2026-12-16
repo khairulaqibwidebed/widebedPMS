@@ -23,13 +23,32 @@
       </button>
 
       <div class="wd-group">Departments</div>
-      <button v-for="r in deptList" :key="r.key" type="button" class="wd-item" :class="{ on: isSel('role', r.key) }" @click="select('role', r.key, r.name)">
+      <button v-for="r in visibleDeptList" :key="r.key" type="button" class="wd-item" :class="{ on: isSel('role', r.key) }" @click="select('role', r.key, r.name)">
         <span class="wd-item-top"><b>{{ r.name }}</b><span v-if="r.next" class="wd-next-label">{{ `${countText(r.nextDays)} from ${shortDate(r.next)}` }}</span><span v-else class="muted">{{ r.own ? countText(r.days) : 'Default' }}</span></span>
         <span class="wd-strip">
           <span v-for="d in WEEKDAYS" :key="d" class="wd-d" :class="(r.next ? r.nextDays : r.days)[d] ? 'w' : 'r'">{{ DAY_LETTER[d] }}</span>
         </span>
       </button>
       <p class="wd-empty" v-if="!deptList.length">No departments match.</p>
+
+      <!-- 16 Dec 2026: Operations/Maintenance/Housekeeping set each person's own days individually, so a
+           department-wide "Default" row here doesn't mean anything for them; click one to pick who still needs theirs set up. -->
+      <div class="wd-group" v-if="indivDeptList.length">Set individually</div>
+      <div class="wd-indiv-item" v-for="r in indivDeptList" :key="r.key">
+        <button type="button" class="wd-indiv" :class="{ on: openIndivDept === r.key }" :disabled="!r.without" @click="toggleIndivDept(r.key)">
+          <b>{{ r.name }}</b>
+          <span class="muted">{{ r.without ? `${r.without} ${r.without === 1 ? 'person' : 'people'} without their own days` : 'Everyone has their own days' }}</span>
+          <svg v-if="r.without" class="wd-indiv-chev" viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m9 18 6-6-6-6"/></svg>
+        </button>
+        <div class="wd-indiv-pick-wrap" :class="{ open: openIndivDept === r.key }">
+          <div class="wd-indiv-pick">
+            <button type="button" class="wd-item" :class="{ on: isSel('user', p.uid) }" v-for="p in r.withoutList" :key="p.uid" @click="pickIndivPerson(r, p.uid)">
+              <span class="wd-item-top"><b>{{ p.name }}</b><span class="muted">{{ countText(p.days) }}</span></span>
+              <span class="wd-strip"><span v-for="d in WEEKDAYS" :key="d" class="wd-d" :class="p.days[d] ? 'w' : 'r'">{{ DAY_LETTER[d] }}</span></span>
+            </button>
+          </div>
+        </div>
+      </div>
 
       <div class="wd-group"><span>People with their own days</span><span>{{ peopleList.length }}</span></div>
       <button v-for="p in peopleList" :key="p.uid" type="button" class="wd-item" :class="{ on: isSel('user', p.uid) }" @click="select('user', p.uid, p.name)">
@@ -159,6 +178,10 @@ const toTime = m => `${pad(Math.floor(m / 60))}:${pad(m % 60)}`;
 const toMin = t => { const [h, m] = String(t || '').split(':').map(Number); return Number.isFinite(h) && Number.isFinite(m) ? h * 60 + m : NaN; };
 const MON = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
 const WD3 = ['', 'Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat', 'Sun'];
+// 16 Dec 2026: departments whose people each get their own working days (set per person), so the shared
+// department "Default" doesn't apply to them. Matched by name, not role key: Maintenance is a custom role
+// (lib/maintenance.js maintenanceRoleId) and a branch can rename a built-in role (Operations -> Operation).
+const INDIV_DEPT_NAMES = new Set(['operations', 'operation', 'maintenance', 'housekeeping']);
 const wdOf = key => { const d = new Date(key + 'T00:00:00Z').getUTCDay(); return d === 0 ? 7 : d; };
 const addDays = (key, n) => new Date(Date.parse(key + 'T00:00:00Z') + n * 86400000).toISOString().slice(0, 10);
 
@@ -198,7 +221,7 @@ export default {
   },
   data() {
     return {
-      WEEKDAYS, DAY_LONG, DAY_LETTER, search: '', adding: false, busy: false, access: 'ok',
+      WEEKDAYS, DAY_LONG, DAY_LETTER, search: '', adding: false, busy: false, access: 'ok', openIndivDept: '',
       sel: { kind: 'default', key: '', name: 'Everyone else' },
       from: nextMonday(this.today), draft: this.blankDraft(), week: nextMonday(addDays(this.today, -7))
     };
@@ -213,6 +236,17 @@ export default {
         const v = versionOn(sc, this.today);
         return { key, name: this.deptLabel(key) || key, own: !!(v && v.days), days: this.nowDays('role', key), next: this.nextOf(sc), nextDays: this.nextDaysOf('role', key, sc) };
       }).filter(r => !this.q || r.name.toLowerCase().includes(this.q)).sort((a, b) => a.name.localeCompare(b.name));
+    },
+    // 16 Dec 2026: Operations, Maintenance, Housekeeping give each person their own days, so the shared "Default"
+    // row is left out of the Departments list for them (visibleDeptList); indivDeptList shows a headcount instead.
+    visibleDeptList() { return this.deptList.filter(r => !this.isIndivDept(r.name)); },
+    indivDeptList() {
+      return this.deptList.filter(r => this.isIndivDept(r.name))
+        .map(r => {
+          const withoutList = this.staff.filter(s => s.role === r.key && !this.hasOwnToday(s.uid))
+            .map(s => ({ uid: s.uid, name: s.name, days: this.nowDays('user', s.uid) }));
+          return { ...r, without: withoutList.length, withoutList };
+        });
     },
     peopleList() {
       return Object.values(this.scheds).filter(x => x.kind === 'user' && x.versions.some(v => v.days && (v.from >= this.today || versionOn(x, this.today) === v)))
@@ -232,10 +266,9 @@ export default {
     followers() {
       const { kind, key } = this.sel;
       if (kind === 'user') return this.staff.filter(s => s.uid === key);
-      const ownToday = s => !!versionOn(this.scheds[`user_${s.uid}`], this.today)?.days;
       const deptToday = s => !!versionOn(this.scheds[`role_${s.role}`], this.today)?.days;
-      if (kind === 'role') return this.staff.filter(s => s.role === key && !ownToday(s));
-      return this.staff.filter(s => !ownToday(s) && !deptToday(s));
+      if (kind === 'role') return this.staff.filter(s => s.role === key && !this.hasOwnToday(s.uid));
+      return this.staff.filter(s => !this.hasOwnToday(s.uid) && !deptToday(s));
     },
     followText() {
       const { kind, key } = this.sel;
@@ -287,6 +320,8 @@ export default {
     wdOf, addDays,
     blankDraft() { return Object.fromEntries(WEEKDAYS.map(d => [d, { on: false, s: '09:00', l: '09:10', e: '18:00' }])); },
     isSel(kind, key) { return this.sel.kind === kind && this.sel.key === key; },
+    isIndivDept(name) { return INDIV_DEPT_NAMES.has(String(name || '').trim().toLowerCase()); },
+    hasOwnToday(uid) { return !!versionOn(this.scheds[`user_${uid}`], this.today)?.days; },
     shortDate(k) { return `${+k.slice(8)} ${MON[+k.slice(5, 7) - 1]}`; },
     longDate(k) { return k ? `${WD3[wdOf(k)]} ${+k.slice(8)} ${MON[+k.slice(5, 7) - 1]} ${k.slice(0, 4)}` : ''; },
     countText(days) { const n = WEEKDAYS.filter(d => days[d]).length; return `${n} day${n === 1 ? '' : 's'}`; },
@@ -301,7 +336,12 @@ export default {
     nowDays(kind, key) { return this.daysAt(kind, key, this.today); },
     // The days from the next waiting change (the sidebar shows these, tagged "3 days from 7 Dec"), or {} when none is waiting.
     nextDaysOf(kind, key, sc) { const n = this.nextOf(sc); return n ? this.daysAt(kind, key, n) : {}; },
+    // Picking a person from the open "Set individually" dropdown keeps it open, so the next one can be picked
+    // right after; selecting anything else (another department, another person) closes it.
     select(kind, key, name) {
+      const inOpenIndiv = kind === 'user' && this.openIndivDept
+        && (this.indivDeptList.find(r => r.key === this.openIndivDept)?.withoutList || []).some(p => p.uid === key);
+      if (!inOpenIndiv) this.openIndivDept = '';
       this.sel = { kind, key, name }; this.adding = false;
       const next = this.nextOf(this.scheds[schedIdOf(kind, key)]);
       this.from = next || nextMonday(this.today);
@@ -311,6 +351,11 @@ export default {
     pickPerson(uid) {
       const s = this.staff.find(x => x.uid === uid);
       if (s) this.select('user', s.uid, s.name);
+    },
+    toggleIndivDept(key) { this.openIndivDept = this.openIndivDept === key ? '' : key; },
+    pickIndivPerson(r, uid) {
+      const p = r.withoutList.find(x => x.uid === uid);
+      if (p) this.select('user', p.uid, p.name);
     },
     // Fill the table with what applies on the "Starts from" day (a waiting change on that day, if there is one).
     loadDraft() {
@@ -370,7 +415,7 @@ export default {
 .wd-search .input { width: 100%; }
 .wd-group { display: flex; justify-content: space-between; padding: 14px 16px 4px; font-size: 11px; font-weight: 600; letter-spacing: .04em; text-transform: uppercase; color: var(--muted); }
 .wd-item { display: flex; flex-direction: column; gap: 8px; width: calc(100% - 16px); margin: 0 8px; padding: 10px; border: 0; border-radius: 10px; background: none; text-align: left; cursor: pointer; font: inherit; color: inherit; }
-.wd-item:hover { background: var(--head); }
+.wd-item:hover { background: var(--accent-soft); }
 .wd-item.on { background: var(--accent-soft); box-shadow: inset 0 0 0 1px var(--accent); }
 .wd-item-top { display: flex; justify-content: space-between; align-items: center; gap: 8px; font-size: 13px; }
 .wd-strip { display: flex; gap: 4px; align-items: center; flex-wrap: wrap; }
@@ -378,11 +423,27 @@ export default {
 .wd-d.w { background: var(--accent-soft); color: var(--accent); }
 .wd-d.r { background: var(--head); color: var(--muted); text-decoration: line-through; }
 .wd-next { margin-left: 4px; font-size: 11px; }
-/* The selected card is tinted with --accent-soft, the same as a working-day chip, so chips there get a white face and an outline. */
+/* The selected card is tinted with --accent-soft, the same as a working-day chip, so chips there get a white face and an outline (hover only tints the row, so the actual selection still stands out). */
 .wd-item.on .wd-d.w { background: var(--card, #fff); box-shadow: inset 0 0 0 1px var(--accent); }
 .wd-item.on .wd-d.r { background: rgba(0, 0, 0, .05); }
 .wd-next-label { margin-left: 4px; padding: 2px 7px; border-radius: 999px; background: var(--amber-soft); color: var(--amber); font-size: 11px; font-weight: 600; white-space: nowrap; }
 .wd-empty { padding: 8px 16px; margin: 0; font-size: 13px; color: var(--muted); }
+.wd-indiv-item { margin: 0 8px; }
+.wd-indiv {
+  display: grid; grid-template-columns: auto 1fr 16px; align-items: start; column-gap: 10px;
+  width: 100%; padding: 10px; border: 0; border-radius: 10px; background: none; text-align: left;
+  cursor: pointer; font: inherit; color: inherit; font-size: 13px; transition: background .15s ease, box-shadow .15s ease;
+}
+.wd-indiv b { white-space: nowrap; padding-top: 1px; }
+.wd-indiv:hover:not(:disabled) { background: var(--accent-soft); }
+.wd-indiv.on { background: var(--accent-soft); box-shadow: inset 0 0 0 1px var(--accent); }
+.wd-indiv:disabled { cursor: default; }
+.wd-indiv-chev { justify-self: end; margin-top: 2px; color: var(--muted); transition: transform .2s ease, color .2s ease; }
+.wd-indiv.on .wd-indiv-chev { color: var(--accent); transform: rotate(90deg); }
+/* Smooth expand/collapse without JS: the 0fr/1fr row track animates height, the clipped child hides what spills past it. */
+.wd-indiv-pick-wrap { display: grid; grid-template-rows: 0fr; opacity: 0; transition: grid-template-rows .22s ease, opacity .18s ease; }
+.wd-indiv-pick-wrap.open { grid-template-rows: 1fr; opacity: 1; }
+.wd-indiv-pick { display: flex; flex-direction: column; gap: 2px; min-height: 0; overflow: hidden; padding-top: 2px; padding-bottom: 4px; }
 .wd-add { padding: 12px 16px 4px; }
 .wd-add-btn { width: 100%; justify-content: center; }
 .wd-ed-head { display: flex; flex-wrap: wrap; justify-content: space-between; align-items: flex-start; gap: 12px; padding: 18px 20px; border-bottom: 1px solid var(--border); }
