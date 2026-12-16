@@ -100,11 +100,10 @@
             <section class="ex-sec">
               <h4><i>2</i>Supplier</h4>
               <div class="grid2">
-                <div class="field"><label :for="'s' + x.key" class="req">Supplier's name</label><input class="input" :id="'s' + x.key" maxlength="120" v-model="x.supplier" placeholder="e.g. MR.D.I.Y."></div>
+                <div class="field"><label :for="'s' + x.key" class="req">Supplier's name</label><SupplierPicker :id="'s' + x.key" :model-value="x.supplier" :suppliers="suppliers" @update:model-value="v => supplierTyped(x, v)" @pick="s => supplierPicked(x, s)" /></div>
                 <div class="field"><label :for="'g' + x.key" class="req">Local or foreign</label>
                   <select class="input" :id="'g' + x.key" v-model="x.origin"><option v-for="(l, k) in ORIGINS" :key="k" :value="k">{{ l }}</option></select></div>
                 <div class="field"><label :for="'n' + x.key" class="req">Invoice or receipt no.</label><input class="input" :id="'n' + x.key" maxlength="60" v-model="x.invoiceNo"></div>
-                <div class="field"><label :for="'i' + x.key">Supplier's TIN <span class="muted">optional</span></label><input class="input" :id="'i' + x.key" maxlength="40" v-model="x.tin" placeholder="e.g. C1234567890"></div>
               </div>
             </section>
 
@@ -120,6 +119,8 @@
                     <div class="seg"><button type="button" v-for="(l, k) in UNDER" :key="k" :class="{ on: x.einvoiceUnder === k }" :aria-pressed="String(x.einvoiceUnder === k)" @click="x.einvoiceUnder = k">{{ l }}</button></div></div>
                   <div class="field"><label :for="'e' + x.key" class="req">e-Invoice date</label><DateInput :id="'e' + x.key" :max="todayIso()" v-model="x.einvoiceDate" /></div>
                 </div>
+                <div class="field"><label :for="'i' + x.key">Supplier's TIN <span class="muted">optional</span></label><input class="input" :id="'i' + x.key" maxlength="40" v-model="x.tin" placeholder="e.g. C1234567890">
+                  <div class="help">{{ tinHelp(x) }}</div></div>
               </template>
               <!-- v-show: switching to No while a file uploads must not drop it -->
               <div class="field" v-show="x.einvoice"><label class="req">e-Invoice file</label>
@@ -162,11 +163,13 @@
           </div>
         </div>
         <div class="modal-foot">
+          <button class="btn csd-open" type="button" @click="sheetFor = sel">Claim form (Excel)</button>
           <button class="btn" type="button" v-if="['submitted', 'checking'].includes(sel.status)" :disabled="busy" @click="withdraw()">Withdraw</button>
           <button class="btn btn-primary" type="button" @click="sel = null">Close</button>
         </div>
       </div>
     </div>
+    <ClaimSheetDialog v-if="sheetFor" :claim="sheetFor" @close="sheetFor = null" />
   </main>
 </template>
 
@@ -176,8 +179,11 @@
 import { createClaim, newClaimId, watchMyClaims, withdrawClaim, blankItem, itemTotal, itemError, loadPayee, savePayee, loadClaimDraft, saveClaimDraft, deleteClaimDraft, typeLabel, TYPES, STATUS, PAY_METHODS,
   COMPANIES, MAX_ITEMS, ORIGINS, UNDER, todayIso } from '@/lib/claims.js';
 import ClaimFiles from '@/components/claims/ClaimFiles.vue';
+import SupplierPicker from '@/components/claims/SupplierPicker.vue';
+import { loadSuppliers, findSupplier } from '@/lib/claim-suppliers.js';
 import ClaimLines from '@/components/claims/ClaimLines.vue';
 import ClaimSummary from '@/components/claims/ClaimSummary.vue';
+import ClaimSheetDialog from '@/components/claims/ClaimSheetDialog.vue';
 import StepStrip from '@/components/StepStrip.vue';
 import DriveFiles from '@/components/DriveFiles.vue';
 import { listFiles, removeFile, ensureFolders } from '@/lib/drive.js';
@@ -195,7 +201,7 @@ const blank = () => ({ company: COMPANIES[0], payee: { ic: '', holder: '', bank:
 const started = f => f.items.length > 1 || f.items.some(x => x.date || x.amount || x.supplier || x.description || x.receipts.length || x.einvoiceFiles.length);
 
 export default {
-  components: { StepStrip, ClaimFiles, ClaimLines, ClaimSummary, DateInput, DriveFiles, SalaryAdvance },
+  components: { StepStrip, SupplierPicker, ClaimFiles, ClaimLines, ClaimSummary, ClaimSheetDialog, DateInput, DriveFiles, SalaryAdvance },
   mixins: [liveMixin],
   // 4 Dec 2026: the New claim popup comes back after a reload or update (lib/drafts.js). Files already uploaded stay in
   // the claim's Drive folder and on their expense line.
@@ -204,9 +210,9 @@ export default {
     save() { return { newOpen: true, newId: this.newId, f: this.f, openKey: this.openKey, payOpen: this.payOpen, setup: this.setup, step: this.step, draftClaim: this.draftClaim, savedJson: this.savedJson }; },
     ready() { return !this.loading; }, sending() { return this.busy || !!this.uploading; } },
   data() { return { intern: !!me.intern, tab: !me.intern && this.$route.query.tab === 'advances' ? 'advances' : 'claims', TYPES, PAY_METHODS, COMPANIES, MAX_ITEMS, ORIGINS, UNDER,
-    myName: me.name || '', list: [], loading: true, loadErr: '', okMsg: '', newOpen: false, newId: '', f: blank(), openKey: '', payOpen: false, setup: false, step: 0, savedPayee: null, uploading: 0, draft: null, draftClaim: '', savedJson: '', draftMsg: '', draftBusy: false, unitCodes: [], err: '', busy: false, sel: null, actErr: '' }; },
+    myName: me.name || '', list: [], loading: true, loadErr: '', okMsg: '', newOpen: false, newId: '', f: blank(), openKey: '', payOpen: false, setup: false, step: 0, savedPayee: null, uploading: 0, draft: null, draftClaim: '', savedJson: '', draftMsg: '', draftBusy: false, unitCodes: [], suppliers: [], err: '', busy: false, sel: null, sheetFor: null, actErr: '' }; },
   watch: { '$route.query.tab'(t) { if (this.$route.path === '/Claims') this.tab = !this.intern && t === 'advances' ? 'advances' : 'claims'; },
-    newOpen(open) { if (open) this.loadUnitCodes(); } },
+    newOpen(open) { if (open) { this.loadUnitCodes(); this.loadSupplierList(); } } },
   computed: {
     payeeFull() { return ['ic', 'holder', 'bank', 'account'].every(k => String(this.f.payee[k] || '').trim()); },
     // The two stages of a first claim (components/StepStrip.vue, lib/steps.js)
@@ -304,6 +310,24 @@ export default {
         this.unitCodes = [...new Set(all.flat().map(u => u.unitCode).filter(Boolean))];
       } catch (e) { console.warn('Unit list not loaded:', e); }
     },
+    // Saved suppliers (lib/claim-suppliers.js). If they can't load, the name is simply typed.
+    async loadSupplierList() {
+      try { this.suppliers = await loadSuppliers(); }
+      catch (e) { console.warn('Supplier list not loaded:', e); }
+    },
+    supplierPicked(x, s) { x.supplier = s.name; x.origin = s.origin; x.tin = s.tin; },
+    // A TIN filled from the list leaves with its supplier; a name that matches a saved one brings its TIN
+    supplierTyped(x, name) {
+      const was = findSupplier(this.suppliers, x.supplier), now = findSupplier(this.suppliers, name);
+      x.supplier = name;
+      if (was && now?.id !== was.id && x.tin === was.tin) x.tin = '';
+      if (now && !x.tin) { x.tin = now.tin; x.origin = now.origin; }
+    },
+    tinHelp(x) {
+      const s = findSupplier(this.suppliers, x.supplier), tin = String(x.tin || '').trim();
+      if (!s) return 'With a TIN, this supplier is saved for next time when you send the claim.';
+      return tin === s.tin ? 'From the supplier list.' : `The saved TIN for this supplier is ${s.tin}. Finance can change it.`;
+    },
     summary(x) {
       const n = (l, t) => (l.length ? `${t} ${l.length}` : '');
       return [x.date ? dmy(x.date) : '', x.description, x.unit, n(x.receipts, 'receipt'), x.einvoice ? n(x.einvoiceFiles, 'e-Invoice') : ''].filter(Boolean).join(' · ');
@@ -370,6 +394,7 @@ export default {
 </script>
 
 <style scoped>
+.modal-foot .csd-open { margin-right: auto; }   /* 15 Dec 2026: Claim form (Excel) sits on the left */
 .head-r { display: flex; align-items: center; gap: 12px; }
 .grid2 { display: grid; grid-template-columns: 1fr 1fr; gap: 0 16px; }
 @media (max-width: 640px) { .grid2 { grid-template-columns: minmax(0, 1fr); } }

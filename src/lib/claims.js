@@ -19,6 +19,7 @@ import { db } from '@/lib/firebase.js';
 import { collection, doc, getDoc, setDoc, deleteDoc, query, where, writeBatch, runTransaction, serverTimestamp, Timestamp } from 'firebase/firestore';
 import { audit } from '@/lib/finance-data.js';
 import { listen } from '@/lib/use-live.js';
+import { rememberSuppliers } from '@/lib/claim-suppliers.js';
 import { notifyGroup, notifyUser } from '@/services/notificationService';
 
 export const TYPES = { transport: 'Transport / parking', medical: 'Medical', meals: 'Meals', entertainment: 'Client entertainment', supplies: 'Office supplies', other: 'Other' };
@@ -108,7 +109,7 @@ export function itemError(x) {
 const cleanItem = x => ({ date: x.date, supplier: short(x.supplier, 120), origin: x.origin, invoiceNo: short(x.invoiceNo, 60),
   description: short(x.description, 300), unit: short(x.unit, 40), cost: money(x.cost),
   purpose: short(x.purpose, 300), amount: money(x.amount), einvoice: !!x.einvoice, einvoiceUnder: x.einvoice ? x.einvoiceUnder : '',
-  einvoiceDate: x.einvoice ? x.einvoiceDate : '', tin: short(x.tin, 40), receipts: x.receipts.map(fileRef),
+  einvoiceDate: x.einvoice ? x.einvoiceDate : '', tin: x.einvoice ? short(x.tin, 40) : '', receipts: x.receipts.map(fileRef),
   einvoiceFiles: x.einvoice ? x.einvoiceFiles.map(fileRef) : [] });
 
 // ---- Saved payment details: typed once, filled into every new claim
@@ -164,6 +165,7 @@ export async function createClaim(me, id, { company, payee, items, receiptsLink 
     audit(tx, me, { action: 'claim.create', entity: `claims/${id}`, changes: [{ field: 'ref', old: null, new: no }] });
     return no;
   });
+  rememberSuppliers(me, lines);   // best effort, the claim is already sent
   const c = { id, uid: me.user.uid };
   if (status === 'submitted') tellRole('director', c, `New claim ${no}`, `${me.name || 'A staff member'} sent a claim. Open it to approve.`);
   else tellRole('finance', c, `New claim ${no}`, `${me.name || 'A staff member'} sent a claim. Open it to check.`);
