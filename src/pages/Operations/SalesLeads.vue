@@ -251,6 +251,8 @@
             <!-- 20 Nov 2026: the note typed in Log inquiry, read-only -->
             <div class="lead-note"><span>Note</span><p>{{ leadNote(lead) || '—' }}</p></div>
             <button class="btn" style="width:100%;margin-top:12px" @click="histOpen = true">{{ `History (${lead.history.length})` }}</button>
+            <!-- 16 Dec 2026: the website conversation Shortzy saved with a Website chat lead (offlineInquiries/{id}/private/chat) -->
+            <button class="btn" style="width:100%;margin-top:8px" v-if="lead.chat && lead.chat.length" @click="chatOpen = true">{{ `Website chat (${lead.chat.length})` }}</button>
             <!-- 30 Nov 2026 (Khairul): Directors delete a lead that has no booking (rules Draft 1.27) -->
             <button class="btn btn-danger" style="width:100%;margin-top:8px" v-if="canDelete(lead)" @click="deleteLead()" :disabled="busy">Delete inquiry</button>
           </section>
@@ -267,6 +269,27 @@
           </template>
         </div>
         <div class="modal-foot"><button class="btn" @click="histOpen = false">Close</button></div>
+      </div>
+    </div>
+
+    <div class="modal-back" v-if="chatOpen && lead" @click.self="chatOpen = false" v-esc="() => { chatOpen = false }">
+      <div class="modal" role="dialog" aria-label="Website chat" style="max-width:560px;width:calc(100% - 32px)">
+        <h2>{{ `${lead.id} · Website chat` }}</h2>
+        <p class="help" v-if="lead.chatSite">{{ `The visitor chatted with Shortzy on ${lead.chatSite}.` }}</p>
+        <div class="chatlog" style="max-height:60vh;overflow:auto">
+          <!-- 16 Dec 2026: each message shown properly: bold, bullets, listing cards, tap buttons and form answers (no v-html) -->
+          <div v-for="(m, i) in lead.chat" :key="i" :class="['cm', m.from === 'Visitor' ? 'me' : 'bot']">
+            <small>{{ `${m.from}${m.at ? ' · ' + stamp(m.at) : ''}` }}</small>
+            <template v-for="(bk, j) in chatBlocks(m)" :key="j">
+              <dl class="cm-kv" v-if="bk.k === 'kv'"><template v-for="(r, n) in bk.rows" :key="n"><dt>{{ r[0] }}</dt><dd>{{ r[1] }}</dd></template></dl>
+              <a class="cm-card" v-else-if="bk.k === 'card' && bk.url" :href="bk.url" target="_blank" rel="noopener noreferrer"><b>{{ bk.name }}</b><span v-if="bk.price">{{ bk.price }}</span><small>{{ bk.host }}</small></a>
+              <div class="cm-card" v-else-if="bk.k === 'card'"><b>{{ bk.name }}</b><span v-if="bk.price">{{ bk.price }}</span></div>
+              <div class="cm-chips" v-else-if="bk.k === 'chips'"><span class="cm-chips-label">{{ bk.label }}</span><span class="cm-chip" v-for="(c, n) in bk.items" :key="n">{{ c }}</span></div>
+              <p :class="['cm-line', bk.k === 'li' ? 'li' : '']" v-else-if="bk.k === 'p' || bk.k === 'li'"><template v-for="(t, n) in bk.parts" :key="n"><b v-if="t.b">{{ t.t }}</b><a v-else-if="t.url" :href="t.url" target="_blank" rel="noopener noreferrer">{{ t.t }}</a><template v-else>{{ t.t }}</template></template></p>
+            </template>
+          </div>
+        </div>
+        <div class="modal-foot"><button class="btn" @click="chatOpen = false">Close</button></div>
       </div>
     </div>
   </main>
@@ -342,7 +365,7 @@ export default {
   },
   data() {
     return {
-      nextOpen: false, histOpen: false, STATUS, FILTERS, SOURCES, PICKABLE,
+      nextOpen: false, histOpen: false, chatOpen: false, STATUS, FILTERS, SOURCES, PICKABLE,
       leads: [], staff: [], properties: [], tenant: null, booking: null, tenantStays: 0, known: null,
       view: 'list', lead: null, newOpen: false, newStart: '', filter: 'all', search: '', okMsg: '', formError: '', error: '', loading: true, busy: false,
       form: {}, upd: {}, ezeeAdd: '', editing: false, edit: {}
@@ -484,6 +507,13 @@ export default {
       const ld = this.toLead(id, snap.data());
       const see = this.canSeeContact(ld);
       if (see) Object.assign(ld, await privateOf(ref));
+      // 16 Dec 2026: a Website chat lead keeps the conversation in private/chat (same readers as the contact details).
+      if (see && ld.source === 'Website chat') {
+        const c = await getDoc(doc(ref, 'private', 'chat')).catch(() => null);
+        const cd = c?.exists() ? c.data() : {};
+        ld.chat = Array.isArray(cd.messages) ? cd.messages : [];
+        ld.chatSite = cd.website || ld.website || '';
+      }
       const [t, b] = await Promise.all([
         ld.tenantId ? getDoc(doc(db, 'tenants', ld.tenantId)).catch(() => null) : null,
         ld.bookingId ? getDoc(doc(db, 'offlineBookings', ld.bookingId)).catch(() => null) : null
@@ -505,6 +535,33 @@ export default {
     short(iso) { if (!iso) return ''; const [, m, dd] = iso.slice(0, 10).split('-'); return `${+dd} ${MON[+m - 1]}`; },
     full(iso) { return iso ? `${this.short(iso)} ${iso.slice(0, 4)}` : ''; },
     stamp(iso) { return iso ? `${this.short(iso)}, ${iso.slice(11, 16)}` : ''; },
+    // 16 Dec 2026: a saved website-chat message as blocks to show (Shortzy's chat box writes cards as
+    // "Card: Name (from RM 140 / night) https://…", tap buttons as "(Buttons: A · B)" and forms as "(Form: A, B)").
+    chatBlocks(m) {
+      const text = String(m?.text || '').replace(/\r/g, '');
+      const lines = text.split('\n').map(l => l.trim());
+      const filled = lines.filter(Boolean);
+      // A visitor's form answers ("Area: KLCC" on every line) become a small list.
+      if (m?.from === 'Visitor' && filled.length >= 2 && filled.every(l => /^[^:]{1,40}:\s+\S/.test(l)))
+        return [{ k: 'kv', rows: filled.map(l => { const at = l.indexOf(':'); return [l.slice(0, at).trim(), l.slice(at + 1).trim()]; }) }];
+      const inline = l => l.split(/(\*\*[^*]+\*\*|https?:\/\/[^\s)]+)/).filter(Boolean).map(t =>
+        /^\*\*[^*]+\*\*$/.test(t) ? { b: true, t: t.slice(2, -2) } : /^https?:\/\//.test(t) ? { url: t, t } : { t: t.replace(/\*\*/g, '') });
+      const out = [];
+      for (const l of lines) {
+        if (!l) continue;
+        let x;
+        if ((x = /^Card:\s*(.+?)(?:\s*\((from [^)]*|RM [^)]*)\))?(?:\s+(https?:\/\/\S+))?\s*$/i.exec(l))) {
+          let host = '';
+          try { host = x[3] ? new URL(x[3]).hostname.replace(/^www\./, '') : ''; } catch (e) { host = ''; }
+          out.push({ k: 'card', name: x[1], price: x[2] || '', url: x[3] || '', host });
+        } else if ((x = /^\((Buttons|Form):\s*(.*)\)$/i.exec(l))) {
+          const items = x[2].split(/\s+·\s+|,\s+/).map(v => v.trim()).filter(v => v && !/^next$/i.test(v));
+          out.push({ k: 'chips', label: /^buttons$/i.test(x[1]) || !items.length ? 'Buttons shown' : 'Form shown', items });
+        } else if (/^[*•-]\s+/.test(l)) out.push({ k: 'li', parts: inline(l.replace(/^[*•-]\s+/, '')) });
+        else out.push({ k: 'p', parts: inline(l) });
+      }
+      return out;
+    },
     rm(v) { return 'RM ' + (+v || 0).toLocaleString('en-MY', { minimumFractionDigits: 2, maximumFractionDigits: 2 }); },
     canSeeContact(ld) { return CONTACT_ALL.includes(me.role) || me.role === 'operations' || ld.loggedByUid === me.user.uid || ld.assignedToUid === me.user.uid; },
     canEdit(ld) { return this.canSeeContact(ld) && (!this.tenant || CONTACT_ALL.includes(me.role)); },
@@ -771,6 +828,26 @@ export default {
     .hist { display: grid; gap: 10px; }
     .hist div { font-size: 13px; border-left: 2px solid var(--line); padding-left: 10px; }
     .hist small { display: block; color: var(--muted); font-size: 11px; }
+    .chatlog { display: flex; flex-direction: column; gap: 10px; }
+    .chatlog .cm { max-width: 85%; font-size: 13px; line-height: 1.5; padding: 8px 12px; border-radius: 12px; white-space: pre-wrap; word-break: break-word; }
+    .chatlog .cm.bot { align-self: flex-start; background: var(--surface-2, #f1f4f6); }
+    .chatlog .cm.me { align-self: flex-end; background: var(--accent-soft); }
+    .chatlog small { display: block; color: var(--muted); font-size: 11px; margin-bottom: 2px; }
+    .chatlog .cm { white-space: normal; display: flex; flex-direction: column; gap: 6px; }
+    .chatlog .cm-line { margin: 0; }
+    .chatlog .cm-line.li { position: relative; padding-left: 14px; }
+    .chatlog .cm-line.li::before { content: '•'; position: absolute; left: 2px; color: var(--muted); }
+    .chatlog .cm-line a { word-break: break-all; }
+    .chatlog .cm-kv { display: grid; grid-template-columns: auto 1fr; gap: 2px 10px; margin: 0; }
+    .chatlog .cm-kv dt { color: var(--muted); }
+    .chatlog .cm-kv dd { margin: 0; font-weight: 500; }
+    .chatlog .cm-card { display: flex; flex-direction: column; gap: 1px; padding: 8px 10px; border: 1px solid var(--line); border-radius: 10px; background: var(--surface, #fff); color: inherit; text-decoration: none; }
+    .chatlog a.cm-card:hover { border-color: var(--accent); }
+    .chatlog .cm-card span { font-size: 12px; }
+    .chatlog .cm-card small { margin: 0; }
+    .chatlog .cm-chips { display: flex; flex-wrap: wrap; align-items: center; gap: 4px; }
+    .chatlog .cm-chips-label { width: 100%; font-size: 11px; color: var(--muted); }
+    .chatlog .cm-chip { font-size: 12px; padding: 2px 9px; border: 1px solid var(--line); border-radius: 999px; background: var(--surface, #fff); }
     .page-note { color: var(--muted); font-size: 12px; margin-top: 14px; }
     .masked { color: var(--muted); }
     .ten-id { font-size: 11px; color: var(--muted); }
