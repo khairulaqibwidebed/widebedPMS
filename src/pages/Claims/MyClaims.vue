@@ -23,16 +23,16 @@
       <Paged :items="list" v-slot="{ pageRows }">
         <div class="table-wrap">
           <table class="table">
-            <thead><tr><th>Ref</th><th>Date spent</th><th>For</th><th class="num">Amount</th><th>Status</th><th></th></tr></thead>
+            <thead><tr><th>Ref</th><th>Date spent</th><th>Date added</th><th>For</th><th class="num">Amount</th><th>Status</th><th></th></tr></thead>
             <tbody>
               <tr class="clickable" v-for="c in pageRows" :key="c.id" @click="sel = c; actErr = ''">
-                <td>{{ c.ref }}</td><td>{{ dmy(c.date) }}</td><td>{{ typeLabel(c) }}</td>
+                <td>{{ c.ref }}</td><td>{{ dmy(c.date) }}</td><td style="white-space:nowrap">{{ addedAt(c) }}</td><td>{{ typeLabel(c) }}</td>
                 <td class="num">{{ rm(c.amount) }}</td>
                 <td><span class="pill" :class="st(c)[2]">{{ st(c)[1] }}</span></td>
                 <td class="num"><button class="editlink" @click.stop="sel = c; actErr = ''">Open</button></td>
               </tr>
-              <SkeletonRows v-if="loading && !list.length" table :cols="6" />
-              <tr v-show="!loading && !list.length"><td colspan="6" class="muted">You haven't sent a claim yet.</td></tr>
+              <SkeletonRows v-if="loading && !list.length" table :cols="7" />
+              <tr v-show="!loading && !list.length"><td colspan="7" class="muted">You haven't sent a claim yet.</td></tr>
             </tbody>
           </table>
         </div>
@@ -176,7 +176,7 @@
 <script>
 // Staff: send a claim with receipts, follow it to Paid. The Director approves, Finance checks and pays (Finance > Claims).
 // Data shape and flow: lib/claims.js.
-import { createClaim, newClaimId, watchMyClaims, withdrawClaim, blankItem, itemTotal, itemError, loadPayee, savePayee, loadClaimDraft, saveClaimDraft, deleteClaimDraft, typeLabel, TYPES, STATUS, PAY_METHODS,
+import { createClaim, newClaimId, watchMyClaims, withdrawClaim, blankItem, itemTotal, itemError, loadPayee, savePayee, loadClaimDraft, saveClaimDraft, deleteClaimDraft, typeLabel, statusOf, addedAt, TYPES, STATUS, PAY_METHODS,
   COMPANIES, MAX_ITEMS, ORIGINS, UNDER, todayIso } from '@/lib/claims.js';
 import ClaimFiles from '@/components/claims/ClaimFiles.vue';
 import SupplierPicker from '@/components/claims/SupplierPicker.vue';
@@ -235,7 +235,8 @@ export default {
     rm, dmy, todayIso,
     // The tab is kept in the address (?tab=advances) so a refresh or a notification lands on it
     go(t) { this.tab = t; this.$router.replace({ query: t === 'advances' ? { tab: t } : {} }); },
-    st(c) { return STATUS[c.status] || STATUS.submitted; },
+    st(c) { return statusOf(c); },
+    addedAt,
     typeLabel, itemTotal,
     // The bank details, I/C and company are the saved ones (else the last claim's), so they are typed once
     async openNew() {

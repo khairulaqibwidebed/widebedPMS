@@ -28,28 +28,28 @@
 
     <section class="card" v-show="tab === 'claims'">
       <div class="card-head"><h2>All claims</h2>
-        <span class="help">{{ `Waiting for Director: ${count('submitted')} · To check and pay: ${count('checking')} · Paid: ${count('paid')}` }}</span></div>
+        <span class="help">{{ `Waiting for Director: ${count('submitted')} · New: ${count('checking')} · Pending: ${count('pending')} · Paid: ${count('paid')}` }}</span></div>
       <Paged :items="shown" v-slot="{ pageRows }">
         <div class="table-wrap">
           <table class="table">
-            <thead><tr><th class="pick"><label><input type="checkbox" aria-label="Select all claims in this list" :checked="allPicked" :indeterminate="!allPicked && shown.some(c => isPicked(c))" @change="pickAll($event.target.checked)"></label></th><th>Ref</th><th>Staff</th><th>Date spent</th><th>For</th><th class="num">Amount</th><th>Status</th><th></th></tr></thead>
+            <thead><tr><th class="pick"><label><input type="checkbox" aria-label="Select all claims in this list" :checked="allPicked" :indeterminate="!allPicked && shown.some(c => isPicked(c))" @change="pickAll($event.target.checked)"></label></th><th>Ref</th><th>Staff</th><th>Date spent</th><th>Date added</th><th>For</th><th class="num">Amount</th><th>Status</th><th></th></tr></thead>
             <tbody>
               <tr class="clickable m-row" v-for="c in pageRows" :key="c.id" @click="open(c)">
                 <td class="pick" @click.stop><label><input type="checkbox" :aria-label="'Select ' + c.ref" :value="c.id" v-model="picked"></label></td>
-                <td>{{ c.ref }}</td><td>{{ c.name }}</td><td>{{ dmy(c.date) }}</td><td>{{ typeLabel(c) }}</td>
+                <td>{{ c.ref }}</td><td>{{ c.name }}</td><td>{{ dmy(c.date) }}</td><td style="white-space:nowrap">{{ addedAt(c) }}</td><td>{{ typeLabel(c) }}</td>
                 <td class="num">{{ rm(c.amount) }}</td>
                 <td><span class="pill" :class="st(c)[2]">{{ st(c)[0] }}</span></td>
                 <td class="num"><button class="editlink" @click.stop="open(c)">Open</button></td>
                 <!-- 3 Dec 2026 (Khairul): phone card -->
                 <td class="ct-m"><div class="mc-body">
                   <div class="mc-top"><label class="mc-pick" @click.stop><input type="checkbox" :aria-label="'Select ' + c.ref" :value="c.id" v-model="picked"></label><span class="mc-title">{{ c.name }}</span><span class="mc-tags"><span class="pill" :class="st(c)[2]">{{ st(c)[0] }}</span></span></div>
-                  <div class="mc-sub">{{ `${c.ref} · ${typeLabel(c)} · spent ${dmy(c.date)}` }}</div>
+                  <div class="mc-sub">{{ `${c.ref} · ${typeLabel(c)} · spent ${dmy(c.date)} · added ${addedAt(c)}` }}</div>
                   <div class="mc-sub cl-m-desc" v-if="c.description">{{ c.description }}</div>
                   <div class="mc-line"><span>Amount</span><b>{{ rm(c.amount) }}</b></div>
                 </div></td>
               </tr>
-              <SkeletonRows v-if="loading && !list.length" table :cols="8" />
-              <tr v-show="!loading && !shown.length"><td colspan="8" class="muted">{{ filtered ? 'No claims match the search or filters.' : 'Nothing here.' }}</td></tr>
+              <SkeletonRows v-if="loading && !list.length" table :cols="9" />
+              <tr v-show="!loading && !shown.length"><td colspan="9" class="muted">{{ filtered ? 'No claims match the search or filters.' : 'Nothing here.' }}</td></tr>
             </tbody>
           </table>
         </div>
@@ -62,8 +62,8 @@
           <span v-if="pickedDead">{{ `Includes ${pickedDead} rejected or withdrawn` }}</span>
           <span v-if="zipNote" role="status">{{ zipNote }}</span>
         </div>
-        <button class="btn" type="button" :disabled="zipping" @click="picked = []; zipNote = ''">Clear</button>
-        <button class="btn" type="button" :disabled="zipping" @click="downloadAttachments()">{{ zipping || 'Download attachments' }}</button>
+        <button class="btn" type="button" :disabled="!!zipping" @click="picked = []; zipNote = ''">Clear</button>
+        <button class="btn" type="button" :disabled="!!zipping" @click="downloadAttachments()">{{ zipping || 'Download attachments' }}</button>
         <button class="btn btn-primary" type="button" @click="sheetFor = pickedList">Claim form (Excel)</button>
       </div>
     </section>
@@ -128,7 +128,7 @@
 <script>
 // Claims, Finance side (30 Nov 2026). Directors approve at "Waiting for Director"; Finance (Claims Full) checks, pays and attaches the
 // proof of payment slip at "To check and pay". Everyone with the Claims tick can read all claims. Data shape and flow: lib/claims.js.
-import { watchAllClaims, approveClaim, rejectClaim, payClaim, getClaimSettings, saveClaimSettings, claimTypes, claimMonths, typeLabel, TYPES, STATUS, PAY_METHODS, todayIso } from '@/lib/claims.js';
+import { watchAllClaims, approveClaim, rejectClaim, payClaim, getClaimSettings, saveClaimSettings, claimTypes, claimMonths, typeLabel, markSeen, statusOf, statusKey, addedAt, TYPES, STATUS, PAY_METHODS, todayIso } from '@/lib/claims.js';
 import DriveFiles from '@/components/DriveFiles.vue';
 import ClaimLines from '@/components/claims/ClaimLines.vue';
 import ClaimSummary from '@/components/claims/ClaimSummary.vue';
@@ -188,7 +188,7 @@ export default {
     // 1 Dec 2026: search (ref, staff, description) and filters by status, type and month spent.
     shown() {
       const q = this.search.trim().toLowerCase(), rank = s => ({ submitted: 0, checking: 1 }[s] ?? 2);
-      return this.list.filter(c => (this.fStatus === 'all' || c.status === this.fStatus) && (this.fType === 'all' || claimTypes(c).includes(this.fType))
+      return this.list.filter(c => (this.fStatus === 'all' || statusKey(c) === this.fStatus) && (this.fType === 'all' || claimTypes(c).includes(this.fType))
           && (this.fMonth === 'all' || claimMonths(c).includes(this.fMonth))
           // A number only ("2", "0002") searches the ref; descriptions often hold numbers too and gave false matches
           && (!q || (/^\d+$/.test(q) ? String(c.ref || '').toLowerCase().includes(q)
@@ -201,7 +201,7 @@ export default {
     pickedDead() { return this.pickedList.filter(c => c.status === 'rejected' || c.status === 'withdrawn').length; },
     allPicked() { return !!this.shown.length && this.shown.every(c => this.isPicked(c)); },
     filtered() { return !!this.search.trim() || this.fStatus !== 'all' || this.fType !== 'all' || this.fMonth !== 'all'; },
-    statusOpts() { return [{ value: 'all', label: 'All statuses' }, ...Object.entries(STATUS).map(([k, v]) => ({ value: k, label: v[0] }))]; },
+    statusOpts() { return [{ value: 'all', label: 'All statuses' }, ...[['submitted', 'Waiting for Director'], ['checking', 'New'], ['pending', 'Pending'], ['paid', 'Paid'], ['rejected', 'Rejected'], ['withdrawn', 'Withdrawn']].map(([value, label]) => ({ value, label }))]; },
     typeOpts() { return [{ value: 'all', label: 'All types' }, ...Object.entries(TYPES).map(([k, l]) => ({ value: k, label: l }))]; },
     // Months that have claims, newest first, e.g. "Dec 2026"
     monthOpts() {
@@ -223,11 +223,11 @@ export default {
     }, e => { this.loadErr = e.friendly || friendlyError(e, 'load the claims'); this.loading = false; }));
   },
   methods: {
-    rm, dmy, typeLabel,
+    rm, dmy, typeLabel, addedAt,
     go(t) { this.tab = t; this.$router.replace({ query: t === 'suppliers' ? { tab: t } : {} }); },
-    count(s) { return this.list.filter(c => c.status === s).length; },
+    count(s) { return this.list.filter(c => statusKey(c) === s).length; },
     clearFilters() { this.search = ''; this.fStatus = 'all'; this.fType = 'all'; this.fMonth = 'all'; },
-    st(c) { return STATUS[c.status] || STATUS.submitted; },
+    st(c) { return statusOf(c); },
     isPicked(c) { return this.picked.includes(c.id); },
     // Everything in the list as filtered now, all pages
     pickAll(on) {
@@ -244,7 +244,10 @@ export default {
       } catch (e) { this.zipNote = `The zip could not be made: ${e.message || e}`; }
       this.zipping = '';
     },
-    open(c) { this.sel = c; this.actErr = ''; this.pay = blankPay(); this.rejecting = false; this.reason = ''; },
+    open(c) {
+      // 18 Dec 2026: Finance's first look turns New into Pending (best effort; a Director just looking does not count)
+      if (this.canPay && c.status === 'checking' && !c.financeSeenAt) markSeen(me, c).catch(e => console.warn('Could not mark the claim as seen:', e));
+      this.sel = c; this.actErr = ''; this.pay = blankPay(); this.rejecting = false; this.reason = ''; },
     async run(fn, done) {
       this.busy = true; this.actErr = '';
       try { await fn(); this.okMsg = done; this.sel = null; }

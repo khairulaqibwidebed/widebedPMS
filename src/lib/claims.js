@@ -16,7 +16,7 @@
 // claimPayees/{uid} { company, ic, holder, bank, account, updatedAt }   the person's saved payment details, theirs only (Draft 1.61)
 // config/claims { directorApproval, limits? }   limits is left for later (a per-type cap); not used yet.
 import { db } from '@/lib/firebase.js';
-import { collection, doc, getDoc, setDoc, deleteDoc, query, where, writeBatch, runTransaction, serverTimestamp, Timestamp } from 'firebase/firestore';
+import { collection, doc, getDoc, setDoc, updateDoc, deleteDoc, query, where, writeBatch, runTransaction, serverTimestamp, Timestamp } from 'firebase/firestore';
 import { audit } from '@/lib/finance-data.js';
 import { listen } from '@/lib/use-live.js';
 import { rememberSuppliers } from '@/lib/claim-suppliers.js';
@@ -27,10 +27,23 @@ export const PAY_METHODS = { bank: 'Bank transfer', tng: "Touch 'n Go", cash: 'C
 // [label for Finance and the Director, label for the staff member, pill colour]
 export const STATUS = {
   submitted: ['Waiting for Director', 'Waiting for Director', 'amber'],
-  checking: ['Waiting for Finance', 'Approved, Finance is checking', 'blue'],
+  checking: ['New', 'Sent', 'blue'],   // 18 Dec 2026: becomes Pending once Finance has opened it (see statusOf)
   paid: ['Paid', 'Paid', 'green'],
   rejected: ['Rejected', 'Not approved', 'red'],
   withdrawn: ['Withdrawn', 'Withdrawn', 'grey']
+};
+// 18 Dec 2026 (Khairul): Finance sees New > Pending > Paid, the staff member Sent > Pending > Paid. A claim at 'checking' turns Pending
+// when someone with the Claims Full tick first opens it (financeSeenAt, set by markSeen). Same shape as STATUS.
+export const isPending = c => c.status === 'checking' && !!c.financeSeenAt;
+export const statusOf = c => (isPending(c) ? ['Pending', 'Pending', 'amber'] : STATUS[c.status] || STATUS.submitted);
+// Filter key for Finance's status box
+export const statusKey = c => (isPending(c) ? 'pending' : c.status);
+// When the claim was sent, in Malaysia time, e.g. "18/12/2026 14:30"
+export const addedAt = c => {
+  const d = c.createdAt?.toDate ? c.createdAt.toDate() : null;
+  if (!d) return '';
+  const p = Object.fromEntries(new Intl.DateTimeFormat('en-GB', { timeZone: 'Asia/Kuala_Lumpur', day: '2-digit', month: '2-digit', year: 'numeric', hour: '2-digit', minute: '2-digit', hour12: false }).formatToParts(d).map(x => [x.type, x.value]));
+  return `${p.day}/${p.month}/${p.year} ${p.hour === '24' ? '00' : p.hour}:${p.minute}`;
 };
 export const STEP = { submitted: 'Submitted', approved: 'Approved by Director', paid: 'Paid', rejected: 'Rejected', withdrawn: 'Withdrawn' };
 const TEXT_MAX = 1000;
@@ -185,6 +198,12 @@ export async function withdrawClaim(me, c) {
   await move(me, c, 'withdrawn', 'withdrawn', { withdrawnAt: serverTimestamp() }).commit();
   // 9 Dec 2026: whoever was going to act on it next is told
   tellRole(c.status === 'submitted' ? 'director' : 'finance', c, `Claim ${c.ref} was withdrawn`, `${me.name || 'The staff member'} withdrew it. Nothing more to do.`);
+}
+
+// ---- Finance: first look. Best effort, only once, only at 'checking'; the claim's status and history do not change.
+export async function markSeen(me, c) {
+  if (c.status !== 'checking' || c.financeSeenAt) return;
+  await updateDoc(doc(db, 'claims', c.id), { financeSeenAt: serverTimestamp(), financeSeenBy: me.user.uid, financeSeenByName: me.name || '' });
 }
 
 // ---- Director
