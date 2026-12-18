@@ -194,6 +194,9 @@ button { font: inherit; cursor: pointer; -webkit-tap-highlight-color: transparen
 .row > span:first-child { flex-shrink: 0; max-width: 50%; }
 .row .neg { color: var(--red); }
 .row .pos { color: var(--green); }
+/* Director move-in / move-out rows (18 Dec 2026): status stacks on the right so it stays inside the card */
+.row.move-row > span:first-child { flex: 1 1 0; min-width: 0; max-width: none; }
+.row .r.move-r { display: grid; justify-items: end; gap: 0.1875rem; }
 .empty { color: var(--muted); font-size: 0.8125rem; padding: 0.5rem 0; }
 .pill { min-width: 1.75rem; text-align: center; font-size: 0.75rem; font-weight: 600; padding: 0.125rem 0.5rem; border-radius: 62.4375rem; }
 .pill.blue { background: var(--blue-soft); color: var(--blue); }

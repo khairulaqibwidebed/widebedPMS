@@ -142,9 +142,9 @@
                 <template v-if="moves">
                   <Capped :items="moves.filter(inProperty)" :size="6" v-slot="{ capRows }">
                   <template v-for="m in capRows" :key="m.key">
-                    <RouterLink class="row tk-ticket" :to="`/Portfolio/bookings?property=${m.propertyId}&id=${m.id}`" title="Open this booking">
+                    <RouterLink class="row tk-ticket move-row" :to="`/Portfolio/bookings?property=${m.propertyId}&id=${m.id}`" title="Open this booking">
                       <span>{{ m.unit }}<span class="note" v-if="propertyId === 'all' && m.propertyName">{{ ' · ' + m.propertyName }}</span><span class="note">{{ ' · ' + m.bookingNo }}</span></span>
-                      <span class="r"><span class="pill amber" v-if="m.pending">Awaiting payment</span><span class="pill amber" v-else-if="m.ended">Terminated early</span>{{ ' ' }}<span class="pill" :class="m.dir === 'in' ? 'green' : 'blue'">{{ m.dir === 'in' ? 'In' : 'Out' }}</span>{{ ' ' + m.lease }}</span>
+                      <span class="r move-r"><span v-if="m.pending || m.ended"><span class="pill amber">{{ m.pending ? 'Awaiting payment' : 'Terminated early' }}</span></span><span><span class="pill" :class="m.dir === 'in' ? 'green' : 'blue'">{{ m.dir === 'in' ? 'In' : 'Out' }}</span>{{ ' ' + m.lease }}</span></span>
                     </RouterLink>
                   </template>
                   </Capped>
