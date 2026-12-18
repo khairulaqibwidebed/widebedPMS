@@ -143,7 +143,7 @@ export default {
     // A department that disappears (role changed) falls back to All
     depts(list) { if (!list.some(d => d.id === this.dept)) this.dept = 'all'; }
   },
-  created() { this.tour.load(this.me.user?.uid); },
+  created() { this.tour.load(this.me.user?.uid, true); },
   methods: {
     start(id) { this.tour.start(id); },
     deptLabel(id) { return deptById(id)?.label || ''; },

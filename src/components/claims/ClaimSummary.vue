@@ -29,14 +29,14 @@
 <script>
 // The left column of a claim popup (14 Dec 2026): progress bar, amount, where it is paid to. Used by My Claims (mine) and
 // Finance > Staff Claims. Give it :key="claim.id" so "Copied" does not carry over to another claim.
-import { TYPES, STATUS } from '@/lib/claims.js';
+import { TYPES, statusOf } from '@/lib/claims.js';
 import { rm, dmy } from '@/lib/format.js';
 
 export default {
   props: { claim: { type: Object, required: true }, mine: { type: Boolean, default: false } },
   data() { return { TYPES, copied: false, copyFailed: false }; },
   computed: {
-    status() { return STATUS[this.claim.status] || STATUS.submitted; },
+    status() { return statusOf(this.claim); },
     // A step of the bar: { label, state: done | now | bad | off | '', sub }
     progress() {
       const c = this.claim;

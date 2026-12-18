@@ -1,4 +1,6 @@
 rules_version = '2';
+// Draft 1.67, 18 Dec 2026: claims/{id}: Finance's first look (financeSeenAt, financeSeenBy, financeSeenByName) turns New into Pending. Claims Full, once, at checking.
+// Draft 1.66, 18 Dec 2026: tutorialProgress/{uid}: Tutorial Guide progress, each person reads and writes their own.
 // Draft 1.65, 16 Dec 2026 (Khairul): company property handover (signed form).
 // Draft 1.64, 16 Dec 2026 (Khairul): company property returns (returns, draftReturn).
 // Draft 1.63, 16 Dec 2026 (Khairul): companyProperty/{id}: company property given to staff (holds the NRIC). HR and Directors.
@@ -1584,6 +1586,14 @@ service cloud.firestore {
       allow delete: if false;
     }
 
+    // Draft 1.66: Tutorial Guide progress (lib/tutorial-progress.js). Each person their own only.
+    match /tutorialProgress/{uid} {
+      allow read: if signedIn() && request.auth.uid == uid;
+      allow create, update: if anyStaff() && request.auth.uid == uid
+        && newKeysOnly(['items', 'updatedAt']) && nd().items is map && nd().items.size() <= 200;
+      allow delete: if false;
+    }
+
     // complaints/{id}, kind 'staff' (any staff -> HR) or 'director' (HR -> Directors).
     match /complaints/{id} {
       // HR reads everything. Directors read only Director complaints (never staff complaints).
@@ -2428,6 +2438,10 @@ service cloud.firestore {
       allow update: if from('submitted', 'rejected') && grows() && onlyKeys(['rejectReason', 'rejectedAt', 'rejectedBy', 'rejectedByName'])
         && sReq(nd().rejectReason, 1000)
         && nd().rejectedBy == request.auth.uid && isDirector();
+      // Finance (Claims Full): first look at a claim waiting for Finance (New becomes Pending). Once; status and history stay as they are.
+      allow update: if resource.data.status == 'checking' && nd().status == 'checking' && !('financeSeenAt' in resource.data)
+        && changed().hasOnly(['financeSeenAt', 'financeSeenBy', 'financeSeenByName'])
+        && nd().financeSeenAt == request.time && nd().financeSeenBy == request.auth.uid && sMax(nd().financeSeenByName, 120) && claimsFull();
       // Finance (Claims Full): reject with a reason, or mark paid with the date, how, reference and the Drive link of the payment slip.
       allow update: if from('checking', 'rejected') && grows() && onlyKeys(['rejectReason', 'rejectedAt', 'rejectedBy', 'rejectedByName'])
         && sReq(nd().rejectReason, 1000)

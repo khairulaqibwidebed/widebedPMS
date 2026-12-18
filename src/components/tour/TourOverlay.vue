@@ -111,6 +111,8 @@ export default {
     holes() { return this.rects.map(r => this.padded(r)); },
     hole() { return this.rect ? this.padded(this.rect) : null; },
     pos() {
+      // Part not found: the bottom-right corner, not the middle, so the tip never covers a form or popup
+      if (this.missing && !this.hole) return { top: Math.max(12, this.vh - this.tipH - 16), left: Math.max(12, this.vw - this.tipW - 16), side: 'center', arrow: null };
       const navStep = String(this.step?.target || '').startsWith('nav:');
       // In a popup form: beside it (right, else left), so the form stays readable; the arrow points at the field
       const placement = this.avoid ? (['left', 'right'].includes(this.step?.placement) ? this.step.placement : 'right')
