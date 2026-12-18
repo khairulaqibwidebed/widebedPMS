@@ -1,4 +1,6 @@
 rules_version = '2';
+// Draft 1.68, 18 Dec 2026 (Khairul): claim payment groups. claimGroups/{id} (Finance, Claims Full; up to 20 claims of one person, paid as one) and counters/claimGroups (CG-0001...).
+//   A claim may get or lose groupId and groupRef while at checking. A grouped claim can't be withdrawn or rejected until it is taken out of its group.
 // Draft 1.67, 18 Dec 2026: claims/{id}: Finance's first look (financeSeenAt, financeSeenBy, financeSeenByName) turns New into Pending. Claims Full, once, at checking.
 // Draft 1.66, 18 Dec 2026: tutorialProgress/{uid}: Tutorial Guide progress, each person reads and writes their own.
 // Draft 1.65, 16 Dec 2026 (Khairul): company property handover (signed form).
@@ -532,7 +534,8 @@ service cloud.firestore {
       allow read: if (name == 'offlineInquiries' && finOrDir())
         || (name == 'tenants' && (finOrDir() || isOps() || bulkEzee()))
         || (name == 'issues' && anyStaff())
-        || (name == 'claims' && anyStaff());   // Draft 1.22
+        || (name == 'claims' && anyStaff())   // Draft 1.22
+        || (name == 'claimGroups' && can('claims.edit'));   // Draft 1.68
       allow create: if request.resource.data.next == 2 && (
            (name == 'offlineInquiries' && isDirector())
         || (name == 'tenants' && (finOrDir() || isOps() || bulkEzee()))
@@ -543,6 +546,9 @@ service cloud.firestore {
         || (name == 'tenants' && (finOrDir() || isOps() || bulkEzee()))
         || (name == 'issues' && anyStaff())
         || (name == 'claims' && anyStaff()));
+      // Draft 1.68: claim payment groups (CG-0001...)
+      allow create: if name == 'claimGroups' && anyStaff() && can('claims.edit') && request.resource.data.next == 2;
+      allow update: if name == 'claimGroups' && anyStaff() && can('claims.edit') && request.resource.data.next == resource.data.next + 1;
       // Draft 1.58: offline payment receipts (RC-0001...)
       allow read: if name == 'receipts' && (can('offlinePayments.view') || can('offlinePayments.edit'));
       allow create: if name == 'receipts' && (can('offlinePayments.view') || can('offlinePayments.edit')) && request.resource.data.next == 2;
@@ -2408,6 +2414,30 @@ service cloud.firestore {
       allow delete: if signedIn() && anyStaff() && can('claims.edit');
     }
 
+    // Draft 1.68: claim payment groups (see the header). Finance with Claims Full makes, changes and pays them; whoever may read claims reads them.
+    match /claimGroups/{id} {
+      function claimsFull() { return anyStaff() && can('claims.edit'); }
+      function who()        { return nd().updatedBy == request.auth.uid && sMax(nd().updatedByName, 120); }
+      allow read: if isDirector() || (anyStaff() && can('claims.view'));
+      allow create: if claimsFull() && newKeysOnly(['ref', 'uid', 'name', 'note', 'claimIds', 'claimRefs', 'total', 'status', 'createdAt', 'createdBy', 'createdByName', 'updatedAt', 'updatedBy', 'updatedByName'])
+        && nd().status == 'open' && sReq(nd().ref, 20) && sReq(nd().uid, 60) && sMax(nd().name, 120) && sMax(nd().note, 200)
+        && lMax(nd().claimIds, 20) && nd().claimIds.size() > 0 && lMax(nd().claimRefs, 20) && nd().claimRefs.size() == nd().claimIds.size()
+        && nd().total is number && nd().total > 0 && nd().total < 1000000
+        && nd().createdBy == request.auth.uid && who();
+      // Open group: claims added or taken out
+      allow update: if claimsFull() && resource.data.status == 'open' && nd().status == 'open'
+        && changed().hasOnly(['claimIds', 'claimRefs', 'total', 'note', 'updatedAt', 'updatedBy', 'updatedByName'])
+        && lMax(nd().claimIds, 20) && nd().claimIds.size() > 0 && lMax(nd().claimRefs, 20) && nd().claimRefs.size() == nd().claimIds.size()
+        && nd().total is number && nd().total > 0 && sMax(nd().note, 200) && who();
+      // Open group paid: one date, method, reference and slip for all of it
+      allow update: if claimsFull() && resource.data.status == 'open' && nd().status == 'paid'
+        && changed().hasOnly(['status', 'payDate', 'payMethod', 'payRef', 'paySlipLink', 'paidAt', 'paidBy', 'paidByName', 'updatedAt', 'updatedBy', 'updatedByName'])
+        && nd().payMethod in ['bank', 'tng', 'cash'] && nd().payDate is string && nd().payDate.size() == 10 && sMax(nd().payRef, 120)
+        && nd().paySlipLink is string && nd().paySlipLink.size() > 0 && nd().paidBy == request.auth.uid && who();
+      // Disband: only while open (a paid group stays as the record)
+      allow delete: if claimsFull() && resource.data.status == 'open';
+    }
+
     // Draft 1.22: staff claims (see the header). Cheap field checks first, role checks last.
     match /claims/{id} {
       function grows()     { return nd().history is list && nd().history.size() == resource.data.history.size() + 1; }
@@ -2431,7 +2461,7 @@ service cloud.firestore {
         && nd().receiptsLink is string && nd().receiptsLink.size() > 0
         && nd().history is list && nd().history.size() == 1;
       // Staff: withdraw their own claim before it is paid or rejected.
-      allow update: if mine() && (from('submitted', 'withdrawn') || from('checking', 'withdrawn')) && grows() && onlyKeys(['withdrawnAt']);
+      allow update: if mine() && (from('submitted', 'withdrawn') || from('checking', 'withdrawn')) && grows() && onlyKeys(['withdrawnAt']) && !('groupId' in resource.data);
       // Director: approve (submitted -> checking) or reject with a reason.
       allow update: if from('submitted', 'checking') && grows() && onlyKeys(['approvedAt', 'approvedBy', 'approvedByName'])
         && nd().approvedBy == request.auth.uid && isDirector();
@@ -2445,7 +2475,12 @@ service cloud.firestore {
       // Finance (Claims Full): reject with a reason, or mark paid with the date, how, reference and the Drive link of the payment slip.
       allow update: if from('checking', 'rejected') && grows() && onlyKeys(['rejectReason', 'rejectedAt', 'rejectedBy', 'rejectedByName'])
         && sReq(nd().rejectReason, 1000)
-        && nd().rejectedBy == request.auth.uid && claimsFull();
+        && nd().rejectedBy == request.auth.uid && claimsFull() && !('groupId' in resource.data);
+      // Draft 1.68 (Finance, Claims Full): put a claim in a payment group, or take it out. Status and history stay as they are.
+      allow update: if resource.data.status == 'checking' && nd().status == 'checking' && !('groupId' in resource.data)
+        && changed().hasOnly(['groupId', 'groupRef', 'updatedAt']) && sReq(nd().groupId, 40) && sReq(nd().groupRef, 20) && claimsFull();
+      allow update: if resource.data.status == 'checking' && nd().status == 'checking' && ('groupId' in resource.data) && !('groupId' in nd())
+        && changed().hasOnly(['groupId', 'groupRef', 'updatedAt']) && claimsFull();
       allow update: if from('checking', 'paid') && grows() && onlyKeys(['payDate', 'payMethod', 'payRef', 'paySlipLink', 'paidAt', 'paidBy', 'paidByName'])
         && nd().payMethod in ['bank', 'tng', 'cash']
         && nd().payDate is string && nd().payDate.size() == 10
