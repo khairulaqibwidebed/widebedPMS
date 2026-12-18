@@ -51,6 +51,9 @@ export const useTour = defineStore('tour', {
     back() { if (this.phase === 'running' && this.index > 0) this.index -= 1; },
     exit() { this.phase = 'idle'; this.tutorialId = null; this.index = 0; this.revealNav(null); },
     repeat() { const id = this.tutorialId; if (!id) return; this.tutorialId = id; this.index = 0; this.phase = 'running'; },
+    // Skip tour, confirmed (TourOverlay.onSkip): ends the tour where it stands. Steps already passed stay recorded
+    // by record() in next(); this does not mark the rest as seen, so the Tutorial Guide still shows it as in progress.
+    skip() { if (this.phase === 'running') this.phase = 'done'; },
     record(t, index) {
       const entry = advance(this.progress[t.id], t, index);
       this.progress = { ...this.progress, [t.id]: entry };

@@ -95,8 +95,8 @@ export const PAGE_TUTORIALS = [
       form('Contact info', 'Full name (as on the IC), email, phone number, WhatsApp and WeChat ID. Statements and notices go to this email and phone.',
         { more: ['Two owners for one unit (for example husband and wife)? Click + Add another owner to add the second.'] }),
       { target: 'tab:Credentials', title: 'Credentials: IC and bank', body: 'IC or passport, date of birth, correspondence address and the bank details: bank name, account holder name and account number. Payouts go to this account.', placement: 'bottom',
-        more: ['Copy the account number carefully: a wrong digit sends the owner’s money to the wrong account.', 'The account holder name must match the bank’s records.', 'Only people with the Owners Credentials access see and change these.'] },
-      { target: FOOT, title: 'Reason, then Add owner', body: 'Write a short reason (it goes in the audit log, for example “New owner, SPA signed 1 Dec”), then click Add owner.', placement: 'top',
+        more: ['Copy the account number carefully: a wrong digit sends the owner’s money to the wrong account.', 'The account holder name must match the bank’s records.', 'For a new owner, anyone who can add one sees and fills these in. Once saved, only people with the Owners Credentials access can open or change them.'] },
+      { target: FOOT, title: 'Add owner', body: 'Click Add owner. A reason is saved for you automatically; you’ll only be asked to write one later, if the owner’s details are edited.', placement: 'top',
         next: [{ sys: 'pms', text: 'The owner is listed under this property. Link them to their units on Properties (the unit’s Owners tab).', mock: ['Owners', '+1 owner'] }] }
     ]
   },
@@ -110,7 +110,7 @@ export const PAGE_TUTORIALS = [
       { target: 'input[aria-label="Search property"]', title: 'Search first', body: 'Search the property name, in case it is already set up.', placement: 'bottom' },
       opens('btn:+ Add property', 'Click + Add property', 'This opens the new property form.'),
       form('Property details', 'Property name, short code (used in unit codes like “DM 07-10”), address, city and state.',
-        { more: ['The short code must match eZee exactly, or eZee bookings won’t find their units.', 'eZee account number and Name in the eZee report link this property to its eZee bookings; fill them in if it is in eZee.', 'Reason (audit log): a short note, for example “New building signed Dec 2026”.'] }),
+        { more: ['The short code must match eZee exactly, or eZee bookings won’t find their units.', 'eZee account number and Name in the eZee report link this property to its eZee bookings; fill them in if it is in eZee.'] }),
       save('Add property', 'Click Add property. Then open it to add its units and owners.'),
       { target: 'btn:Open', title: 'Open a property', body: 'Click Open on a property to set it up. Next opens the first one for you.', placement: 'right', clickOnNext: true },
       { stay: true, target: 'main.content [role=tablist], main.content .tabs', title: 'The property’s tabs', body: 'Overview (numbers and the building photo), Units, Owners, Pool sharing, Audit log and Check-in guide.', placement: 'bottom',
@@ -371,9 +371,9 @@ export const PAGE_TUTORIALS = [
       { target: 'input[aria-label="Search tickets"], main.content input[placeholder^="Search ticket"]', title: 'Search', body: 'Find a ticket by its number, title or unit.', placement: 'bottom' },
       { target: 'main.content .table-wrap thead, main.content .table-wrap', title: 'Open a ticket', body: 'Each row shows the ticket number, type, title, unit, tags, who raised it, its status and the last update. Click one to open it.', placement: 'bottom' },
       { target: null, title: 'Inside a ticket', body: 'The Conversation is where everyone talks: write a comment, add photos. A comment on an on-site ticket is copied to its task system card.',
-        more: ['Assign the Maintenance person and Operations person who will do the job.', 'Wrong team? Edit Department Tags to add or change the tagged roles.', 'Office ticket that is really at a unit? Change to On-site.', 'More › Delete ticket (with a reason) is only for mistakes, such as a ticket raised twice.'] },
+        more: ['Assign the Maintenance person and Operations person who will do the job.', 'Wrong team? Edit Department Tags to add or change the tagged roles.', 'Office ticket that is really at a unit? Change to On-site.', 'More › Delete ticket (with a reason) is only for mistakes, such as a ticket raised twice. Directors only.'] },
       { target: null, title: 'Mark completed', body: 'When it is fixed, click Mark completed. Write the Action / Solution (for example “Replaced the aircond drain pipe”), who fixed it, the date, the cost, and the cost breakdown (for example “Parts RM 25, labour RM 15”).',
-        more: ['The cost is used in the owner’s statement as an expense, so be accurate.', 'Problem came back? Reopen it with a reason, for example “Leak came back”.', 'Completed tickets lock and archive at month-end.'],
+        more: ['The cost is used in the owner’s statement as an expense, so be accurate.', 'Problem came back? A Director can reopen it with a reason, for example “Leak came back”.', 'Completed tickets lock and archive at month-end.'],
         next: [{ sys: 'tms', text: 'The task system card moves to done.', mock: ['DONE', 'DM 07-10 · Aircon leaking'] }, { sys: 'notify', text: 'The person who raised it is told it is completed.', mock: ['Ticket completed', 'T-0815'] }] }
     ]
   },
@@ -482,7 +482,7 @@ export const PAGE_TUTORIALS = [
       { target: 'main.content .kpis', title: 'Waiting for you', body: 'Statements Accounting sent for approval, and the history of ones already decided.', placement: 'bottom' },
       { target: 'main.content .card-head', title: 'By property and month', body: 'Statements are grouped by property and month. Each row: unit, arrangement, total receivable, payout, when it was sent and what to look at.', placement: 'bottom' },
       { target: 'btn:Review', title: 'Review one', body: 'Open a statement: every booking with what the guest paid and the owner’s share, then the fees, expenses and payout.', placement: 'bottom',
-        more: ['Income matches the bookings (no missing or doubled booking).', 'The fee % matches the owner’s agreement.', 'Every expense has a reason and a receipt.', '“Look at” flags anything unusual, such as a big change from last month.'] },
+        more: ['Income matches the bookings (no missing or doubled booking).', 'The fee % matches the owner’s agreement.', 'Every expense has a reason and a receipt.', '“Look at” flags a negative payout, a statement that was reopened and resent, or bookings that were hand-edited.'] },
       { target: null, title: 'Send back if something is wrong', body: 'Click Send back and write why (for example “Cleaning fee looks wrong”). Accounting fixes it and sends it again; it shows here again marked as resent.' },
       { target: 'btn:Approve all', title: 'Approve', body: 'Approve one, or Approve all for a whole group you have checked.', placement: 'bottom',
         next: [{ sys: 'notify', text: 'Accounting is told the statement was approved, or sent back with your reason.', mock: ['Statement approved', 'DM 07-10 · November 2026'] },
@@ -515,8 +515,8 @@ export const PAGE_TUTORIALS = [
     steps: [
       nav('Invoices & Receipts', 'Invoices & Receipts is in Accounting. Every document the PMS makes is here.'),
       { target: 'main.content .page-head .head-tools, main.content .page-head', title: 'Property and month', body: 'Documents are shown for one property and month.', placement: 'bottom' },
-      { target: 'main.content .kpis', title: 'Kinds of document', body: 'Owner statements, tenant invoices, receipts and what was paid to owners. Click a card to filter.', placement: 'bottom',
-        more: ['Tenant invoices come from bookings; receipts from checked offline payments; owner statements from approved payouts.'] },
+      { target: 'main.content .kpis', title: 'Kinds of document', body: 'Owner statements and what was paid to owners are live here now. Tenant invoices and receipts show “None yet” — they come with leases, a feature still being built.', placement: 'bottom',
+        more: ['Owner statements come from approved payouts on Owner Payouts.', 'Once leases and rent invoices are built, tenant invoices and receipts will start appearing here too.'] },
       { target: 'main.content .toolbar', title: 'Search and filter', body: 'Search by name or document number, and filter by payment status (paid, unpaid, part paid).', placement: 'bottom' },
       { target: 'btn:Download all PDFs', title: 'Download', body: 'Download every PDF shown as one ZIP, or export the list to Excel. Click a row to open or email one document.', placement: 'bottom' }
     ]
@@ -574,7 +574,7 @@ export const PAGE_TUTORIALS = [
       { target: 'tab:Evaluate', title: 'Evaluate', body: 'The colleagues you are asked to rate this quarter. Each shows Done once you have submitted.', placement: 'bottom' },
       { target: 'main.content .card, main.content h2', title: 'Rate each person', body: 'Pick a colleague, then give a star rating (1–5) for each question, for example “Demonstrates responsibility and accountability”. Previous and Next move between questions.', placement: 'bottom',
         more: ['Rate what you have seen this quarter, not one good or bad day.', 'Your ratings are not shown to them by name; they see only their average.', 'Undo clears a rating; you can change answers until you submit.', 'Submit evaluation, then Confirm & submit. After that it can’t be changed.'] },
-      { target: 'tab:Team overview', title: 'For HR and Directors', body: 'Team overview: who has been rated by how many, who hasn’t rated yet, and averages. Questions: the questions for each quarter (copy from an earlier one). Raters: who rates whom.', placement: 'bottom' }
+      { target: 'tab:Team overview', title: 'For HR and Directors', body: 'Team overview: who has been rated by how many, who hasn’t rated yet, and averages. Manage questions: the questions for each quarter (copy from an earlier one). Assigned raters: who rates whom. Settings: the quarter’s COH options.', placement: 'bottom' }
     ]
   },
   {
@@ -585,10 +585,10 @@ export const PAGE_TUTORIALS = [
       nav('KPI Management', 'KPI Management is in Performance.'),
       { target: 'btn:My KPIs', title: 'My KPIs: rate yourself', body: 'Your KPIs for the quarter, each with its weight and deadline. Open KPI Details, fill in the date you completed it and your self-rating (1–5), then submit.', placement: 'bottom',
         more: ['1 = far below target, 3 = met it, 5 = well above. Be honest; your supervisor compares it with what they saw.', 'Sent back? Read the message, change your rating or details, and submit again.'] },
-      { target: 'btn:Review KPIs', title: 'Review KPIs (supervisors)', body: 'Submissions from your team. Open one: read their self-assessment, give your rating (1–5), then Approve Rating, Just Re-rate, or Send Back with a message.', placement: 'bottom' },
+      { target: 'btn:Review KPIs', title: 'Review KPIs (supervisors)', body: 'Submissions from your team. Open one: read their self-assessment and give your rating (1–5). A new submission gets Approve Rating or Send Back with a message; reopening one already approved instead gives Just Re-rate or Reopen & Send Back.', placement: 'bottom' },
       { target: 'main.content .table-wrap thead, main.content .table-wrap', title: 'Pending and approved', body: 'Submissions waiting for review, then approved KPIs with the self-rating, your rating and the final score.', placement: 'top' },
       { target: 'btn:All employees', title: 'All employees (Directors and HR)', body: 'Everyone’s KPIs: how many are assigned, total weightage (should be 100) and how many wait for review. View KPIs to add, edit or delete one.', placement: 'bottom',
-        more: ['KPI score = sum of (approved rating × weight) ÷ 100, scaled to the quarter’s KPI weight. It shows once every KPI has an approved rating.'] }
+        more: ['KPI score = the weighted average of the approved ratings (out of 5), as a share of 5, then scaled to the quarter’s KPI weight. It shows once every KPI has an approved rating.'] }
     ]
   },
   {
@@ -730,8 +730,8 @@ export const PAGE_TUTORIALS = [
     steps: [
       nav('SOPs', 'SOPs is in Staff Center. SOPs say how each job is done at Widebed.'),
       { target: 'main.content input[placeholder="Search SOPs"], input[aria-label="Search SOPs"]', title: 'Search', body: 'Search an SOP by its title, for example “check-in” or “advance”.', placement: 'bottom' },
-      { target: null, title: 'Open and confirm', body: 'Open an SOP and read it to the end, then confirm you have read it. HR sees who has confirmed each one.',
-        more: ['A new or changed SOP shows again as unread, so read it again when it changes.'] }
+      { target: null, title: 'Open an SOP', body: 'Open an SOP to read its numbered steps and any attached documents (view or download). The Change log at the bottom shows what was changed and when.',
+        more: ['Everyone can read and download; only HR and Directors can edit, and every change is logged with a reason.'] }
     ]
   },
   {
@@ -743,7 +743,7 @@ export const PAGE_TUTORIALS = [
       { target: 'tab:Checklist', title: 'Checklist', body: 'Your onboarding steps: before day 1, day 1 and week 1. Tick each one as you finish it.', placement: 'bottom' },
       { target: 'text:main.content .card::Your progress', title: 'Your progress', body: 'How many of the checklist items you have done. HR can see it too.', placement: 'bottom' },
       { target: 'tab:Who to ask', title: 'Who to ask', body: 'Which team to ask for what, and the accounts and tools to request on day 1.', placement: 'bottom',
-        more: ['How Widebed works: the business in short.', 'PMS walkthrough: the pages your role uses, step by step.', 'FAQ and Glossary: common questions and the words we use (OTA, COH, TMS…).', 'HR can add items, stages, teams and questions here.'] }
+        more: ['Other tabs along the top: How Widebed works (the business in short), PMS walkthrough (the pages your role uses, step by step), FAQ and Glossary (common questions and the words we use, like OTA, COH, TMS…).', 'HR and Directors can add items, stages, teams and questions here.'] }
     ]
   },
 

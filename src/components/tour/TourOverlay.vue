@@ -27,11 +27,12 @@
         <TourTooltip ref="tip" :key="tour.tutorialId + ':' + tour.index"
           :width="tipWidth" :title="step.title" :body="step.body" :tip="step.tip" :image="step.image" :more="step.more" :example="step.example" :next="step.next" :n="tour.index + 1" :total="tour.total"
           :side="isSheet ? 'center' : pos.side" :arrow="isSheet ? null : pos.arrow" :missing="missing" :searching="searching"
-          @next="onNext" @back="onBack" @skip="onExit" @close="onExit" />
+          @next="onNext" @back="onBack" @skip="onSkip" @close="onExit" />
       </div>
       <div class="sr-only" aria-live="polite">{{ live }}</div>
     </div>
     <TourComplete v-if="tour.phase === 'done' && tour.tutorial && !confirmOpen" :title="tour.tutorial.title" :total="tour.total"
+      :done-count="doneCount" :skipped="skipped"
       :next="upNext" :next-dept="upNextDept" @close="tour.exit()" @repeat="tour.repeat()" @start="startNext" @guide="toGuide" />
   </Teleport>
 </template>
@@ -42,7 +43,7 @@ import { useTour } from '../../stores/tour.js';
 import { useSession } from '../../stores/session.js';
 import { TUTORIALS, deptById } from '../../data/tutorials.js';
 import { placeTooltip, statusOf, unionRect } from '../../lib/tutorials.js';
-import { confirmState } from '../../lib/confirm.js';
+import { confirmState, askConfirm } from '../../lib/confirm.js';
 import { canOpen } from '../../lib/access.js';
 import { ALLOWED_ROLES } from '../../lib/firebase.js';
 import TourTooltip from './TourTooltip.vue';
@@ -133,7 +134,16 @@ export default {
       if (!t) return null;
       return TUTORIALS.find(x => x.dept === t.dept && x.id !== t.id && this.canSee(x) && statusOf(this.tour.progress[x.id], x).status !== 'done') || null;
     },
-    upNextDept() { return deptById(this.tour.tutorial?.dept)?.label || ''; }
+    upNextDept() { return deptById(this.tour.tutorial?.dept)?.label || ''; },
+    // What the completion screen shows: the furthest step actually reached, and whether that is short of the end
+    doneCount() {
+      const t = this.tour.tutorial;
+      return t ? statusOf(this.tour.progress[t.id], t).step : 0;
+    },
+    skipped() {
+      const t = this.tour.tutorial;
+      return t ? statusOf(this.tour.progress[t.id], t).status !== 'done' : false;
+    }
   },
   watch: {
     // Another tutorial (or a fresh start): close whatever popup is still open, e.g. a form left by the last one
@@ -272,6 +282,13 @@ export default {
       this.tour.back();   // the index watcher closes the popup when Back goes past the step that opened it
     },
     onExit() { this.tour.exit(); },
+    async onSkip() {
+      if (!this.running) return;
+      // Nothing left to skip on the last step: treat it as finishing, same as clicking Finish would.
+      if (this.tour.index >= this.tour.total - 1) { this.tour.next(); return; }
+      const ok = await askConfirm({ title: 'Skip this tutorial?', message: 'What you have already seen stays saved. Pick it up again any time from the Tutorial Guide.', confirmText: 'Skip tutorial' });
+      if (ok) this.tour.skip();
+    },
     // Closes the popup on top (every popup closes on Escape, v-esc). any: also one the tour did not open (a new tutorial)
     closePopup(any = false) {
       if (!document.querySelector(POPUP) || (!any && this.opener < 0)) return;
