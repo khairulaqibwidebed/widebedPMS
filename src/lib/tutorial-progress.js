@@ -2,7 +2,7 @@
 //   { items: { <tutorialId>: { step, done, version, updatedAt, completedAt? } }, updatedAt }
 // keyed by the Firebase Auth uid, so progress never mixes between employees. A copy is kept in this browser
 // (per uid) so the Tutorial Guide paints at once, the same idea as the look in lib/theme.js.
-// Needs the tutorialProgress rule in firestore.rules (TUTORIAL_GUIDE_PROPOSAL.md, section 6). Until it is deployed,
+// Needs the tutorialProgress rule in firestore.rules (TUTORIAL_PROGRESS_RULE_TO_PASTE.md). Until it is deployed,
 // Firestore refuses the read and write quietly and progress is kept in this browser only.
 import { doc, getDoc, setDoc, serverTimestamp } from 'firebase/firestore';
 import { db } from './firebase.js';
@@ -22,7 +22,12 @@ export async function loadRemote(uid) {
     const snap = await getDoc(doc(db, 'tutorialProgress', uid));
     const items = snap.exists() ? snap.data().items : null;
     return items && typeof items === 'object' ? items : {};
-  } catch { return {}; }
+  } catch { return null; }   // refused or offline: null, so nothing is sent up from a guess
+}
+
+// Several tutorials at once (progress this browser had that Firestore didn't). merge: true keeps the rest.
+export function saveAllRemote(uid, items) {
+  return setDoc(doc(db, 'tutorialProgress', uid), { items, updatedAt: serverTimestamp() }, { merge: true }).catch(() => {});
 }
 
 // One write per step moved past. merge: true keeps the other tutorials' entries. Offline: queued by Firestore's cache.

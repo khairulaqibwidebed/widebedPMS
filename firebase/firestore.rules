@@ -1,4 +1,5 @@
 rules_version = '2';
+// Draft 1.66, 18 Dec 2026: tutorialProgress/{uid}: Tutorial Guide progress, each person reads and writes their own.
 // Draft 1.65, 16 Dec 2026 (Khairul): company property handover (signed form).
 // Draft 1.64, 16 Dec 2026 (Khairul): company property returns (returns, draftReturn).
 // Draft 1.63, 16 Dec 2026 (Khairul): companyProperty/{id}: company property given to staff (holds the NRIC). HR and Directors.
@@ -1581,6 +1582,14 @@ service cloud.firestore {
       allow read: if signedIn() && (request.auth.uid == uid || hrOrDir());
       allow create, update: if anyStaff() && request.auth.uid == uid
         && newKeysOnly(['ticks', 'updatedAt']) && request.resource.data.ticks is map;
+      allow delete: if false;
+    }
+
+    // Draft 1.66: Tutorial Guide progress (lib/tutorial-progress.js). Each person their own only.
+    match /tutorialProgress/{uid} {
+      allow read: if signedIn() && request.auth.uid == uid;
+      allow create, update: if anyStaff() && request.auth.uid == uid
+        && newKeysOnly(['items', 'updatedAt']) && nd().items is map && nd().items.size() <= 200;
       allow delete: if false;
     }
 
