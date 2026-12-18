@@ -30,26 +30,35 @@
       <div class="card-head"><h2>All claims</h2>
         <span class="help">{{ `Waiting for Director: ${count('submitted')} · New: ${count('checking')} · Pending: ${count('pending')} · Paid: ${count('paid')}` }}</span></div>
       <Paged :items="shown" v-slot="{ pageRows }">
+        <!-- 18 Dec 2026: Select mode. Tick boxes only show after Select; a click on a row ticks it, Shift+click ticks the range -->
+        <div class="selmode">
+          <button class="btn" type="button" v-if="!selecting" @click="selecting = true">Select</button>
+          <template v-else>
+            <span class="selmode-hint muted">Click rows to tick them. Shift+click ticks a range.</span>
+            <button class="btn" type="button" @click="pickPage(pageRows)">{{ pageAllOn(pageRows) ? 'Unselect page' : `Select page (${pageRows.length})` }}</button>
+            <button class="btn" type="button" @click="doneSelect()">Done</button>
+          </template>
+        </div>
         <div class="table-wrap">
-          <table class="table">
-            <thead><tr><th class="pick"><label><input type="checkbox" aria-label="Select all claims in this list" :checked="allPicked" :indeterminate="!allPicked && shown.some(c => isPicked(c))" @change="pickAll($event.target.checked)"></label></th><th>Ref</th><th>Staff</th><th>Date spent</th><th>Date added</th><th>For</th><th class="num">Amount</th><th>Status</th><th></th></tr></thead>
+          <table class="table" :class="{ selecting }">
+            <thead><tr><th class="pick" aria-hidden="true"></th><th>Ref</th><th>Staff</th><th>Date spent</th><th>Date added</th><th>For</th><th class="num">Amount</th><th>Status</th><th></th></tr></thead>
             <tbody>
-              <tr class="clickable m-row" v-for="c in pageRows" :key="c.id" @click="open(c)">
-                <td class="pick" @click.stop><label><input type="checkbox" :aria-label="'Select ' + c.ref" :value="c.id" v-model="picked"></label></td>
+              <tr class="clickable m-row" v-for="c in pageRows" :key="c.id" :class="{ picked: selecting && isPicked(c) }" @click="rowClick(c, $event)">
+                <td class="pick" :aria-hidden="!selecting"><div class="pk"><label><input type="checkbox" tabindex="-1" :aria-label="'Select ' + c.ref" :checked="isPicked(c)" readonly></label></div></td>
                 <td>{{ c.ref }}</td><td>{{ c.name }}</td><td>{{ dmy(c.date) }}</td><td style="white-space:nowrap">{{ addedAt(c) }}</td><td>{{ typeLabel(c) }}</td>
                 <td class="num">{{ rm(c.amount) }}</td>
                 <td><span class="pill" :class="st(c)[2]">{{ st(c)[0] }}</span></td>
-                <td class="num"><button class="editlink" @click.stop="open(c)">Open</button></td>
+                <td class="num"><button class="editlink open-btn" :tabindex="selecting ? -1 : 0" @click.stop="open(c)">Open</button></td>
                 <!-- 3 Dec 2026 (Khairul): phone card -->
                 <td class="ct-m"><div class="mc-body">
-                  <div class="mc-top"><label class="mc-pick" @click.stop><input type="checkbox" :aria-label="'Select ' + c.ref" :value="c.id" v-model="picked"></label><span class="mc-title">{{ c.name }}</span><span class="mc-tags"><span class="pill" :class="st(c)[2]">{{ st(c)[0] }}</span></span></div>
+                  <div class="mc-top"><label class="mc-pick"><input type="checkbox" tabindex="-1" :aria-label="'Select ' + c.ref" :checked="isPicked(c)" readonly></label><span class="mc-title">{{ c.name }}</span><span class="mc-tags"><span class="pill" :class="st(c)[2]">{{ st(c)[0] }}</span></span></div>
                   <div class="mc-sub">{{ `${c.ref} · ${typeLabel(c)} · spent ${dmy(c.date)} · added ${addedAt(c)}` }}</div>
                   <div class="mc-sub cl-m-desc" v-if="c.description">{{ c.description }}</div>
                   <div class="mc-line"><span>Amount</span><b>{{ rm(c.amount) }}</b></div>
                 </div></td>
               </tr>
-              <SkeletonRows v-if="loading && !list.length" table :cols="9" />
-              <tr v-show="!loading && !shown.length"><td colspan="9" class="muted">{{ filtered ? 'No claims match the search or filters.' : 'Nothing here.' }}</td></tr>
+              <SkeletonRows v-if="loading && !list.length" table :cols="10" />
+              <tr v-show="!loading && !shown.length"><td :colspan="10" class="muted">{{ filtered ? 'No claims match the search or filters.' : 'Nothing here.' }}</td></tr>
             </tbody>
           </table>
         </div>
@@ -58,7 +67,6 @@
       <div class="bulk" v-if="pickedList.length">
         <div class="bulk-sum">
           <b>{{ `${pickedList.length} ${pickedList.length === 1 ? 'claim' : 'claims'} selected · ${rm(pickedTotal)}` }}</b>
-          <button type="button" class="bulk-all" v-if="!allPicked" @click="pickAll(true)">{{ `Select all ${shown.length}` }}</button>
           <span v-if="pickedDead">{{ `Includes ${pickedDead} rejected or withdrawn` }}</span>
           <span v-if="zipNote" role="status">{{ zipNote }}</span>
         </div>
@@ -177,7 +185,7 @@ export default {
   },
   data() {
     const isDir = ['director', 'branchDirector'].includes(me.role);
-    return { TYPES, PAY_METHODS, list: [], loading: true, loadErr: '', okMsg: '', sel: null, sheetFor: null, picked: [], zipping: '', zipNote: '', actErr: '', busy: false,
+    return { TYPES, PAY_METHODS, list: [], loading: true, loadErr: '', okMsg: '', sel: null, sheetFor: null, picked: [], selecting: false, lastPicked: '', zipping: '', zipNote: '', actErr: '', busy: false,
       isDir, isTop: me.role === 'director', canPay: can(me, 'claims.edit'), needDirector: true, pay: blankPay(), rejecting: false, reason: '',
       search: '', fStatus: 'all', fType: 'all', fMonth: 'all', tab: this.$route.query.tab === 'suppliers' ? 'suppliers' : 'claims' };
   },
@@ -199,7 +207,6 @@ export default {
     pickedList() { const ids = new Set(this.picked); return this.list.filter(c => ids.has(c.id)); },
     pickedTotal() { return this.pickedList.reduce((t, c) => t + (Number(c.amount) || 0), 0); },
     pickedDead() { return this.pickedList.filter(c => c.status === 'rejected' || c.status === 'withdrawn').length; },
-    allPicked() { return !!this.shown.length && this.shown.every(c => this.isPicked(c)); },
     filtered() { return !!this.search.trim() || this.fStatus !== 'all' || this.fType !== 'all' || this.fMonth !== 'all'; },
     statusOpts() { return [{ value: 'all', label: 'All statuses' }, ...[['submitted', 'Waiting for Director'], ['checking', 'New'], ['pending', 'Pending'], ['paid', 'Paid'], ['rejected', 'Rejected'], ['withdrawn', 'Withdrawn']].map(([value, label]) => ({ value, label }))]; },
     typeOpts() { return [{ value: 'all', label: 'All types' }, ...Object.entries(TYPES).map(([k, l]) => ({ value: k, label: l }))]; },
@@ -229,11 +236,23 @@ export default {
     clearFilters() { this.search = ''; this.fStatus = 'all'; this.fType = 'all'; this.fMonth = 'all'; },
     st(c) { return statusOf(c); },
     isPicked(c) { return this.picked.includes(c.id); },
-    // Everything in the list as filtered now, all pages
-    pickAll(on) {
-      const ids = this.shown.map(c => c.id);
-      this.picked = on ? [...new Set([...this.picked, ...ids])] : this.picked.filter(id => !ids.includes(id));
+    // 18 Dec 2026: Select mode. A row click ticks or unticks (Shift+click: every row between the last click and this one, in the
+    // order shown). Select page ticks only the rows on this page. Done leaves the mode and clears the ticks.
+    rowClick(c, e) {
+      if (!this.selecting) return this.open(c);
+      const ids = this.shown.map(x => x.id), a = ids.indexOf(this.lastPicked), b = ids.indexOf(c.id);
+      if (e.shiftKey && a >= 0 && b >= 0) {
+        const range = ids.slice(Math.min(a, b), Math.max(a, b) + 1);
+        this.picked = [...new Set([...this.picked, ...range])];
+      } else this.picked = this.isPicked(c) ? this.picked.filter(id => id !== c.id) : [...this.picked, c.id];
+      this.lastPicked = c.id;
     },
+    pageAllOn(rows) { return !!rows.length && rows.every(c => this.isPicked(c)); },
+    pickPage(rows) {
+      const ids = rows.map(c => c.id);
+      this.picked = this.pageAllOn(rows) ? this.picked.filter(id => !ids.includes(id)) : [...new Set([...this.picked, ...ids])];
+    },
+    doneSelect() { this.selecting = false; this.picked = []; this.lastPicked = ''; this.zipNote = ''; },
     async downloadAttachments() {
       this.zipping = 'Finding files…'; this.zipNote = '';
       try {
@@ -284,14 +303,28 @@ export default {
 </script>
 
 <style scoped>
-.table .pick { width: 2.5rem; }
+/* 18 Dec 2026: the tick column is always there at zero width; Select opens it, so the rows slide to the right */
+.table th.pick, .table td.pick { width: 0; padding-left: 0; padding-right: 0; transition: padding 0.28s cubic-bezier(0.23, 1, 0.32, 1); }
+.table.selecting th.pick, .table.selecting td.pick { padding-left: 1rem; }
+.pk { width: 0; overflow: hidden; opacity: 0; transition: width 0.28s cubic-bezier(0.23, 1, 0.32, 1), opacity 0.2s ease; }
+.table.selecting .pk { width: 1.5rem; opacity: 1; }
 .pick label { display: inline-flex; padding: 0.25rem; cursor: pointer; }
-.mc-pick { display: inline-flex; padding: 0.125rem 0.25rem 0.125rem 0; }
+.open-btn { transition: opacity 0.2s ease; }
+.table.selecting .open-btn { opacity: 0; pointer-events: none; }
+.mc-pick { display: inline-flex; width: 0; overflow: hidden; padding: 0; opacity: 0; transition: width 0.28s cubic-bezier(0.23, 1, 0.32, 1), opacity 0.2s ease; }
+.table.selecting .mc-pick { width: 1.625rem; opacity: 1; }
+@media (prefers-reduced-motion: reduce) { .table th.pick, .table td.pick, .pk, .mc-pick, .open-btn { transition: none; } }
 .mc-pick input { width: 1.125rem; height: 1.125rem; }
 .mc-top .mc-title { flex: 1; }
 .bulk { position: sticky; bottom: 0.75rem; z-index: 5; display: flex; flex-wrap: wrap; align-items: center; gap: 0.5rem; margin-top: 0.75rem; padding: 0.625rem 0.875rem; border-radius: 0.625rem; background: var(--text); color: var(--surface); font-size: 0.8125rem; }
 .bulk-sum { margin-right: auto; display: flex; flex-wrap: wrap; align-items: center; gap: 0.25rem 0.75rem; }
-.bulk-all { border: 0; padding: 0; background: none; color: inherit; font: inherit; text-decoration: underline; cursor: pointer; }
+.selmode { display: flex; align-items: center; justify-content: flex-end; gap: 0.5rem; margin-bottom: 0.5rem; }
+.selmode-hint { margin-right: auto; font-size: 0.8125rem; }
+.table.selecting { user-select: none; }
+.table.selecting tr.clickable { cursor: pointer; }
+.pick input { pointer-events: none; }
+.mc-pick input { pointer-events: none; }
+@media (max-width: 600px) { .selmode-hint { display: none; } .selmode .btn { flex: 1; } }
 .modal-foot .csd-open { margin-right: auto; }   /* 15 Dec 2026: Claim form (Excel) sits on the left */
 .grid2 { display: grid; grid-template-columns: 1fr 1fr; gap: 0 16px; }
 @media (max-width: 640px) { .grid2 { grid-template-columns: 1fr; } }
