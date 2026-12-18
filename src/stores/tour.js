@@ -4,7 +4,7 @@
 import { defineStore } from 'pinia';
 import { tutorialById } from '../data/tutorials.js';
 import { advance, resumeStep, mergeProgress } from '../lib/tutorials.js';
-import { readLocal, writeLocal, loadRemote, saveRemote } from '../lib/tutorial-progress.js';
+import { readLocal, writeLocal, loadRemote, saveRemote, saveAllRemote } from '../lib/tutorial-progress.js';
 
 export const useTour = defineStore('tour', {
   state: () => ({
@@ -19,16 +19,20 @@ export const useTour = defineStore('tour', {
   },
   actions: {
     // This person's progress: this browser's copy at once, then Firestore's merged in. A different person signing
-    // in on the same browser gets their own copy (keyed by uid).
-    async load(uid) {
+    // in on the same browser gets their own copy (keyed by uid). fresh: read Firestore again (the Tutorial Guide does
+    // each time it opens, 18 Dec 2026), so progress made in another tab or on another PC shows.
+    async load(uid, fresh = false) {
       if (!uid) return;
       if (this.uid !== uid) { this.uid = uid; this.synced = false; this.progress = readLocal(uid); }
-      if (this.synced) return;
+      if (this.synced && !fresh) return;
       this.synced = true;
       const remote = await loadRemote(uid);
-      if (this.uid !== uid) return;
+      if (this.uid !== uid || remote === null) return;   // null: Firestore could not be read, keep what we have
       this.progress = mergeProgress(this.progress, remote);
       writeLocal(uid, this.progress);
+      // Progress only this browser had (saved before Firestore allowed it, or offline): send it up once
+      const missing = Object.fromEntries(Object.entries(this.progress).filter(([id, e]) => JSON.stringify(e) !== JSON.stringify(remote[id])));
+      if (Object.keys(missing).length) saveAllRemote(uid, missing);
     },
     start(id) {
       const t = tutorialById(id);

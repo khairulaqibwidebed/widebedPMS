@@ -13,7 +13,7 @@
     <h3 class="tt-title" id="ttTitle">{{ title }}</h3>
     <p class="tt-body" id="ttBody">{{ body }}</p>
     <p class="tt-note" v-if="searching">Opening the page…</p>
-    <p class="tt-note" v-else-if="missing">This part isn’t on your screen right now. It may still be loading, or need access you don’t have. You can carry on with Next.</p>
+    <p class="tt-note quiet" v-else-if="missing">Can’t point at this part on your screen yet. Carry on with Next.</p>
     <div class="tt-tip" v-if="tip">
       <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M9 18h6M10 21h4M12 3a6 6 0 0 0-3.5 10.9c.6.5 1 1.2 1 2.1h5c0-.9.4-1.6 1-2.1A6 6 0 0 0 12 3z"/></svg>
       <span>{{ tip }}</span>
@@ -129,6 +129,7 @@ export default {
 .tt-title { margin: 2px 0 0; font-size: 16px; line-height: 1.3; }
 .tt-body { margin: 0; font-size: 13.5px; line-height: 1.5; color: var(--text-2); }
 .tt-note { margin: 0; font-size: 12.5px; color: var(--amber); background: var(--amber-soft); border-radius: 8px; padding: 7px 10px; }
+.tt-note.quiet { color: var(--text-3, var(--muted)); background: none; padding: 0; font-size: 12px; }
 .tt-tip { display: flex; gap: 8px; align-items: flex-start; font-size: 12.5px; color: var(--text-2); background: var(--bg); border-radius: 8px; padding: 8px 10px; }
 .tt-tip svg { flex: none; margin-top: 1px; color: var(--amber); }
 .tt-img { width: 100%; border-radius: 8px; border: 1px solid var(--border); }
