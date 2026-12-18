@@ -28,7 +28,7 @@
               <tr class="clickable" v-for="c in pageRows" :key="c.id" @click="sel = c; actErr = ''">
                 <td>{{ c.ref }}</td><td>{{ dmy(c.date) }}</td><td style="white-space:nowrap">{{ addedAt(c) }}</td><td>{{ typeLabel(c) }}</td>
                 <td class="num">{{ rm(c.amount) }}</td>
-                <td><span class="pill" :class="st(c)[2]">{{ st(c)[1] }}</span></td>
+                <td><span class="pill" :class="st(c)[2]">{{ st(c)[1] }}</span> <span class="pill gp" v-if="c.groupId && c.status === 'checking'">In a payment group</span></td>
                 <td class="num"><button class="editlink" @click.stop="sel = c; actErr = ''">Open</button></td>
               </tr>
               <SkeletonRows v-if="loading && !list.length" table :cols="7" />
@@ -154,7 +154,8 @@
             <ClaimSummary :claim="sel" mine :key="'s' + sel.id">
               <div class="field" v-if="sel.status === 'paid'"><label>Proof of payment</label>
                 <div class="help">{{ [`Paid on ${dmy(sel.payDate)}`, PAY_METHODS[sel.payMethod] || sel.payMethod, sel.payRef].filter(Boolean).join(' · ') }}</div>
-                <DriveFiles kind="claim-slips" :record-id="sel.id" :label="sel.ref" readonly :key="'p' + sel.id" /></div>
+                <DriveFiles kind="claim-slips" :record-id="sel.groupId || sel.id" :label="sel.groupRef || sel.ref" readonly :key="'p' + sel.id" /></div>
+              <div class="help" v-if="sel.groupId && sel.status === 'checking'">This claim is in a payment group with your other claims. Finance pays the group together, and you are told when it is paid. To change or withdraw it, ask Finance to take it out of the group.</div>
             </ClaimSummary>
           </div>
           <div class="col">
@@ -164,7 +165,7 @@
         </div>
         <div class="modal-foot">
           <button class="btn csd-open" type="button" @click="sheetFor = sel">Claim form (Excel)</button>
-          <button class="btn" type="button" v-if="['submitted', 'checking'].includes(sel.status)" :disabled="busy" @click="withdraw()">Withdraw</button>
+          <button class="btn" type="button" v-if="['submitted', 'checking'].includes(sel.status) && !sel.groupId" :disabled="busy" @click="withdraw()">Withdraw</button>
           <button class="btn btn-primary" type="button" @click="sel = null">Close</button>
         </div>
       </div>
@@ -395,6 +396,7 @@ export default {
 </script>
 
 <style scoped>
+.gp { background: var(--accent-soft); color: var(--accent); margin-left: 4px; }
 .modal-foot .csd-open { margin-right: auto; }   /* 15 Dec 2026: Claim form (Excel) sits on the left */
 .head-r { display: flex; align-items: center; gap: 12px; }
 .grid2 { display: grid; grid-template-columns: 1fr 1fr; gap: 0 16px; }
