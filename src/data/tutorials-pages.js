@@ -36,7 +36,7 @@ export const PAGE_TUTORIALS = [
     title: 'Use your dashboard each day',
     description: 'Start each day here: what changed, what waits for you, and shortcuts.',
     steps: [
-      { target: 'main.content .page-head .head-tools, main.content .page-head', title: 'Property and month', body: 'Pick a property and month here. Every number on the dashboard follows them.', placement: 'bottom' },
+      { need: me => dirLike(me) || me.role === 'finance', target: 'main.content .page-head .head-tools, main.content .page-head', title: 'Property and month', body: 'Pick a property and month here. Every number on the dashboard follows them.', placement: 'bottom' },
       { target: 'main.content .kpis', title: 'Your numbers', body: 'Each card is a count for your role, for example check-ins today or open tickets. Click a card to open the list behind it.', placement: 'bottom' },
       { need: dirLike, target: 'text:main.content section.card::Waiting on Director', title: 'Waiting for you', body: 'Things only a Director can act on. Clear these first each morning with the button beside each one.', placement: 'bottom' },
       { need: me => me.role === 'finance', target: 'text:main.content section.card::Needs attention', title: 'Needs attention', body: 'What still holds up the month, for example a unit that is not set up. Clear these first each morning.', placement: 'bottom' },
