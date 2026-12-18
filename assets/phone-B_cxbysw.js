@@ -1,0 +1,1 @@
+import{h as e}from"./reactivity.esm-bundler-B_cR9mYF.js";var t=typeof window<`u`&&window.matchMedia?window.matchMedia(`(max-width: 600px)`):null,n=e({phone:!!t?.matches});t?.addEventListener(`change`,e=>{n.phone=e.matches});export{n as t};
