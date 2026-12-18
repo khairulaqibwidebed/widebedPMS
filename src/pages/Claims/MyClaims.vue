@@ -1,7 +1,7 @@
 <template>
   <main class="content soft-page">
     <div class="page-head">
-      <div><h1>My Claims</h1><div class="sub">Claim back money you spent for the company, or ask HR for part of your salary early (Salary advance tab).</div></div>
+      <div><h1>My Claims</h1><div class="sub">{{ intern ? 'Claim back money you spent for the company.' : 'Claim back money you spent for the company, or ask HR for part of your salary early (Salary advance tab).' }}</div></div>
     </div>
 
     <div class="tabs" v-if="!intern">

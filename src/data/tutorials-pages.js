@@ -1,6 +1,21 @@
 // Tutorial Guide, Phase 2 (14 Dec 2026): one tutorial for every other page in the sidebar. Same step fields as
 // data/tutorials.js. Targets use the pages' own labels ("btn:+ Add owner", "tab:Requests") and classes, so the pages
 // need no changes. A tutorial never clicks Save, Send or Approve: it opens forms at most (clickOnNext) and Back closes them.
+// need: (me, facts) on a tutorial or a step = only shown to people who can do it, the same test the page uses for its
+// button (lib/tutorials.js forPerson). KEEP IN STEP with that page.
+import { can, dirLike } from '../lib/access.js';
+import { portfolioAccess } from '../lib/portfolio-access.js';
+
+const acc = me => portfolioAccess(me.role, me);
+const canAdd = me => acc(me).canAdd;                                        // + Add owner / property / unit
+const canEditProperty = me => !acc(me).viewOnly || acc(me).canEdit;
+const seesFees = me => !acc(me).viewOnly;
+const canEditFees = me => dirLike(me) || me.role === 'finance' || can(me, 'portfolio.edit');
+const payEdit = me => can(me, 'offlinePayments.edit');
+const payAdd = me => payEdit(me) || me.role === 'operations' || can(me, 'bookingForms.view') || can(me, 'offlineInquiries.view');
+const branchEdit = me => can(me, 'driveFolders.edit');
+const hrOrDirector = me => me.role === 'hr' || me.role === 'director';       // announcements, COH setup
+const hrSide = me => me.role === 'hr' || dirLike(me);                        // salary advance review
 const POP = '.modal-back .modal, aside.drawer';                          // the form a button just opened
 const POP_FIELD = '.modal-back .modal .field, aside.drawer .field, ' + POP;   // its first field (the whole form if it has none)
 const FOOT = '.modal-back .modal-foot, aside.drawer .drawer-foot';       // its Save / Cancel row
@@ -23,28 +38,30 @@ export const PAGE_TUTORIALS = [
     steps: [
       { target: 'main.content .page-head .head-tools, main.content .page-head', title: 'Property and month', body: 'Pick a property and month here. Every number on the dashboard follows them.', placement: 'bottom' },
       { target: 'main.content .kpis', title: 'Your numbers', body: 'Each card is a count for your role, for example check-ins today or open tickets. Click a card to open the list behind it.', placement: 'bottom' },
-      { target: 'text:main.content .card::Waiting on, text:main.content .card::Open tickets', title: 'Waiting for you', body: 'Approvals and reviews only you can do. Clear these first each morning: click the item to act on it.', placement: 'bottom' },
+      { need: dirLike, target: 'text:main.content section.card::Waiting on Director', title: 'Waiting for you', body: 'Things only a Director can act on. Clear these first each morning with the button beside each one.', placement: 'bottom' },
+      { need: me => me.role === 'finance', target: 'text:main.content section.card::Needs attention', title: 'Needs attention', body: 'What still holds up the month, for example a unit that is not set up. Clear these first each morning.', placement: 'bottom' },
+      { need: me => !dirLike(me) && me.role !== 'finance', target: 'main.content section.card', title: 'Your lists', body: 'The lists for your role, for example your tickets or your leads. Start each morning here and click an item to open it.', placement: 'bottom' },
       { target: 'text:main.content .card::Quick actions', title: 'Quick actions', body: 'Shortcuts to the things your role does most, such as a new booking or a new ticket.', placement: 'top' }
     ]
   },
 
   // ---------- Self Service ----------
   {
-    id: 'salary-advance-ask', version: 2, dept: 'self', route: '/Claims', minutes: 5, level: 'beginner',
+    id: 'salary-advance-ask', need: me => !me.intern, version: 2, dept: 'self', route: '/Claims', minutes: 5, level: 'beginner',
     title: 'Ask for a salary advance',
     description: 'How much you can ask for, how to ask, and the signing and payment steps after HR reviews it.',
     steps: [
       nav('My Claims', 'Salary advances are asked for on My Claims, in Self Service in your sidebar.'),
       { target: 'tab:Salary advance', title: 'Open the Salary advance tab', body: 'Claims and salary advances share this page. Next opens the tab for you.', placement: 'bottom', clickOnNext: true },
       { target: null, title: 'How much you can ask for', body: 'Up to 50% of your monthly salary. The form tells you if you ask for more. Interns can’t ask for salary advances.',
-        more: ['If it says HR has not set up your salary details yet, ask HR to fill in your HR details first.', 'Read the Advance SOP (link at the top of the page) for how often you can ask and how it is paid back.'] },
+        more: ['If it says HR has not set up your salary details yet, ask HR to fill in your HR details first.', 'Read the Advance SOP (Staff Center › SOPs) for how often you can ask and how it is paid back.'] },
       { target: 'main.content .card', title: 'My advances', body: 'Your requests, with their reference (SA-0001…), the amount and where each one is. Click a row to see its history and to sign.', placement: 'bottom' },
       { target: 'btn:New request', title: 'New request', body: 'Click New request, type the amount (for example 500) and the reason (for example “Car repair before payday”), then send it.', placement: 'bottom',
         more: ['Be specific in the reason; HR reads it when deciding.', 'You can withdraw it while it is still Submitted.'] },
       { target: null, title: 'After you send it: the steps', body: '1 Submitted → 2 Reviewed by HR (HR sets the amount and makes the form) → 3 You sign → 4 Approved, waiting for payment → 5 Paid.',
-        more: ['When HR has reviewed it, open the request and click Sign here to draw your signature, or Download form (PDF), sign it on paper and Upload signed copy.', 'After payment, HR adds the payment date and method. It is taken from your next salary as the SOP says.', 'Rejected? Open it to read HR’s reason.'],
+        more: ['When HR has reviewed it, open the request and click Sign here to draw your signature, or Download form (PDF), sign it on paper and Upload signed copy.', 'After payment, HR adds the payment date and method. It is taken from your next salary as the SOP says.', 'Not approved? Open it to read HR’s reason.'],
         example: { title: 'Salary advance form', files: [{ href: 'templates/advance-form.pdf', name: 'advance-form.pdf', label: 'Salary advance form (PDF)' }] },
-        next: [{ sys: 'notify', text: 'HR is told about your request.', mock: ['New salary advance request', 'SA-0012'] }, { sys: 'notify', text: 'You are told at each step: reviewed (please sign), approved, paid or rejected.', mock: ['Salary advance reviewed', 'SA-0012 · please sign'] }] }
+        next: [{ sys: 'notify', text: 'HR is told about your request.', mock: ['New salary advance request', 'SA-0012'] }, { sys: 'notify', text: 'You are told at each step: reviewed (please sign), approved, paid or not approved.', mock: ['Salary advance reviewed', 'SA-0012 · please sign'] }] }
     ]
   },
   {
@@ -53,13 +70,14 @@ export const PAGE_TUTORIALS = [
     description: 'Check your balance, ask for leave or MC, and follow or withdraw your request.',
     steps: [
       nav('Leave', 'Leave is in Self Service in your sidebar. It is the same leave as in the Widebed Staff Attendance app.'),
-      { target: 'text:main.content .card::Apply for leave', title: 'Apply for leave', body: 'Fill in this card to ask for leave. If HR has turned leave requests off for now, a note here says so.', placement: 'right',
+      { need: (me, f) => !f.leaveOff, target: 'text:main.content .card::Apply for leave', title: 'Apply for leave', body: 'Fill in this card to ask for leave. If HR has turned leave requests off for now, a note here says so.', placement: 'right',
         more: ['Your leave days for the year are set by HR per type (Annual, Medical, Emergency, Unpaid, Other). The page shows what you have left.', 'Going over your balance is allowed, but HR sees a warning and decides.'] },
-      { target: '#mType, text:main.content .card::Apply for leave', title: 'Type of leave', body: 'Pick the kind: Annual, Medical (MC), Emergency, Unpaid or Other. HR may have added more, such as Compassionate or Hospitalisation.', placement: 'right' },
-      { target: '#mFrom, text:main.content .card::Apply for leave', title: 'From and to', body: 'Pick the first and last day. Only working days are counted; public holidays and your days off are left out. For one day, pick the same date in both and you can tick Half day.', placement: 'right' },
-      { target: '#mNote, text:main.content .card::Apply for leave', title: 'A note', body: 'Add anything HR should know, for example “Family trip” or “MC to follow”. For medical leave, keep your MC to give HR.', placement: 'right' },
-      { target: 'btn:Send request, text:main.content .card::Apply for leave', title: 'Send request', body: 'Click Send request. It appears under My requests as Waiting until HR approves or declines it.', placement: 'top',
+      { need: (me, f) => !f.leaveOff, target: '#mType, text:main.content .card::Apply for leave', title: 'Type of leave', body: 'Pick the kind: Annual, Medical (MC), Emergency, Unpaid or Other. HR may have added more, such as Compassionate or Hospitalisation.', placement: 'right' },
+      { need: (me, f) => !f.leaveOff, target: '#mFrom, text:main.content .card::Apply for leave', title: 'From and to', body: 'Pick the first and last day. Only working days are counted; public holidays and your days off are left out. For one day, pick the same date in both and you can tick Half day.', placement: 'right' },
+      { need: (me, f) => !f.leaveOff, target: '#mNote, text:main.content .card::Apply for leave', title: 'A note', body: 'Add anything HR should know, for example “Family trip” or “MC to follow”. For medical leave, keep your MC to give HR.', placement: 'right' },
+      { need: (me, f) => !f.leaveOff, target: 'btn:Send request, text:main.content .card::Apply for leave', title: 'Send request', body: 'Click Send request. It appears under My requests as Waiting until HR approves or declines it.', placement: 'top',
         next: [{ sys: 'notify', text: 'HR is told about your request.', mock: ['New leave request', 'Annual · 2 days'] }, { sys: 'notify', text: 'You are told when it is approved or declined, with HR’s note.', mock: ['Leave approved', '22–23 Dec 2026'] }] },
+      { need: (me, f) => f.leaveOff, target: 'text:main.content .card::Apply for leave', title: 'Leave requests are off', body: 'HR has turned leave requests off for now, so there is no form to fill in. Ask HR if you need leave.', placement: 'right' },
       { target: 'text:main.content .card::My requests', title: 'My requests', body: 'Every request with its status: Waiting, Approved, Declined, Withdrawn or Cancelled. Plans changed? Click Withdraw on a request that is still waiting.', placement: 'top',
         more: ['Already approved and you no longer need it? Ask HR to cancel it.', 'Pick another year at the top to see older requests.'] }
     ]
@@ -82,7 +100,7 @@ export const PAGE_TUTORIALS = [
 
   // ---------- Portfolio ----------
   {
-    id: 'add-owner', version: 2, dept: 'portfolio', route: '/Portfolio/owners', minutes: 6, level: 'beginner',
+    id: 'add-owner', need: canAdd, version: 2, dept: 'portfolio', route: '/Portfolio/owners', minutes: 6, level: 'beginner',
     title: 'Add an owner',
     description: 'Add a unit owner with their contact, IC and bank details, and link them to their units.',
     steps: [
@@ -101,7 +119,7 @@ export const PAGE_TUTORIALS = [
     ]
   },
   {
-    id: 'add-property', version: 2, dept: 'portfolio', route: '/Portfolio/properties', minutes: 8, level: 'intermediate',
+    id: 'add-property', need: canAdd, version: 2, dept: 'portfolio', route: '/Portfolio/properties', minutes: 8, level: 'intermediate',
     title: 'Add a property and set up its units',
     description: 'Add a property with its eZee details, then add units, owners and the check-in guide.',
     steps: [
@@ -109,7 +127,7 @@ export const PAGE_TUTORIALS = [
       { target: KPIS, title: 'At a glance', body: 'How many properties and units Widebed manages, this month’s statements, and Needs attention: units not fully set up yet.', placement: 'bottom' },
       { target: 'input[aria-label="Search property"]', title: 'Search first', body: 'Search the property name, in case it is already set up.', placement: 'bottom' },
       opens('btn:+ Add property', 'Click + Add property', 'This opens the new property form.'),
-      form('Property details', 'Property name, short code (used in unit codes like “DM 07-10”), address, city and state.',
+      form('Property details', 'Property name, short code (used in unit codes like “DM 07-10”), address, city and state. If the form asks for a Branch, pick one: it is required.',
         { more: ['The short code must match eZee exactly, or eZee bookings won’t find their units.', 'eZee account number and Name in the eZee report link this property to its eZee bookings; fill them in if it is in eZee.'] }),
       save('Add property', 'Click Add property. Then open it to add its units and owners.'),
       { target: 'btn:Open', title: 'Open a property', body: 'Click Open on a property to set it up. Next opens the first one for you.', placement: 'right', clickOnNext: true },
@@ -117,7 +135,7 @@ export const PAGE_TUTORIALS = [
         more: ['Pool sharing: for properties where owners share the income of all units.', 'Check-in guide: the directions and rules sent to guests.', 'Audit log: every change to this property and its units.'] },
       { stay: true, target: 'btn:+ Add unit', title: 'Add units', body: 'Add each unit with its unit number (as in eZee), unit type and booking source. A unit is “set up” when it has its owner and rent details.', placement: 'bottom',
         more: ['Many units at once? Use Bulk Upload with the owner list template instead.'] },
-      { stay: true, target: 'btn:Edit property', title: 'Edit property', body: 'Change the property’s details later here. Every change asks for a reason and is kept in the audit log.', placement: 'bottom' },
+      { need: canEditProperty, stay: true, target: 'btn:Edit property', title: 'Edit property', body: 'Change the property’s details later here. Every change asks for a reason and is kept in the audit log.', placement: 'bottom' },
       { stay: true, target: null, title: 'Link the owners', body: 'On the Owners tab (or with “Link owners and tenants” on the Properties list), link each unit to its owner. A unit can have more than one owner.',
         more: ['The owner must be added on Owners first.', 'Owner Payouts uses this link to pay the right person each month.'] }
     ]
@@ -140,16 +158,16 @@ export const PAGE_TUTORIALS = [
     ]
   },
   {
-    id: 'fees-rates', version: 2, dept: 'portfolio', route: '/Portfolio/fees-rates', minutes: 6, level: 'intermediate',
+    id: 'fees-rates', need: seesFees, version: 2, dept: 'portfolio', route: '/Portfolio/fees-rates', minutes: 6, level: 'intermediate',
     title: 'Check and change fees and rates',
     description: 'Management fees by stay length, OTA commissions, tourism tax, and how a change takes effect.',
     steps: [
       nav('Fees & Rates', 'Fees & Rates is in Portfolio. It holds the fees Owner Payouts uses to work out each statement.'),
-      { target: HEAD, title: 'Property and month', body: 'Fees can change over time. Pick the property and the month you want to see; the page shows the fees that applied then.', placement: 'bottom' },
+      { target: HEAD, title: 'Pick the month', body: 'One set of fees is used for every property. Fees can change over time: pick a month and the page shows the fees that applied then.', placement: 'bottom' },
       { target: 'tab:Fees & rates', title: 'Fees or OTA commissions', body: 'Fees & rates has the management fees and charges. OTA commissions has what each booking site (Booking.com, Airbnb, Agoda…) takes from a booking.', placement: 'bottom' },
-      { target: 'text:main.content .card::Short term', title: 'Fees by stay length', body: 'Short, mid and long term stays each have their own fee (for example the management fee %, cleaning fee). Click Edit on a row to change it.', placement: 'bottom',
+      { target: 'text:main.content .card::Short term', title: 'Fees by stay length', body: 'Short, mid and long term stays each have their own fee (for example the management fee %, cleaning fee). With edit access, Edit on a row changes it.', placement: 'bottom',
         more: ['“How each fee type is worked out” explains every fee type with an example.', 'Pool Sharing: for properties where owners share the income of all units.'] },
-      { target: 'text:main.content .card::Rules for every property', title: 'Rules and when they start', body: 'A change needs a start date (Effective from) and a reason. Save rules records it, so older months keep the old fee and only months from that date use the new one.', placement: 'top',
+      { need: canEditFees, target: 'text:main.content .card::Rules for every property', title: 'Rules and when they start', body: 'A change needs a start date (Applies from) and a reason. Save rules records it, so older months keep the old fee and only months from that date use the new one.', placement: 'top',
         more: ['Never backdate a change to a month whose statements are already approved; that month would no longer match what the owner was paid.', 'Tourism Tax per unit per night is set here too.'],
         next: [{ sys: 'pms', text: 'Owner Payouts uses the new fee for statements from the start date.', mock: ['Owner Payouts', 'Fee from 1 Jan 2027'] }] }
     ]
@@ -163,14 +181,14 @@ export const PAGE_TUTORIALS = [
       { target: KPIS, title: 'Where payments stand', body: 'Total submissions, Checked, Pending, Unknown, Edited and Rejected. Click a card to show only those.', placement: 'bottom',
         more: ['Pending: waiting for Accounting to check.', 'Unknown: money came in but there is no receipt yet.', 'Edited: Accounting corrected something. Rejected: open it to read why.'] },
       { target: 'main.content input[type="search"], main.content input[placeholder^="Search"]', title: 'Search and filter', body: 'Search by guest, property or reference, and narrow by status, month or dates. Table or Cards switches the view.', placement: 'bottom' },
-      opens('btn:+ New offline payment', 'Click + New offline payment', 'This opens the payment form.'),
-      form('Single, group or personal', 'Single booking: one tenant’s payment. Group booking: one payment for several units. Personal: not for a booking.', { target: 'tab:Single booking', placement: 'right' }),
-      { target: ['text:.modal-back .modal .field::Status', 'text:.modal-back .modal .field::Payment Date', 'text:.modal-back .modal .field::Payment method', 'text:.modal-back .modal .field::Bank reference'], title: 'Payment', body: 'Status (Pending normally; Unknown if there is no receipt), the payment date, the method (transfer, cash…) and the bank reference from the slip.', placement: 'right',
+      { ...opens('btn:+ New offline payment', 'Click + New offline payment', 'This opens the payment form.'), need: payAdd },
+      form('Single, group or personal', 'Single booking: one tenant’s payment. Group booking: one payment for several units. Personal: not for a booking.', { target: 'tab:Single booking', placement: 'right', need: payEdit }),
+      { need: payAdd, target: ['text:.modal-back .modal .field::Status', 'text:.modal-back .modal .field::Payment Date', 'text:.modal-back .modal .field::Payment method', 'text:.modal-back .modal .field::Bank reference'], title: 'Payment', body: 'Status (Pending normally; Unknown if there is no receipt), the payment date, the method (transfer, cash…) and the bank reference from the slip.', placement: 'right',
         more: ['Bank reference: the reference number printed on the bank slip. Accounting matches it with the bank statement.'],
         example: { title: 'Bank transfer slip (made-up example)', image: 'tutorials/examples/transfer-slip-EXAMPLE.svg' } },
-      { target: ['text:.modal-back .modal .field::Guest / tenant name', 'text:.modal-back .modal .field::Property', 'text:.modal-back .modal .field::Unit'], title: 'Booking and amount', body: 'The guest or tenant name, the property and unit, what it is for (rental, deposit, utility…) and the amount. Several things in one payment? Click + Add another payment type.', placement: 'right' },
-      { target: 'text:.modal-back .modal .field::Receipts / documents', title: 'Receipts / documents', body: 'Upload a clear photo or screenshot of the slip. Amount, date and reference must be readable. For a utility bill paid for the tenant, attach the bill too.', placement: 'right' },
-      save('Submit', 'Click Submit. Accounting checks it: Checked, Edited or Rejected.'),
+      { need: payAdd, target: ['text:.modal-back .modal .field::Guest / tenant name', 'text:.modal-back .modal .field::Property', 'text:.modal-back .modal .field::Unit'], title: 'Booking and amount', body: 'The guest or tenant name, the property and unit, what it is for (rental, deposit, utility…) and the amount. Several things in one payment? Click + Add another payment type.', placement: 'right' },
+      { need: payAdd, target: 'text:.modal-back .modal .field::Receipts / documents', title: 'Receipts / documents', body: 'Upload a clear photo or screenshot of the slip. Amount, date and reference must be readable. For a utility bill paid for the tenant, attach the bill too.', placement: 'right' },
+      { ...save('Submit', 'Click Submit. Accounting checks it: Checked, Edited or Rejected.'), need: payAdd },
       { target: null, title: 'What happens next', body: 'Accounting checks the slip against the bank. Once checked, the receipt for the tenant is made from it.',
         next: [{ sys: 'drive', text: 'The slip is saved in the company Google Drive, in that month’s Offline Payments folder.', mock: ['Widebed Drive', 'Offline Payments', 'Nov 2026'] },
           { sys: 'notify', text: 'You are told when it is checked or rejected (with the reason).', mock: ['Offline payment checked', 'DM 21-08 · RM 2,672.00'] },
@@ -210,8 +228,8 @@ export const PAGE_TUTORIALS = [
       nav('Branch Management', 'Branch Management is in Portfolio. A branch groups the properties and staff of one area or company.'),
       { target: 'main.content .table-wrap thead, main.content .table-wrap', title: 'Your branches', body: 'Each branch with its state, Google Drive folder, links, properties and staff.', placement: 'bottom',
         more: ['The Drive folder is where that branch’s files (receipts, slips, bills) are saved.', 'Branch Directors see only their own branch’s properties and staff.'] },
-      { target: 'btn:Edit', title: 'Edit a branch', body: 'Change a branch’s name, address, Drive folder, bank accounts or payment QR. Tenants see the bank account and QR on their invoices.', placement: 'bottom' },
-      { target: 'btn:+ New branch', title: 'New branch', body: 'Click + New branch: its name, state, Google Drive folder, bank accounts and payment QR. Create branch saves it; then properties and staff can be put in it.', placement: 'bottom',
+      { need: branchEdit, target: 'btn:Edit', title: 'Edit a branch', body: 'Change a branch’s name, address, Drive folder, bank accounts or payment QR. Tenants see the bank account and QR on their invoices.', placement: 'bottom' },
+      { need: me => branchEdit(me) && me.role !== 'branchDirector', target: 'btn:+ New branch', title: 'New branch', body: 'Click + New branch: its name, state, Google Drive folder, bank accounts and payment QR. Create branch saves it; then properties and staff can be put in it.', placement: 'bottom',
         more: ['Check the bank account twice: it is printed on every invoice of that branch.'] }
     ]
   },
@@ -246,7 +264,7 @@ export const PAGE_TUTORIALS = [
       { target: 'btn:+ Add agent', title: 'Click + Add agent', body: 'This opens the agent form. Next opens it for you.', placement: 'bottom', clickOnNext: true },
       { target: ['#agName', '#agCompany', '#agMobile', '#agEmail'], title: 'Who they are', body: 'Full name, company (for example “Bayu Properties Sdn Bhd”), mobile and email. Add the REN or licence number for property agents, and which branches they work with.', closeOnBack: true, placement: 'left' },
       { target: ['#agBank', '#agHolder', '#agAcct'], title: 'Bank details', body: 'Bank, account holder and account number. Commission is paid to this account, so check it twice.', placement: 'left' },
-      { target: ['#agDaily', '#agMonthly', '#agYearly'], title: 'Commission rates', body: 'The % they earn on daily, monthly and yearly rentals, with the date it starts and the reason (for example “New agreement signed”).', placement: 'left',
+      { target: ['#agDaily', '#agMonthly', '#agYearly'], title: 'Commission rates', body: 'The % they earn on daily, monthly and yearly rentals, with the date it starts. When you change an existing agent’s rate, add the reason (for example “New agreement signed”).', placement: 'left',
         more: ['A new rate only applies from its Effective from date; older bookings keep the old rate.', 'Every change is kept under Commission history.'] },
       { target: FOOT, title: 'Save', body: 'Save the agent. They can now be picked in the booking form’s Rent & deposit step.', placement: 'top' },
       { target: null, title: 'Paying commission', body: 'Open the agent: their bookings and unpaid commission are listed. Click Mark paid, enter the date, amount and bank reference, and attach the pay slip.',
@@ -387,11 +405,11 @@ export const PAGE_TUTORIALS = [
         more: ['Click a day to see the staff on duty, the units to clean and the cleanings assigned.', 'Properties and Staff switch the view between “by property” and “by person”.'] },
       { target: 'btn:+ Add duty', title: 'Add duty', body: 'Pick the staff, the properties (and units if you like), the shift and the dates. Mon to Fri and Whole month fill the dates for you.', placement: 'bottom',
         more: ['Copy last week repeats last week’s plan. Clear month empties the month (only future days are worth clearing).'] },
-      { target: 'tab:Today', title: 'Today', body: 'Today’s cleanings and who is doing them, so you can see at a glance what is done and what is left.', placement: 'bottom' },
-      { target: 'tab:Requests', title: 'Cleaning requests', body: 'Cleanings after check-out and requests from tenants. Open one to set the time slot, the cleaning type and the housekeeper, or reject it with a reason the tenant sees.', placement: 'bottom',
+      { target: 'tab:Today', title: 'Today', body: 'Today’s check-outs, make ups and requested cleanings and who is doing them, so you can see what is left.', placement: 'bottom' },
+      { target: 'tab:Requests', title: 'Cleaning requests', body: 'Cleaning requests from tenants, and ones you add. Open one to set the time slot, the cleaning type and the housekeeper, or reject it with a reason the tenant sees.', placement: 'bottom',
         more: ['+ Add request: the property, unit, tenant, day, time slot, type and notes (for example “Tenant asks to focus on the kitchen”).', 'Mark done when it was done but not ticked by the housekeeper (add who did it).', 'Paid in cash: the cash photo is on the request, and the money goes to Offline Payments.'] },
       { target: 'tab:Points', title: 'Points', body: 'Each finished cleaning gives its housekeeper the points of its cleaning type. See who earned what this month.', placement: 'bottom' },
-      { target: 'tab:Settings', title: 'Settings', body: 'Cleaning types and their points, time slots and how many cleanings each person can take a day.', placement: 'bottom' }
+      { target: 'main.content .hk-gear', title: 'Settings (gear button)', body: 'Cleaning types and their points, time slots and how many cleanings each person can take a day.', placement: 'bottom' }
     ]
   },
   {
@@ -499,10 +517,10 @@ export const PAGE_TUTORIALS = [
       { target: 'main.content .page-head .head-tools, main.content .page-head', title: 'Property and month', body: 'Payouts are run for one property and month.', placement: 'bottom' },
       { target: 'text:main.content .card::Before you can complete', title: 'Needs attention: must be zero', body: 'What still blocks the month, for example a unit without an owner or arrangement, or bookings that don’t add up. Clear these first; the count must be zero to complete.', placement: 'bottom' },
       { target: 'text:main.content .card-head::Statements', title: 'Statements', body: 'One statement per unit: arrangement, bookings, income, fees and expenses, and the payout. Click a unit to open its statement.', placement: 'bottom',
-        more: ['Inside: every booking with what the guest paid, the platform’s cut and the owner’s share, plus the cleaning fee.', 'Manage bookings: edit, add or remove a booking (with a reason, for example “eZee price was wrong, corrected from the invoice”).', 'Unit settings: arrangement (fee % or fixed rent), service fee %, utility fee %, SST, and the month it applies from.', 'Complete, then send it to Statement Approvals. Pull back takes it back if you spot a mistake.'],
+        more: ['Inside: every booking with what the guest paid, the platform’s cut and the owner’s share, plus the cleaning fee.', 'Manage bookings: edit, add or remove a booking (with a reason, for example “eZee price was wrong, corrected from the invoice”).', 'Unit settings: arrangement (fee % or fixed rent), service fee %, utility fee %, SST, and the month it applies from.', 'Send to Director sends it to Statement Approvals. Pull back takes it back if you spot a mistake.'],
         example: { title: 'One unit’s statement (made-up numbers)', table: { columns: ['Line', 'RM'], rows: [['Room income (3 bookings)', '3,930.00'], ['OTA commission', '− 229.50'], ['Management fee (20%)', '− 740.10'], ['Expenses (cleaning, repairs)', '− 180.00'], ['Payment to owner', '2,780.40']] } } },
       { target: 'btn:Download, btn:Statements (.xlsx)', title: 'Download', body: 'Download the statements as Excel or PDF, for checking or to send to owners.', placement: 'bottom' },
-      { target: 'text:main.content .card::Payment to owner', title: 'Payment to owner', body: 'After approval: the amount to pay each owner and to which account. Download the bank file, pay, then record the payment.', placement: 'top',
+      { target: 'text:main.content .card::Payment to owner', title: 'Payment to owner', body: 'Totals for the month, including the balance to pay. After approval, record each owner’s payment on Invoices & Receipts with Mark as paid.', placement: 'top',
         next: [{ sys: 'pms', text: 'Completed statements go to Statement Approvals for a Director.', mock: ['Statement Approvals', 'DM 07-10 · Nov 2026 · waiting'] },
           { sys: 'pdf', text: 'The owner statement PDF is made, with the brand logo from Company Settings.', mock: ['Statement_DM0710_Nov2026.pdf', 'Owner statement'] },
           { sys: 'notify', text: 'If a statement is reopened, the person who sent it is told, with the reason.', mock: ['Statement reopened', 'DM 07-10 · November 2026'] }] }
@@ -517,7 +535,7 @@ export const PAGE_TUTORIALS = [
       { target: 'main.content .page-head .head-tools, main.content .page-head', title: 'Property and month', body: 'Documents are shown for one property and month.', placement: 'bottom' },
       { target: 'main.content .kpis', title: 'Kinds of document', body: 'Owner statements and what was paid to owners are live here now. Tenant invoices and receipts show “None yet” — they come with leases, a feature still being built.', placement: 'bottom',
         more: ['Owner statements come from approved payouts on Owner Payouts.', 'Once leases and rent invoices are built, tenant invoices and receipts will start appearing here too.'] },
-      { target: 'main.content .toolbar', title: 'Search and filter', body: 'Search by name or document number, and filter by payment status (paid, unpaid, part paid).', placement: 'bottom' },
+      { target: 'main.content .toolbar', title: 'Search and filter', body: 'Search by document number or unit, and filter by payment status (Pending Payment, Paid, Nothing to pay).', placement: 'bottom' },
       { target: 'btn:Download all PDFs', title: 'Download', body: 'Download every PDF shown as one ZIP, or export the list to Excel. Click a row to open or email one document.', placement: 'bottom' }
     ]
   },
@@ -531,8 +549,9 @@ export const PAGE_TUTORIALS = [
       { target: 'main.content .table-wrap thead, main.content .table-wrap', title: 'All claims', body: 'Every claim: ref, staff, date spent, what for, amount and status.', placement: 'bottom' },
       { target: 'btn:Open', title: 'Open a claim', body: 'Open it to see the description, the receipts and its history.', placement: 'bottom',
         more: ['Check: the receipt shows the date, total, who was paid and what for; the amount matches; it is a work expense.', 'Reject: write the reason; the staff member sees it.'] },
-      { target: null, title: 'Approve, then pay', body: 'Approve it (a Director’s approval is recorded). When paid, fill in the payment date, method, reference and upload the proof of payment slip.',
-        next: [{ sys: 'notify', text: 'The staff member is told at each step: approved, rejected or paid.', mock: ['Claim paid', 'CLM-0412 · RM 38.50'] }, { sys: 'drive', text: 'The proof of payment is saved with the claim in Google Drive.', mock: ['Widebed Drive', 'Claims', 'CLM-0412'] }] }
+      { target: null, title: 'Approve, then pay', body: 'A claim waiting for a Director needs their approval first. When you have paid, fill in the payment date, method and reference, upload the proof of payment slip and mark it paid.',
+        more: ['Statuses: New, Pending (opened, not paid yet), Paid.', 'Select (above the list) ticks several claims: one Claim form (Excel), their attachments, or Group selected to pay one person’s claims together.'],
+        next: [{ sys: 'notify', text: 'The staff member is told at each step: approved, rejected or paid.', mock: ['Claim paid', 'CL-0412 · RM 38.50'] }, { sys: 'drive', text: 'The proof of payment is saved with the claim in Google Drive.', mock: ['Widebed Drive', 'Claims', 'CL-0412'] }] }
     ]
   },
   {
@@ -551,7 +570,7 @@ export const PAGE_TUTORIALS = [
 
   // ---------- Performance ----------
   {
-    id: 'quarters', version: 2, dept: 'performance', route: '/Performance/quarters', minutes: 6, level: 'advanced',
+    id: 'quarters', need: me => can(me, 'performance.edit'), version: 2, dept: 'performance', route: '/Performance/quarters', minutes: 6, level: 'advanced',
     title: 'Open and run a quarter',
     description: 'Create a quarter, set its weights and participants, and move it from Draft to Active to Finalized.',
     steps: [
@@ -571,10 +590,11 @@ export const PAGE_TUTORIALS = [
     description: 'Rate each colleague on every Code of Honour question, fairly and in confidence.',
     steps: [
       nav('COH Reviews', 'COH Reviews is in Performance. COH means Code of Honour: how colleagues see each other’s conduct.'),
-      { target: 'tab:Evaluate', title: 'Evaluate', body: 'The colleagues you are asked to rate this quarter. Each shows Done once you have submitted.', placement: 'bottom' },
-      { target: 'main.content .card, main.content h2', title: 'Rate each person', body: 'Pick a colleague, then give a star rating (1–5) for each question, for example “Demonstrates responsibility and accountability”. Previous and Next move between questions.', placement: 'bottom',
+      { need: (me, f) => !f.cohClosed, target: 'tab:Evaluate', title: 'Evaluate', body: 'The colleagues you are asked to rate this quarter. Each shows Done once you have submitted.', placement: 'bottom' },
+      { need: (me, f) => !f.cohClosed, target: 'main.content .card, main.content h2', title: 'Rate each person', body: 'Pick a colleague, then give a star rating (1–5) for each question, for example “Demonstrates responsibility and accountability”. Previous and Next move between questions.', placement: 'bottom',
         more: ['Rate what you have seen this quarter, not one good or bad day.', 'Your ratings are not shown to them by name; they see only their average.', 'Undo clears a rating; you can change answers until you submit.', 'Submit evaluation, then Confirm & submit. After that it can’t be changed.'] },
-      { target: 'tab:Team overview', title: 'For HR and Directors', body: 'Team overview: who has been rated by how many, who hasn’t rated yet, and averages. Manage questions: the questions for each quarter (copy from an earlier one). Assigned raters: who rates whom. Settings: the quarter’s COH options.', placement: 'bottom' }
+      { need: (me, f) => f.cohClosed, target: 'text:main.content p::No COH evaluation period, main.content .page-head', title: 'No review is open', body: 'There is no open Code of Honour quarter right now, so there is nobody to rate. When HR or a Director opens one, your colleagues are listed here.', placement: 'bottom' },
+      { need: hrOrDirector, target: 'tab:Team overview', title: 'For HR and Directors', body: 'Team overview: who has been rated by how many, who hasn’t rated yet, and averages. Manage questions: the questions for each quarter (copy from an earlier one). Assigned raters: who rates whom. Settings: the quarter’s COH options.', placement: 'bottom' }
     ]
   },
   {
@@ -585,9 +605,9 @@ export const PAGE_TUTORIALS = [
       nav('KPI Management', 'KPI Management is in Performance.'),
       { target: 'btn:My KPIs', title: 'My KPIs: rate yourself', body: 'Your KPIs for the quarter, each with its weight and deadline. Open KPI Details, fill in the date you completed it and your self-rating (1–5), then submit.', placement: 'bottom',
         more: ['1 = far below target, 3 = met it, 5 = well above. Be honest; your supervisor compares it with what they saw.', 'Sent back? Read the message, change your rating or details, and submit again.'] },
-      { target: 'btn:Review KPIs', title: 'Review KPIs (supervisors)', body: 'Submissions from your team. Open one: read their self-assessment and give your rating (1–5). A new submission gets Approve Rating or Send Back with a message; reopening one already approved instead gives Just Re-rate or Reopen & Send Back.', placement: 'bottom' },
-      { target: 'main.content .table-wrap thead, main.content .table-wrap', title: 'Pending and approved', body: 'Submissions waiting for review, then approved KPIs with the self-rating, your rating and the final score.', placement: 'top' },
-      { target: 'btn:All employees', title: 'All employees (Directors and HR)', body: 'Everyone’s KPIs: how many are assigned, total weightage (should be 100) and how many wait for review. View KPIs to add, edit or delete one.', placement: 'bottom',
+      { need: dirLike, target: 'btn:Review KPIs', title: 'Review KPIs (supervisors)', body: 'Submissions from your team. Open one: read their self-assessment and give your rating (1–5). A new submission gets Approve Rating or Send Back with a message; reopening one already approved instead gives Just Re-rate or Reopen & Send Back.', placement: 'bottom' },
+      { need: dirLike, target: 'main.content .table-wrap thead, main.content .table-wrap', title: 'Pending and approved', body: 'Submissions waiting for review, then approved KPIs with the self-rating, your rating and the final score.', placement: 'top' },
+      { need: dirLike, target: 'btn:All employees', title: 'All employees (Directors and HR)', body: 'Everyone’s KPIs: how many are assigned, total weightage (should be 100) and how many wait for review. View KPIs to add, edit or delete one.', placement: 'bottom',
         more: ['KPI score = the weighted average of the approved ratings (out of 5), as a share of 5, then scaled to the quarter’s KPI weight. It shows once every KPI has an approved rating.'] }
     ]
   },
@@ -600,8 +620,8 @@ export const PAGE_TUTORIALS = [
       { target: 'main.content .page-head .head-tools, main.content .page-head', title: 'Quarter', body: 'Pick the quarter.', placement: 'bottom' },
       { target: 'text:main.content .card::Your TMS score, main.content .table-wrap', title: 'How the score works', body: 'Score = completed counted tasks ÷ all counted tasks (cancelled ones left out) × the quarter’s TMS weight. Every task counts the same.', placement: 'bottom',
         more: ['Only the tasks chosen for you count, from the workspaces that are your job.', 'Tasks in super-private TMS workspaces never come to the PMS.'] },
-      { target: 'btn:Choose tasks', title: 'Choose tasks (Directors)', body: 'For each person, pick the workspaces that count, then tick their tasks for this quarter. “Tick all due this quarter” is a quick start; “Hide tasks used in another quarter” avoids counting a task twice.', placement: 'bottom' },
-      { target: 'btn:Refresh all from TMS', title: 'Refresh, then approve', body: 'Refresh fetches the latest results from TMS. When a person’s tasks are right, click Approve to fix their score for the quarter (Undo approval if needed).', placement: 'bottom' }
+      { need: dirLike, target: 'btn:Choose tasks', title: 'Choose tasks (Directors)', body: 'For each person, pick the workspaces that count, then tick their tasks for this quarter. “Tick all due this quarter” is a quick start; “Hide tasks used in another quarter” avoids counting a task twice.', placement: 'bottom' },
+      { need: dirLike, target: 'btn:Refresh all from TMS', title: 'Refresh, then approve', body: 'Refresh fetches the latest results from TMS. When a person’s tasks are right, click Approve to fix their score for the quarter (Undo approval if needed).', placement: 'bottom' }
     ]
   },
   {
@@ -627,7 +647,7 @@ export const PAGE_TUTORIALS = [
       { target: 'btn:All', title: 'Saved or not', body: 'See everyone, or only those whose one-to-one is not saved yet.', placement: 'bottom' },
       { target: 'btn:Not saved', title: 'Open a person', body: 'Click a person to open their form. Name, position and IC come from HR details.', placement: 'bottom',
         more: ['Session: date, venue (pick or add one) and topic.', 'Leave taken this year and their Code of Honour marks are filled in for you.', 'Write-in boxes: self and superior rating /10, what is working, what is not working, behaviour, and the action agreed.', 'Recommendation for confirmation (for new staff) and the quarterly review, with who attended and acknowledged.'] },
-      { target: null, title: 'Save, print or PDF', body: 'It saves as you go (✓ Saved). Print or Download PDF gives the signed copy for the staff file.' }
+      { target: null, title: 'Save, print or PDF', body: 'Click Save to keep what you typed: it does not save by itself. Print or Download PDF gives the copy to sign for the staff file.' }
     ]
   },
 
@@ -641,7 +661,7 @@ export const PAGE_TUTORIALS = [
       { target: 'tab:All', title: 'Unread and viewed', body: 'See all, only the ones you haven’t read, or the ones you have. A new one is also in your notifications bell.', placement: 'bottom' },
       { target: 'main.content input[placeholder^="Search title"], main.content input[placeholder="Search announcements"], input[aria-label="Search announcements"]', title: 'Search', body: 'Search a title, a word in the message, or who posted it.', placement: 'bottom' },
       { target: 'btn:Pinned, main.content .card', title: 'Open one', body: 'Pinned announcements stay at the top. Click one to read it and download its attachments. Opening it marks it as viewed.', placement: 'bottom' },
-      { target: 'btn:+ Post announcement', title: 'Post one (HR and Directors)', body: 'Write a clear title (for example “Office closed on Friday”), the message, pick who it is for, and attach files if needed.', placement: 'bottom',
+      { need: hrOrDirector, target: 'btn:+ Post announcement', title: 'Post one (HR and Directors)', body: 'Write a clear title (for example “Office closed on Friday”), the message, pick who it is for, and attach files if needed.', placement: 'bottom',
         more: ['Pin to top keeps it above newer ones until you unpin it.', 'After posting, open it: “Who has viewed it” lists who read it and who hasn’t; Remind tells those who haven’t.', 'Edit fixes a mistake. Delete asks for a reason (for example “Posted to the wrong team”) for the audit log.'],
         next: [{ sys: 'notify', text: 'Everyone it is for is told about it.', mock: ['New announcement', 'Office closed on Friday'] }] }
     ]
@@ -653,8 +673,8 @@ export const PAGE_TUTORIALS = [
     steps: [
       nav('Attendance', 'Attendance is in Staff Center (HR). Staff clock in and out from the PMS on their phone.'),
       { target: 'tab:Records', title: 'Records', body: 'Clock-ins for the dates you pick. The other tabs set working days, public holidays and the office.', placement: 'bottom' },
-      { target: 'main.content .kpis', title: 'At a glance', body: 'On time, late and absent counts for the dates. Click a card to show only those people.', placement: 'bottom' },
-      { target: 'main.content input[aria-label^="Search by name"], main.content input[placeholder^="Search by name"], main.content input[type="search"]', title: 'Search and dates', body: 'Find a person, and pick Today, This week or a Custom range (From and To, then Apply).', placement: 'bottom' },
+      { target: 'main.content .kpis', title: 'At a glance', body: 'Days present, late arrivals, absent or no clock-out, and hours worked for the dates picked.', placement: 'bottom' },
+      { target: 'main.content input[aria-label^="Search by name"], main.content input[placeholder^="Search by name"], main.content input[type="search"]', title: 'Search and dates', body: 'Search a name or position, filter by department or status, and pick Today, This week, This month or Custom range (From and To, then Apply).', placement: 'bottom' },
       { target: 'main.content .table-wrap thead, main.content .table-wrap', title: 'Daily report', body: 'Each person: clock in → out, minutes worked, minutes late, absent or on leave, and the status. Open all shows everyone’s days.', placement: 'top',
         more: ['“How these are counted” at the bottom explains late and absent.', 'Hide rest days and holidays removes days nobody is expected to work.', 'Approved leave shows as leave, not absent.'] },
       { target: 'btn:Export to Excel', title: 'Export', body: 'Download the records to Excel, for payroll.', placement: 'bottom' },
@@ -675,7 +695,7 @@ export const PAGE_TUTORIALS = [
     ]
   },
   {
-    id: 'salary-advance', version: 2, dept: 'staff', route: '/HR/salary-advance', minutes: 6, level: 'intermediate',
+    id: 'salary-advance', need: hrSide, version: 2, dept: 'staff', route: '/HR/salary-advance', minutes: 6, level: 'intermediate',
     title: 'Approve a salary advance',
     description: 'Check a request against the SOP, approve or reject it, and get the form signed.',
     steps: [
@@ -769,7 +789,7 @@ export const PAGE_TUTORIALS = [
       nav('Brand Logos', 'Brand Logos is in Company Settings.'),
       { target: 'text:main.content .card::Logo on light background', title: 'Logo on a light background', body: 'Used on white documents such as owner statements, invoices and receipts. Upload a new file to replace it.', placement: 'bottom',
         more: ['Use a PNG or SVG with a transparent background, wide rather than tall.'] },
-      { target: 'text:main.content .card::Logo on dark background', title: 'Logo on a dark background', body: 'Used where the background is dark, such as the sidebar.', placement: 'bottom' },
+      { target: 'text:main.content .card::Logo on dark background', title: 'Logo on a dark background', body: 'Used in dark mode.', placement: 'bottom' },
       { target: 'text:main.content .card::How it looks', title: 'Check how it looks', body: 'A preview of a statement PDF with the logo. Check it is sharp and not squashed before you leave.', placement: 'top' }
     ]
   },
@@ -779,8 +799,8 @@ export const PAGE_TUTORIALS = [
     description: 'Find who changed what and when, with the reason they gave.',
     steps: [
       nav('Audit Log', 'Audit Log is in Company Settings. Important changes (fees, statements, roles, deletions) are recorded here and can’t be edited.'),
-      { target: 'main.content .toolbar', title: 'Search and filter', body: 'Search a name, record (for example a unit code or ref) or word, and filter by kind of change.', placement: 'bottom' },
-      { target: 'main.content .table-wrap thead, main.content .table-wrap', title: 'Newest first', body: 'Each change, who made it and when. Click one to see what it was before and after, and the reason they typed.', placement: 'top',
+      { target: 'main.content .toolbar', title: 'Search and filter', body: 'Search a name, record (for example a unit code or ref) or word, and pick an Area.', placement: 'bottom' },
+      { target: 'main.content .table-wrap thead, main.content .table-wrap', title: 'Newest first', body: 'Each row shows when, who, the action, the record, what changed and the reason they typed.', placement: 'top',
         more: ['That is why many forms ask “Reason for the change”: it is shown here.'] },
       { target: 'btn:Load older entries', title: 'Older entries', body: 'Load more, further back in time.', placement: 'top' }
     ]

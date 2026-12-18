@@ -42,7 +42,7 @@ import { nextTick } from 'vue';
 import { useTour } from '../../stores/tour.js';
 import { useSession } from '../../stores/session.js';
 import { TUTORIALS, deptById } from '../../data/tutorials.js';
-import { placeTooltip, statusOf, unionRect } from '../../lib/tutorials.js';
+import { placeTooltip, statusOf, unionRect, forPerson } from '../../lib/tutorials.js';
 import { confirmState, askConfirm } from '../../lib/confirm.js';
 import { canOpen } from '../../lib/access.js';
 import { ALLOWED_ROLES } from '../../lib/firebase.js';
@@ -92,6 +92,13 @@ function findVisible(sel) {
 // Every selector of a step that is on screen now (a step's target can be one selector or a list)
 const findAll = sels => sels.map(findVisible).filter(Boolean);
 const toRect = r => ({ x: r.left, y: r.top, w: r.width, h: r.height });
+// The sticky top bar covers what is scrolled under it, so for page content "on screen" starts below the bar.
+// A tall area keeps 0: it can't fit under the bar anyway and would be scrolled again and again.
+function topEdge(el, height) {
+  if (height > window.innerHeight * 0.6 || el.closest('.topbar, .sidebar, .tabbar, .modal, .drawer')) return 0;
+  const bar = document.querySelector('.topbar');
+  return bar ? Math.max(0, bar.getBoundingClientRect().bottom) : 0;
+}
 const POPUP = '.modal, .drawer';   // a field inside one of these: the tooltip goes beside the popup, not over it
 const reduceMotion = () => window.matchMedia('(prefers-reduced-motion: reduce)').matches;
 
@@ -132,7 +139,9 @@ export default {
     upNext() {
       const t = this.tour.tutorial;
       if (!t) return null;
-      return TUTORIALS.find(x => x.dept === t.dept && x.id !== t.id && this.canSee(x) && statusOf(this.tour.progress[x.id], x).status !== 'done') || null;
+      return TUTORIALS.filter(x => x.dept === t.dept && x.id !== t.id && this.canSee(x))
+        .map(x => forPerson(x, this.me, this.tour.facts))
+        .find(x => x && statusOf(this.tour.progress[x.id], x).status !== 'done') || null;
     },
     upNextDept() { return deptById(this.tour.tutorial?.dept)?.label || ''; },
     // What the completion screen shows: the furthest step actually reached, and whether that is short of the end
@@ -192,7 +201,8 @@ export default {
       }
       // Remembered once the step has settled (a link the last Next clicked may still be opening its page)
       const remember = () => { if (!seen && token === this.token) this.stayPaths[idx] = this.$route.fullPath; };
-      this.tour.revealNav(navLabel);
+      // A step about the whole sidebar needs it open too: below 1025px it is a closed drawer (18 Dec 2026)
+      this.tour.revealNav(navLabel || (String(target).startsWith('aside.sidebar') ? 'Dashboard' : null));
       if (!target) { this.searching = false; this.focusTip(); setTimeout(remember, 600); return; }
 
       const sels = navLabel ? [`[data-tour-nav="${CSS.escape(navLabel)}"]`] : [].concat(target);
@@ -204,7 +214,7 @@ export default {
       this.sels = sels; this.els = els;
       // Scroll only when it is not fully on screen (scrolling a sidebar item used to shift the whole page)
       const r = unionRect(els.map(e => toRect(e.getBoundingClientRect())));
-      if (r.y < 0 || r.y + r.h > window.innerHeight || r.x < 0 || r.x + r.w > window.innerWidth)
+      if (r.y < topEdge(els[0], r.h) || r.y + r.h > window.innerHeight || r.x < 0 || r.x + r.w > window.innerWidth)
         els[0].scrollIntoView({ block: r.h > window.innerHeight * 0.6 ? 'start' : 'center', inline: 'nearest', behavior: reduceMotion() ? 'auto' : 'smooth' });
       this.focusTip();
     },
@@ -243,7 +253,7 @@ export default {
           const rect = unionRect(rects);
           if (!same(rect, this.rect) || rects.length !== this.rects.length || rects.some((r, i) => !same(r, this.rects[i]))) { this.rect = rect; this.rects = rects; }
           // Still off screen once it has stopped moving (a sidebar group sliding open, a page loading): scroll to it
-          const off = rect && (rect.y < 0 || rect.y + rect.h > window.innerHeight || rect.x < 0 || rect.x + rect.w > window.innerWidth);
+          const off = rect && (rect.y < topEdge(this.els[0], rect.h) || rect.y + rect.h > window.innerHeight || rect.x < 0 || rect.x + rect.w > window.innerWidth);
           if (off && this.stillFrames > 8 && Date.now() - (this.scrolledAt || 0) > 800) {
             this.scrolledAt = Date.now();
             // The first scroll (in show) is smooth; still off screen after it (it was cut short), jump there instead
