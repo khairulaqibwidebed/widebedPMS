@@ -56,6 +56,47 @@ export function claimSheet(c) {
 
 export const claimFileName = c => safeFileName(`Staff Claim ${c.ref || ''} ${c.name || ''}`) + '.xlsx';
 
+// ---------- several claims as one form (18 Dec 2026) ----------
+const refNo = r => +(/\d+$/.exec(r || '') || [0])[0];
+// "CL-0009 to CL-0011, CL-0015": a run of three or more is shortened
+function refList(refs) {
+  const out = [];
+  for (let i = 0, j; i < refs.length; i = j) {
+    for (j = i + 1; j < refs.length && refNo(refs[j]) === refNo(refs[j - 1]) + 1; j++);
+    out.push(...(j - i > 2 ? [`${refs[i]} to ${refs[j - 1]}`] : refs.slice(i, j)));
+  }
+  return out.join(', ');
+}
+// -> one claimSheet() per person, company and payment details (the header holds only one of each), expenses in claim number
+// order. Each also has count (how many claims) and tab (its Excel tab name).
+export function claimSheets(claims) {
+  const groups = new Map();
+  for (const c of [...claims].sort((a, b) => refNo(a.ref) - refNo(b.ref))) {
+    const p = c.payee || {}, key = JSON.stringify([c.uid || c.name, c.company || '', p.ic || '', p.holder || '', p.account || '', p.bank || '']);
+    if (!groups.has(key)) groups.set(key, []);
+    groups.get(key).push(claimSheet(c));
+  }
+  const used = new Set();
+  return [...groups.values()].map(list => {
+    const rows = list.flatMap(m => m.rows), suppliers = [];
+    for (const x of list.flatMap(m => m.suppliers)) if (!suppliers.some(y => y.name.toLowerCase() === x.name.toLowerCase())) suppliers.push(x);
+    const base = groups.size === 1 ? 'Staff Claim' : (String(list[0].name).replace(/[\\/?*[\]:"]/g, ' ').replace(/^'+|'+$/g, '').trim().slice(0, 26) || 'Staff Claim');
+    let tab = base;
+    for (let n = 2; used.has(tab.toLowerCase()); n++) tab = `${base} (${n})`;
+    used.add(tab.toLowerCase());
+    return {
+      ...list[0], ref: refList(list.map(m => m.ref).filter(Boolean)), rows, suppliers, tab, count: list.length,
+      total: Math.round(rows.reduce((t, r) => t + r.amount, 0) * 100) / 100,
+      preparedOn: list.map(m => m.preparedOn).filter(Boolean).sort().pop() || '',
+    };
+  });
+}
+export const claimsFileName = claims => {
+  if (claims.length === 1) return claimFileName(claims[0]);
+  const names = [...new Set(claims.map(c => c.name || ''))];
+  return safeFileName(`Staff Claim ${names.length === 1 ? names[0] : ''} (${claims.length} claims)`) + '.xlsx';
+};
+
 // ---------- the .xlsx ----------
 const esc = s => String(s).replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/[\u0000-\u0008\u000b\u000c\u000e-\u001f]/g, '');
 const serial = iso => Math.round(Date.UTC(+iso.slice(0, 4), +iso.slice(5, 7) - 1, +iso.slice(8, 10)) / 864e5) + 25569;
@@ -74,13 +115,8 @@ const shift = (row, d) => (d ? row.replace(/<row r="(\d+)"/, (_, n) => `<row r="
 // Roughly how many lines a wrapped cell needs (Calibri 11 at the column's width)
 const lines = (t, w) => Math.max(1, ...String(t || '').split('\n').map(l => Math.ceil((l.length * 1.08) / w) || 1));
 
-export async function claimXlsx(c) {
-  const m = claimSheet(c);
-  const res = await fetch('/templates/staff-claim.xlsx');
-  if (!res.ok) throw new Error('The claim form template could not be loaded. Refresh the page and try again.');
-  const files = await readZip(await res.arrayBuffer());
-  let sheet = zipText(files, 'xl/worksheets/sheet1.xml');
-
+// The template's one sheet filled with a claimSheet() -> { xml, last (its last row) }
+function fillSheet(sheet, m) {
   const rows = new Map();
   for (const x of sheet.matchAll(/<row r="(\d+)"[^>]*?(?:\/>|>[\s\S]*?<\/row>)/g)) rows.set(+x[1], x[0]);
   const N = Math.max(5, m.rows.length), d = N - 5, S = Math.max(8, m.suppliers.length);
@@ -133,10 +169,33 @@ export async function claimXlsx(c) {
     .replace(/<mergeCells[^>]*>[\s\S]*?<\/mergeCells>/, `<mergeCells count="${merges.length}">${merges.join('')}</mergeCells>`)
     .replace(/<dimension ref="[^"]*"\/>/, `<dimension ref="A1:Q${last}"/>`)
     .replace(/<pageSetup ([^>]*?)\/>/, (_, a) => `<pageSetup ${a.replace(/ fitTo(Width|Height)="\d+"/g, '')} fitToWidth="1" fitToHeight="0"/>`);   // one page wide, more pages for long claims
-  const wb = zipText(files, 'xl/workbook.xml').replace(/\$A\$1:\$M\$\d+/, `$A$1:$M$${last}`);
+  return { xml: sheet, last };
+}
 
-  files.set('xl/worksheets/sheet1.xml', sheet);
-  files.set('xl/workbook.xml', wb);
+// claims -> one workbook, a tab per claimSheets() entry
+export async function claimXlsx(claims) {
+  const list = claimSheets([].concat(claims));
+  const res = await fetch('/templates/staff-claim.xlsx');
+  if (!res.ok) throw new Error('The claim form template could not be loaded. Refresh the page and try again.');
+  const files = await readZip(await res.arrayBuffer());
+  const template = zipText(files, 'xl/worksheets/sheet1.xml');
+  const tabs = [], names = [], rels = [], types = [];
+  list.forEach((m, i) => {
+    const n = i + 1, { xml, last } = fillSheet(template, m), tab = esc(m.tab), id = i ? `rIdSheet${n}` : 'rId1';
+    // Only the first tab is selected, and two sheets may not share an id
+    files.set(`xl/worksheets/sheet${n}.xml`, i ? xml.replace(' tabSelected="1"', '').replace(/ xr:uid="[^"]*"/, '') : xml);
+    tabs.push(`<sheet name="${tab}" sheetId="${n}" r:id="${id}"/>`);
+    names.push(`<definedName name="_xlnm.Print_Area" localSheetId="${i}">'${tab.replace(/'/g, "''")}'!$A$1:$M$${last}</definedName>`);
+    if (i) {
+      rels.push(`<Relationship Id="${id}" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/worksheet" Target="worksheets/sheet${n}.xml"/>`);
+      types.push(`<Override PartName="/xl/worksheets/sheet${n}.xml" ContentType="application/vnd.openxmlformats-officedocument.spreadsheetml.worksheet+xml"/>`);
+    }
+  });
+  files.set('xl/workbook.xml', zipText(files, 'xl/workbook.xml')
+    .replace(/<sheets>[\s\S]*<\/sheets>/, () => `<sheets>${tabs.join('')}</sheets>`)
+    .replace(/<definedNames>[\s\S]*<\/definedNames>/, () => `<definedNames>${names.join('')}</definedNames>`));
+  files.set('xl/_rels/workbook.xml.rels', zipText(files, 'xl/_rels/workbook.xml.rels').replace('</Relationships>', () => rels.join('') + '</Relationships>'));
+  files.set('[Content_Types].xml', zipText(files, '[Content_Types].xml').replace('</Types>', () => types.join('') + '</Types>'));
   return writeZip(files);
 }
 
@@ -160,4 +219,4 @@ export const SHEET_CSS = `
 .cs-sup th:first-child { text-align: center; }
 .cs-sup td { border: 1px solid #000; height: 28px; font-size: 10pt; }
 `;
-export const PRINT_CSS = `@page { size: A4 landscape; margin: 8mm; } html, body { margin: 0; } .cs-sheet { zoom: .63; }`;
+export const PRINT_CSS = `@page { size: A4 landscape; margin: 8mm; } html, body { margin: 0; } .cs-sheet { zoom: .63; } .cs-sheet + .cs-sheet { break-before: page; }`;

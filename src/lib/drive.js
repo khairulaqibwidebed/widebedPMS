@@ -71,10 +71,14 @@ async function filePart(kind, fileId, recordId, part) {
   if (!r.ok) { let j = {}; try { j = await r.json(); } catch { /* ignore */ } throw new Error(j.error || `Could not download the file (${r.status}).`); }
   return { blob: await r.blob(), parts: +r.headers.get('X-File-Parts') || 1, type: r.headers.get('X-File-Type') || '' };
 }
-export async function downloadFile(kind, fileId, name, recordId = '') {
+// The whole file as a Blob, however big (18 Dec 2026: also used to zip claim attachments)
+export async function fetchFile(kind, fileId, recordId = '') {
   const first = await filePart(kind, fileId, recordId, 0), bits = [first.blob];
   for (let i = 1; i < first.parts; i++) bits.push((await filePart(kind, fileId, recordId, i)).blob);
-  const u = URL.createObjectURL(new Blob(bits, { type: first.type || 'application/octet-stream' })), a = document.createElement('a');
+  return new Blob(bits, { type: first.type || 'application/octet-stream' });
+}
+export async function downloadFile(kind, fileId, name, recordId = '') {
+  const u = URL.createObjectURL(await fetchFile(kind, fileId, recordId)), a = document.createElement('a');
   a.href = u; a.download = name || 'file'; document.body.appendChild(a); a.click(); a.remove();
   setTimeout(() => URL.revokeObjectURL(u), 10000);
 }

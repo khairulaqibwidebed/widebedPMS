@@ -32,27 +32,40 @@
       <Paged :items="shown" v-slot="{ pageRows }">
         <div class="table-wrap">
           <table class="table">
-            <thead><tr><th>Ref</th><th>Staff</th><th>Date spent</th><th>For</th><th class="num">Amount</th><th>Status</th><th></th></tr></thead>
+            <thead><tr><th class="pick"><label><input type="checkbox" aria-label="Select all claims in this list" :checked="allPicked" :indeterminate="!allPicked && shown.some(c => isPicked(c))" @change="pickAll($event.target.checked)"></label></th><th>Ref</th><th>Staff</th><th>Date spent</th><th>For</th><th class="num">Amount</th><th>Status</th><th></th></tr></thead>
             <tbody>
               <tr class="clickable m-row" v-for="c in pageRows" :key="c.id" @click="open(c)">
+                <td class="pick" @click.stop><label><input type="checkbox" :aria-label="'Select ' + c.ref" :value="c.id" v-model="picked"></label></td>
                 <td>{{ c.ref }}</td><td>{{ c.name }}</td><td>{{ dmy(c.date) }}</td><td>{{ typeLabel(c) }}</td>
                 <td class="num">{{ rm(c.amount) }}</td>
                 <td><span class="pill" :class="st(c)[2]">{{ st(c)[0] }}</span></td>
                 <td class="num"><button class="editlink" @click.stop="open(c)">Open</button></td>
                 <!-- 3 Dec 2026 (Khairul): phone card -->
                 <td class="ct-m"><div class="mc-body">
-                  <div class="mc-top"><span class="mc-title">{{ c.name }}</span><span class="mc-tags"><span class="pill" :class="st(c)[2]">{{ st(c)[0] }}</span></span></div>
+                  <div class="mc-top"><label class="mc-pick" @click.stop><input type="checkbox" :aria-label="'Select ' + c.ref" :value="c.id" v-model="picked"></label><span class="mc-title">{{ c.name }}</span><span class="mc-tags"><span class="pill" :class="st(c)[2]">{{ st(c)[0] }}</span></span></div>
                   <div class="mc-sub">{{ `${c.ref} · ${typeLabel(c)} · spent ${dmy(c.date)}` }}</div>
                   <div class="mc-sub cl-m-desc" v-if="c.description">{{ c.description }}</div>
                   <div class="mc-line"><span>Amount</span><b>{{ rm(c.amount) }}</b></div>
                 </div></td>
               </tr>
-              <SkeletonRows v-if="loading && !list.length" table :cols="7" />
-              <tr v-show="!loading && !shown.length"><td colspan="7" class="muted">{{ filtered ? 'No claims match the search or filters.' : 'Nothing here.' }}</td></tr>
+              <SkeletonRows v-if="loading && !list.length" table :cols="8" />
+              <tr v-show="!loading && !shown.length"><td colspan="8" class="muted">{{ filtered ? 'No claims match the search or filters.' : 'Nothing here.' }}</td></tr>
             </tbody>
           </table>
         </div>
       </Paged>
+      <!-- 18 Dec 2026: the ticked claims as one claim form, or their files in one zip -->
+      <div class="bulk" v-if="pickedList.length">
+        <div class="bulk-sum">
+          <b>{{ `${pickedList.length} ${pickedList.length === 1 ? 'claim' : 'claims'} selected · ${rm(pickedTotal)}` }}</b>
+          <button type="button" class="bulk-all" v-if="!allPicked" @click="pickAll(true)">{{ `Select all ${shown.length}` }}</button>
+          <span v-if="pickedDead">{{ `Includes ${pickedDead} rejected or withdrawn` }}</span>
+          <span v-if="zipNote" role="status">{{ zipNote }}</span>
+        </div>
+        <button class="btn" type="button" :disabled="zipping" @click="picked = []; zipNote = ''">Clear</button>
+        <button class="btn" type="button" :disabled="zipping" @click="downloadAttachments()">{{ zipping || 'Download attachments' }}</button>
+        <button class="btn btn-primary" type="button" @click="sheetFor = pickedList">Claim form (Excel)</button>
+      </div>
     </section>
 
     <div class="modal-back" v-if="sel" @click.self="sel = null" v-esc="() => { sel = null }">
@@ -92,7 +105,7 @@
 
         <div class="notice error" v-show="actErr" style="margin:12px 0 0">{{ actErr }}</div>
         <div class="modal-foot">
-          <button class="btn csd-open" type="button" @click="sheetFor = sel">Claim form (Excel)</button>
+          <button class="btn csd-open" type="button" @click="sheetFor = [sel]">Claim form (Excel)</button>
           <button class="btn" type="button" @click="sel = null">Close</button>
           <template v-if="canAct">
             <template v-if="rejecting">
@@ -108,7 +121,7 @@
         </div>
       </div>
     </div>
-    <ClaimSheetDialog v-if="sheetFor" :claim="sheetFor" @close="sheetFor = null" />
+    <ClaimSheetDialog v-if="sheetFor" :claims="sheetFor" @close="sheetFor = null" />
   </main>
 </template>
 
@@ -121,6 +134,8 @@ import ClaimLines from '@/components/claims/ClaimLines.vue';
 import ClaimSummary from '@/components/claims/ClaimSummary.vue';
 import ClaimSheetDialog from '@/components/claims/ClaimSheetDialog.vue';
 import SupplierList from '@/components/claims/SupplierList.vue';
+import { zipClaimFiles } from '@/lib/claim-attachments.js';
+import { downloadBytes } from '@/lib/agreements/bytes.js';
 import OptionPicker from '@/components/OptionPicker.vue';
 import { can } from '@/lib/access.js';
 import { friendlyError } from '@/lib/finance-data.js';
@@ -162,7 +177,7 @@ export default {
   },
   data() {
     const isDir = ['director', 'branchDirector'].includes(me.role);
-    return { TYPES, PAY_METHODS, list: [], loading: true, loadErr: '', okMsg: '', sel: null, sheetFor: null, actErr: '', busy: false,
+    return { TYPES, PAY_METHODS, list: [], loading: true, loadErr: '', okMsg: '', sel: null, sheetFor: null, picked: [], zipping: '', zipNote: '', actErr: '', busy: false,
       isDir, isTop: me.role === 'director', canPay: can(me, 'claims.edit'), needDirector: true, pay: blankPay(), rejecting: false, reason: '',
       search: '', fStatus: 'all', fType: 'all', fMonth: 'all', tab: this.$route.query.tab === 'suppliers' ? 'suppliers' : 'claims' };
   },
@@ -180,6 +195,11 @@ export default {
             : [c.ref, c.name, c.description, ...claimTypes(c).map(t => TYPES[t]), ...(c.items || []).flatMap(x => [x.supplier, x.invoiceNo, x.unit])].some(v => String(v || '').toLowerCase().includes(q)))))
         .sort((a, b) => rank(a.status) - rank(b.status));
     },
+    // Ticks stay when the page or a filter changes
+    pickedList() { const ids = new Set(this.picked); return this.list.filter(c => ids.has(c.id)); },
+    pickedTotal() { return this.pickedList.reduce((t, c) => t + (Number(c.amount) || 0), 0); },
+    pickedDead() { return this.pickedList.filter(c => c.status === 'rejected' || c.status === 'withdrawn').length; },
+    allPicked() { return !!this.shown.length && this.shown.every(c => this.isPicked(c)); },
     filtered() { return !!this.search.trim() || this.fStatus !== 'all' || this.fType !== 'all' || this.fMonth !== 'all'; },
     statusOpts() { return [{ value: 'all', label: 'All statuses' }, ...Object.entries(STATUS).map(([k, v]) => ({ value: k, label: v[0] }))]; },
     typeOpts() { return [{ value: 'all', label: 'All types' }, ...Object.entries(TYPES).map(([k, l]) => ({ value: k, label: l }))]; },
@@ -208,6 +228,22 @@ export default {
     count(s) { return this.list.filter(c => c.status === s).length; },
     clearFilters() { this.search = ''; this.fStatus = 'all'; this.fType = 'all'; this.fMonth = 'all'; },
     st(c) { return STATUS[c.status] || STATUS.submitted; },
+    isPicked(c) { return this.picked.includes(c.id); },
+    // Everything in the list as filtered now, all pages
+    pickAll(on) {
+      const ids = this.shown.map(c => c.id);
+      this.picked = on ? [...new Set([...this.picked, ...ids])] : this.picked.filter(id => !ids.includes(id));
+    },
+    async downloadAttachments() {
+      this.zipping = 'Finding files…'; this.zipNote = '';
+      try {
+        const r = await zipClaimFiles(this.pickedList, (n, of) => { this.zipping = `Downloading ${n} of ${of}…`; });
+        if (r.zip) downloadBytes(r.zip, `Claim attachments ${todayIso()}.zip`, 'application/zip');
+        this.zipNote = r.failed.length ? `${r.failed.length} could not be downloaded${r.zip ? ', listed in the zip' : ''}: ${r.failed[0]}`
+          : r.zip ? `${r.count} files downloaded.` : 'These claims have no files.';
+      } catch (e) { this.zipNote = `The zip could not be made: ${e.message || e}`; }
+      this.zipping = '';
+    },
     open(c) { this.sel = c; this.actErr = ''; this.pay = blankPay(); this.rejecting = false; this.reason = ''; },
     async run(fn, done) {
       this.busy = true; this.actErr = '';
@@ -245,6 +281,14 @@ export default {
 </script>
 
 <style scoped>
+.table .pick { width: 2.5rem; }
+.pick label { display: inline-flex; padding: 0.25rem; cursor: pointer; }
+.mc-pick { display: inline-flex; padding: 0.125rem 0.25rem 0.125rem 0; }
+.mc-pick input { width: 1.125rem; height: 1.125rem; }
+.mc-top .mc-title { flex: 1; }
+.bulk { position: sticky; bottom: 0.75rem; z-index: 5; display: flex; flex-wrap: wrap; align-items: center; gap: 0.5rem; margin-top: 0.75rem; padding: 0.625rem 0.875rem; border-radius: 0.625rem; background: var(--text); color: var(--surface); font-size: 0.8125rem; }
+.bulk-sum { margin-right: auto; display: flex; flex-wrap: wrap; align-items: center; gap: 0.25rem 0.75rem; }
+.bulk-all { border: 0; padding: 0; background: none; color: inherit; font: inherit; text-decoration: underline; cursor: pointer; }
 .modal-foot .csd-open { margin-right: auto; }   /* 15 Dec 2026: Claim form (Excel) sits on the left */
 .grid2 { display: grid; grid-template-columns: 1fr 1fr; gap: 0 16px; }
 @media (max-width: 640px) { .grid2 { grid-template-columns: 1fr; } }
