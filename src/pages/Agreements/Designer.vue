@@ -33,7 +33,7 @@
           <option v-for="r in records" :key="r.id" :value="r.id">{{ r.title || 'Untitled' }}</option>
         </select>
         <button v-if="tpl.masterId" class="btn btn-sm" :disabled="busy" title="Use the latest wording of the master file" @click="fromMaster">Update from master</button>
-        <button class="btn btn-sm" :disabled="busy || ai.busy || !doc" title="AI places every field on the pages by itself (Ctrl+Z undoes it)" @click="runAi()">{{ ai.busy ? 'Placing…' : '✨ Auto-place' }}</button>
+        <button class="btn btn-sm" :disabled="busy || ai.busy || !doc" title="AI places every field on the pages by itself (Ctrl+Z undoes it)" @click="runAi()"><span v-if="ai.busy" class="ds-spin" aria-hidden="true"></span>{{ ai.busy ? 'Placing…' : '✨ Auto-place' }}</button>
         <label class="btn btn-sm" :class="{ disabled: busy }">Replace PDF<input type="file" hidden accept="application/pdf,.pdf" @change="replaceFile"></label>
         <button class="btn btn-sm" :disabled="autosave.status.value === 'saving'" @click="saveNow">Save</button>
         <button class="btn btn-sm btn-primary" @click="openGenerate">{{ previewRecord ? 'Generate agreement' : 'Preview PDF' }}</button>
@@ -51,7 +51,7 @@
               <button v-for="f in g.items" :key="f.id" type="button" class="ag-chipbtn" :class="{ on: armed === f.id }" draggable="true"
                 :title="armed === f.id ? 'Now click on the page' : 'Drag onto the page, or click then click the page'"
                 @dragstart="startDrag($event, f)" @click="armed = armed === f.id ? '' : f.id">
-                <span v-if="f.type === 'formula'" class="ds-fx">ƒ</span>{{ f.label }}<small :title="!placedCount(f.id) && isListField(f) ? 'Prints by itself under the Special Conditions list' : ''">{{ placedCount(f.id) || (isListField(f) ? 'auto' : '') }}</small>
+                <span v-if="f.type === 'formula'" class="ds-fx">ƒ</span>{{ f.label }}<small :title="!placedCount(f.id) && isListField(f) ? 'Prints by itself under the Special Conditions list' : ''">{{ placedCount(f.id) || (isListField(f) ? 'auto' : '') }}</small><span v-if="fieldTag(f.id)" class="ds-tag" :class="fieldTag(f.id)">{{ TAG[fieldTag(f.id)] }}</span>
               </button>
             </div>
           </template>
@@ -60,7 +60,7 @@
         </aside>
 
         <!-- Pages -->
-        <section class="ds-pages" ref="pagesBox" @click.self="selectedId = ''">
+        <section class="ds-pages" :class="{ sliding: run.phase === 'move' }" ref="pagesBox" @click.self="selectedId = ''">
           <div class="notice warn" v-if="offPages.length">
             {{ offPages.length }} placed field(s) are on pages this PDF doesn't have.
             <button class="link" @click="moveOffPages">Move them to the last page</button>
@@ -82,6 +82,7 @@
                     <span class="ds-text">{{ boxText(m) }}</span>
                     <span class="ds-handle" @pointerdown.stop="startMove($event, m, 'resize')" aria-hidden="true"></span>
                   </div>
+                  <div v-if="scanPages.includes(i + 1)" class="ds-scan" aria-hidden="true"></div>
                   <div v-if="autoSlot && autoSlot.page === i + 1 && autoTexts.length" class="ds-auto" :style="autoStyle(width, size)" title="Special Conditions print here by themselves">
                     <div v-for="(t, k) in autoTexts" :key="k" class="ds-auto-item" :style="{ marginBottom: autoSlot.itemGap * width / size.w + 'px' }">
                       <span class="ds-auto-n" :style="{ left: (autoSlot.numberX - autoSlot.textX) * width / size.w + 'px' }">{{ autoSlot.lastNumber + k + 1 }}.</span>{{ t }}
@@ -95,6 +96,37 @@
 
         <!-- Settings of the selected box -->
         <aside class="card ag-side ag-right">
+          <!-- Auto-place progress -->
+          <section v-if="run.phase" class="ds-run" aria-live="polite">
+            <div class="ds-run-head">
+              <span class="ds-run-icon" aria-hidden="true"><svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M12 3v4M12 17v4M3 12h4M17 12h4M6 6l2.5 2.5M15.5 15.5L18 18M6 18l2.5-2.5M15.5 8.5L18 6"/></svg></span>
+              <div>
+                <b>{{ run.phase === 'done' ? 'Auto-place finished' : 'Auto-placing fields…' }}</b>
+                <small>{{ run.phase === 'done' ? `${run.moved + run.added} box(es) placed · ${run.kept} kept · Ctrl+Z undoes it` : { read: 'Reading the PDF text and pictures', ask: 'Gemini is looking at each page', compare: 'Working out what changes', move: 'Putting the boxes in their new spots' }[run.phase] }}</small>
+              </div>
+            </div>
+            <div class="ds-run-bar"><span :style="{ width: runPct + '%' }"></span></div>
+            <ul class="ds-run-steps">
+              <li v-for="s in runSteps" :key="s.label" :class="s.state">
+                <span class="ds-run-dot" aria-hidden="true"><svg v-if="s.state === 'done'" width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="#fff" stroke-width="3" stroke-linecap="round"><path d="M5 12l5 5 9-10"/></svg></span>
+                <span class="grow">{{ s.label }}</span><small>{{ s.detail }}</small>
+              </li>
+            </ul>
+            <div class="ds-run-counts">
+              <div class="mv"><b>{{ run.found ? run.moved : '–' }}</b><span>to move</span></div>
+              <div class="nw"><b>{{ run.found ? run.added : '–' }}</b><span>new boxes</span></div>
+              <div class="kp"><b>{{ run.found ? run.kept : '–' }}</b><span>kept as is</span></div>
+            </div>
+            <div class="ds-run-pages">
+              <button v-for="n in run.pageNums" :key="n" type="button" :class="pageChip(n)" :aria-label="'Go to page ' + n" @click="goPage(n)">{{ n }}</button>
+            </div>
+            <p v-if="run.phase === 'done' && run.placed < run.fields" class="help">{{ run.fields - run.placed }} field(s) the AI couldn't place kept their old spot, or still need placing by hand.</p>
+            <div v-if="run.phase === 'done'" class="ag-bar">
+              <button class="btn btn-sm" @click="undoRun">Undo</button>
+              <button class="btn btn-sm" @click="closeRun">Close</button>
+            </div>
+            <hr class="divider">
+          </section>
           <template v-if="selM">
             <h3>Placed field</h3>
             <div class="ag-props">
@@ -496,9 +528,44 @@ async function swapPdf(file) {
 // One click: the AI places every field (placed or not) and its boxes go straight in. Fields it can't place keep their
 // old boxes. New boxes are outlined green until "Hide". Ctrl+Z undoes the whole run.
 const ai = ref({ busy: false }), aiNew = ref([]);
+// The progress panel (right column). phase: read → ask → compare → move → done ('' = hidden).
+const blankRun = () => ({ phase: '', pageNums: [], read: 0, readPage: 0, parts: 0, partsDone: 0, waiting: [], found: 0, moved: 0, added: 0, kept: 0, placed: 0, fields: 0, tags: {} });
+const run = ref(blankRun());
+const PHASES = ['read', 'ask', 'compare', 'move', 'done'];
+const sleep = ms => new Promise(r => setTimeout(r, ms));
+const reduceMotion = () => window.matchMedia?.('(prefers-reduced-motion: reduce)').matches;
+const runSteps = computed(() => {
+  const r = run.value, at = PHASES.indexOf(r.phase);
+  const step = (i, label, detail) => ({ label, detail, state: at > i ? 'done' : at === i ? 'active' : 'waiting' });
+  return [
+    step(0, 'Reading the pages', `${r.read} of ${r.pageNums.length}`),
+    step(1, 'AI finding each field\'s place', r.parts ? `${r.partsDone} of ${r.parts} part${r.parts > 1 ? 's' : ''}` : ''),
+    step(2, 'Comparing with the current boxes', at >= 2 ? `${r.found} found` : ''),
+    step(3, 'Moving the boxes', at >= 4 ? `${r.moved + r.added} done` : at === 3 ? `${r.moved + r.added} boxes` : '')
+  ];
+});
+const runPct = computed(() => {
+  const r = run.value, n = r.pageNums.length || 1;
+  return { read: (r.read / n) * 25, ask: 25 + (r.partsDone / (r.parts || 1)) * 40, compare: 72, move: 88, done: 100 }[r.phase] || 0;
+});
+const scanPages = computed(() => {
+  const r = run.value;
+  return r.phase === 'read' ? [r.readPage] : r.phase === 'ask' ? r.waiting : [];
+});
+const pageChip = n => {
+  const r = run.value, at = PHASES.indexOf(r.phase);
+  if (r.phase === 'ask' && r.waiting.includes(n)) return 'asking';
+  if (r.phase === 'read' && n === r.readPage) return 'reading';
+  return at >= 1 || r.pageNums.indexOf(n) < r.read ? 'done' : '';
+};
+const TAG = { move: 'Moving', new: 'New', kept: 'Kept', placed: 'Placed' };
+const fieldTag = id => { const t = run.value.tags[id]; return t ? (run.value.phase === 'done' && t !== 'kept' ? 'placed' : t) : ''; };
+function closeRun() { run.value = blankRun(); aiNew.value = []; }
+function undoRun() { undo.commit(); undo.undo(); closeRun(); }
+
 // ids = only re-place these boxes (from "Let AI place these"); none = every field.
 async function runAi(ids) {
-  ai.value = { busy: true }; error.value = '';
+  ai.value = { busy: true }; error.value = ''; aiNew.value = []; selectedId.value = ''; followNote.value = '';
   try {
     await autosave.flush();
     undo.commit();
@@ -508,15 +575,23 @@ async function runAi(ids) {
     const fields = placeableFields.value.filter(f => fieldIds.has(f.id));
     if (!fields.length) throw new Error('There are no fields to place.');
     const pagesNear = ids ? [...new Set(redo.flatMap(m => [m.page - 1, m.page, m.page + 1]))].filter(n => n >= 1 && n <= tpl.value.pages.length).sort((a, b) => a - b) : null;
-    const { list, answered, unmatched } = await suggestPlacements(doc.value, tpl.value.pages, fields, pagesNear);
+    run.value = { ...blankRun(), phase: 'read', fields: fields.length, pageNums: pagesNear || tpl.value.pages.map((_, i) => i + 1) };
+    const { list, answered, unmatched } = await suggestPlacements(doc.value, tpl.value.pages, fields, pagesNear, p => {
+      if (p.phase === 'read') Object.assign(run.value, { read: p.done, readPage: p.page });
+      else Object.assign(run.value, { phase: 'ask', read: run.value.pageNums.length, parts: p.total, partsDone: p.done, waiting: p.waiting });
+    });
     if (!list.length) throw new Error(answered ? `the AI answered ${answered} place(s) but none matched a field (${unmatched} unreadable). Try again.` : 'the AI found no place for any field on these pages. Try again, or place them by hand.');
     const r = applyPlacements(mappings.value, list);
     if (!r.placedFields) throw new Error('the AI was unsure about every field, so nothing was changed.');
+    // Show the counts first, then slide the boxes to their new spots
+    Object.assign(run.value, { phase: 'compare', found: list.length, moved: r.moved, added: r.added, kept: r.kept, placed: r.placedFields, tags: r.tags });
+    if (!reduceMotion()) await sleep(900);
+    run.value.phase = 'move';
     mappings.value = r.mappings;
-    aiNew.value = r.newIds; lostIds.value = []; selectedId.value = '';
-    const left = fields.length - r.placedFields;
-    followNote.value = `AI placed ${r.placedFields} of ${fields.length} field(s), outlined in green.` + (left ? ` ${left} it couldn't place kept their old spot (or still need placing by hand).` : '') + ' Ctrl+Z undoes it.';
-  } catch (e) { error.value = 'Auto-place: ' + e.message; }
+    aiNew.value = r.newIds; lostIds.value = [];
+    if (!reduceMotion()) await sleep(1000);
+    run.value.phase = 'done';
+  } catch (e) { error.value = 'Auto-place: ' + e.message; run.value = blankRun(); }
   ai.value = { busy: false };
 }
 
@@ -578,7 +653,48 @@ label.btn.disabled { opacity: .55; pointer-events: none; }
 .ds-handle { position: absolute; right: 0; bottom: 0; width: 10px; height: 10px; background: var(--accent); cursor: nwse-resize; opacity: 0; }
 .ds-box:hover .ds-handle, .ds-box.on .ds-handle { opacity: 1; }
 .ds-box.lost { outline: 2px solid var(--red); }
-.ds-box.ai:not(.on) { outline: 2px dashed #1a9e55; background: rgba(26, 158, 85, .15); }
+.ds-box.ai:not(.on) { outline: 2px solid #15803d; background: rgba(21, 128, 61, .14); }
+/* Auto-place progress */
+@keyframes ds-spin { to { transform: rotate(360deg); } }
+@keyframes ds-scan { from { top: 2%; } to { top: 96%; } }
+@keyframes ds-pulse { 50% { opacity: .45; } }
+.ds-spin { display: inline-block; width: 13px; height: 13px; margin-right: 7px; vertical-align: -2px; border: 2px solid color-mix(in srgb, var(--accent) 30%, transparent); border-top-color: var(--accent); border-radius: 50%; animation: ds-spin .9s linear infinite; }
+.ds-scan { position: absolute; left: 0; right: 0; height: 3px; pointer-events: none; z-index: 4; background: var(--accent); opacity: .55; box-shadow: 0 0 18px 5px color-mix(in srgb, var(--accent) 35%, transparent); animation: ds-scan 1.4s ease-in-out infinite alternate; }
+.ds-pages.sliding .ds-box { transition: left .9s cubic-bezier(.3, .8, .3, 1), top .9s cubic-bezier(.3, .8, .3, 1), width .9s, height .9s, background .4s, outline-color .4s; }
+.ds-tag { margin-left: 6px; font-size: 10.5px; font-weight: 700; padding: 1px 7px; border-radius: 999px; white-space: nowrap; }
+.ds-tag.move { background: #fbefeb; color: #8a2c17; }
+.ds-tag.new, .ds-tag.placed { background: #e8f5ec; color: #14532d; }
+.ds-tag.kept { background: #f1f2f4; color: #374151; }
+.ds-run { display: grid; gap: 14px; }
+.ds-run-head { display: flex; gap: 10px; align-items: center; }
+.ds-run-head > div { display: grid; }
+.ds-run-head b { font-size: 14px; }
+.ds-run-head small { font-size: 12px; color: var(--muted); }
+.ds-run-icon { flex: none; width: 34px; height: 34px; border-radius: 10px; display: grid; place-items: center; color: var(--accent); background: color-mix(in srgb, var(--accent) 12%, transparent); }
+.ds-run-bar { height: 8px; border-radius: 999px; background: var(--chip); overflow: hidden; }
+.ds-run-bar span { display: block; height: 100%; border-radius: 999px; background: var(--accent); transition: width .5s; }
+.ds-run-steps { list-style: none; margin: 0; padding: 0; display: grid; gap: 9px; font-size: 13px; }
+.ds-run-steps li { display: flex; align-items: center; gap: 9px; }
+.ds-run-steps li.waiting { color: var(--muted); }
+.ds-run-steps small { color: var(--muted); font-size: 12px; white-space: nowrap; }
+.ds-run-dot { flex: none; width: 18px; height: 18px; box-sizing: border-box; border-radius: 50%; display: grid; place-items: center; border: 2px solid #d1d5db; }
+.ds-run-steps .done .ds-run-dot { background: #15803d; border-color: #15803d; }
+.ds-run-steps .active .ds-run-dot { border-color: color-mix(in srgb, var(--accent) 30%, transparent); border-top-color: var(--accent); animation: ds-spin .9s linear infinite; }
+.ds-run-counts { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 8px; }
+.ds-run-counts div { border-radius: 12px; padding: 9px 10px; display: grid; }
+.ds-run-counts b { font-size: 20px; line-height: 1.1; }
+.ds-run-counts span { font-size: 11px; }
+.ds-run-counts .mv { background: #fbefeb; color: #8a2c17; }
+.ds-run-counts .nw { background: #e8f5ec; color: #14532d; }
+.ds-run-counts .kp { background: #f1f2f4; color: #374151; }
+.ds-run-pages { display: flex; flex-wrap: wrap; gap: 6px; }
+.ds-run-pages button { width: 28px; height: 36px; border-radius: 4px; border: 1px solid var(--line, #e5e7eb); background: #fff; color: var(--muted); font-size: 11px; font-weight: 600; cursor: pointer; }
+.ds-run-pages button.done { background: var(--accent); border-color: var(--accent); color: #fff; }
+.ds-run-pages button.reading, .ds-run-pages button.asking { background: color-mix(in srgb, var(--accent) 12%, #fff); border-color: var(--accent); color: var(--accent); animation: ds-pulse 1.2s ease-in-out infinite; }
+@media (prefers-reduced-motion: reduce) {
+  .ds-spin, .ds-scan, .ds-run-steps .active .ds-run-dot, .ds-run-pages button { animation: none; }
+  .ds-pages.sliding .ds-box, .ds-run-bar span { transition: none; }
+}
 .ds-color { padding: 2px 4px; height: 40px; }
 .ds-align { margin-bottom: 0; }
 .ds-keys { margin-top: 12px; line-height: 1.8; }

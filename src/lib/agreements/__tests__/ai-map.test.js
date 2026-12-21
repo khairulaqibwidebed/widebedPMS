@@ -30,8 +30,17 @@ describe('applyPlacements', () => {
     ];
     const r = applyPlacements(old, [sug('f_date', 0.9), sug('f_name', 0.2)]);
     expect(r.placedFields).toBe(1);
-    expect(r.mappings.map(m => m.id).sort()).toEqual(['n_f_date0.9', 'o2']);
+    expect(r.mappings.map(m => m.id).sort()).toEqual(['o1', 'o2']);   // the old id is kept, so the box slides
     const d = r.mappings.find(m => m.fieldId === 'f_date');
     expect(d.font).toBe('Times'); expect(d.size).toBe(12); expect(d.ai).toBeUndefined();
+    expect(r.moved).toBe(1); expect(r.added).toBe(0); expect(r.kept).toBe(1);
+    expect(r.tags).toEqual({ f_date: 'move', f_name: 'kept' });
+  });
+
+  it('counts new boxes and boxes that did not move', () => {
+    const old = [{ id: 'o1', fieldId: 'f_date', page: 1, x: 0.5, y: 0.5, mark: '' }];
+    const r = applyPlacements(old, [sug('f_date', 0.9), sug('f_name', 0.9)]);
+    expect(r.moved).toBe(0); expect(r.added).toBe(1);
+    expect(r.tags).toEqual({ f_date: 'kept', f_name: 'new' });
   });
 });
