@@ -1,0 +1,52 @@
+// Tenant Leads: contacting a lead by WhatsApp from a template (21 Dec 2026, Khairul).
+// WhatsApp has no sending API here: the button opens wa.me with the message filled in and the person presses send there,
+// so the PMS cannot know it was sent. The person confirms ("Confirm sent"), which saves the Reached out date.
+// Templates are saved in leadTemplates/whatsapp { items: [{ id, name, body }] } (Directors edit); until then DEFAULT_TEMPLATES.
+import { doc, getDoc, setDoc, serverTimestamp } from 'firebase/firestore';
+import { db } from './firebase.js';
+
+export const DEFAULT_TEMPLATES = [
+  { id: 'first', name: 'First contact', body: 'Hi {name}, this is {myName} from Widebed. Thanks for your enquiry ({lookingFor}). We have a few units that may suit you. When would be a good time for a quick call?' },
+  { id: 'follow', name: 'Follow-up', body: 'Hi {name}, this is {myName} from Widebed, following up on your enquiry {leadNo}. Are you still looking? Happy to share options or arrange a viewing.' },
+  { id: 'view', name: 'Viewing offer', body: 'Hi {name}, {myName} from Widebed here. We can arrange a viewing of {property} for you. Which day and time suit you?' }
+];
+export const TEMPLATE_FIELDS = ['{name}', '{lookingFor}', '{property}', '{leadNo}', '{assignedTo}', '{myName}'];
+
+export async function loadTemplates() {
+  try {
+    const s = await getDoc(doc(db, 'leadTemplates', 'whatsapp'));
+    const items = s.exists() ? s.data().items : null;
+    if (Array.isArray(items) && items.length) return items.filter(t => t && t.id && t.name && t.body);
+  } catch (e) { /* not readable: the starter templates are used */ }
+  return DEFAULT_TEMPLATES.map(t => ({ ...t }));
+}
+export async function saveTemplates(items, by) {
+  const clean = items.map((t, i) => ({ id: String(t.id || 't' + Date.now().toString(36) + i), name: String(t.name || '').trim().slice(0, 60), body: String(t.body || '').trim().slice(0, 1500) }))
+    .filter(t => t.name && t.body).slice(0, 20);
+  await setDoc(doc(db, 'leadTemplates', 'whatsapp'), { items: clean, updatedAt: serverTimestamp(), updatedBy: by || '' });
+  return clean;
+}
+
+// First name of the person (WhatsApp greeting), the rest of the fields as typed on the lead
+export function fillTemplate(body, { lead, myName }) {
+  const full = String(lead.contactName || '').trim();
+  const first = full.split(/\s+/)[0] || 'there';
+  const vals = {
+    '{name}': first, '{lookingFor}': String(lead.lookingFor || 'your enquiry').trim(), '{property}': lead.propertyName || 'a unit that matches your needs',
+    '{leadNo}': lead.id || '', '{assignedTo}': lead.assignedTo || myName || '', '{myName}': myName || ''
+  };
+  return String(body || '').replace(/\{(name|lookingFor|property|leadNo|assignedTo|myName)\}/g, m => vals[m]);
+}
+
+// A phone number as WhatsApp wants it: digits only with the country code. Malaysian 01x... becomes 601x...; '+' and '00' are dropped.
+// Returns '' when it cannot be read as a number (too short or too long).
+export function waNumber(phone) {
+  let d = String(phone || '').replace(/[^\d+]/g, '');
+  if (!d) return '';
+  if (d.startsWith('+')) d = d.slice(1);
+  else if (d.startsWith('00')) d = d.slice(2);
+  else if (d.startsWith('0')) d = '60' + d.slice(1);
+  d = d.replace(/\D/g, '');
+  return d.length >= 9 && d.length <= 15 ? d : '';
+}
+export const waLink = (phone, text) => { const n = waNumber(phone); return n ? `https://wa.me/${n}?text=${encodeURIComponent(text)}` : ''; };

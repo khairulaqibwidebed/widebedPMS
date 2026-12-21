@@ -1,4 +1,6 @@
 rules_version = '2';
+// Draft 1.70, 21 Dec 2026 (Khairul): Tenant Leads. leadTemplates/whatsapp (Directors write; people with the Tenant Leads tick read). offlineInquiries: Operations may also write reachedOutAt and lastMessage (Confirm sent). Everything else = 1.69.
+// Draft 1.69, 21 Dec 2026 (Khairul): offlineInquiries (Tenant Leads): anyone with the Tenant Leads tick may read every lead, not only Operations and the assigned person. Contact details (private) unchanged.
 // Draft 1.68, 18 Dec 2026 (Khairul): claim payment groups. claimGroups/{id} (Finance, Claims Full; up to 20 claims of one person, paid as one) and counters/claimGroups (CG-0001...).
 //   A claim may get or lose groupId and groupRef while at checking. A grouped claim can't be withdrawn or rejected until it is taken out of its group.
 // Draft 1.67, 18 Dec 2026: claims/{id}: Finance's first look (financeSeenAt, financeSeenBy, financeSeenByName) turns New into Pending. Claims Full, once, at checking.
@@ -945,8 +947,13 @@ service cloud.firestore {
     // ================= Operations: inquiries, tenants, offline bookings, Issues =================
 
     // Directors log inquiries; Finance and Directors read all; IT reads the parent only (no contact details); Operations read and update only the ones…
+    // Draft 1.70: WhatsApp templates for Tenant Leads (one document, items [{ id, name, body }]). Anyone with the Tenant Leads tick reads; Directors write.
+    match /leadTemplates/{docId} {
+      allow read: if finOrDir() || isIT() || isOps();
+      allow write: if isDirector() && docId == 'whatsapp';
+    }
     match /offlineInquiries/{id} {
-      allow read: if finOrDir() || isIT() || (isOps() && (opsRole() || resource.data.assignedToUid == request.auth.uid));   // Draft 1.31: Operations read all
+      allow read: if finOrDir() || isIT() || isOps();   // Draft 1.69: everyone with the Tenant Leads tick reads all leads (contact details stay private below)
       allow create: if isDirector()
         && request.resource.data.loggedByUid == request.auth.uid
         && request.resource.data.status in ['new', 'interested', 'considering', 'uninterested']
@@ -959,7 +966,7 @@ service cloud.firestore {
         && request.resource.data.status in ['new', 'interested', 'considering', 'uninterested', 'booked'];
       // The assignee: status, history and (only in Create booking) the tenant and booking links.
       allow update: if isOps() && (opsRole() || resource.data.assignedToUid == request.auth.uid)   // Draft 1.31: any Operations staff
-        && changed().hasOnly(['status', 'history', 'updatedAt', 'tenantId', 'bookingId'])
+        && changed().hasOnly(['status', 'history', 'updatedAt', 'tenantId', 'bookingId', 'reachedOutAt', 'lastMessage'])   // Draft 1.70: Confirm sent
         && request.resource.data.status in ['new', 'interested', 'considering', 'uninterested', 'booked']
         && (bookingMadeNow(id)
             || (!changed().hasAny(['tenantId', 'bookingId']) && (request.resource.data.status != 'booked' || resource.data.status == 'booked'))
@@ -971,7 +978,8 @@ service cloud.firestore {
       allow delete: if resource.data.get('bookingId', null) == null && resource.data.get('status', '') != 'booked' && isDirector();
       // Contact details: Finance/Directors through the catch-all; the assignee here.
       match /private/{docId} {
-        allow read: if isOps() && assignedToMe(id);
+        // Draft 1.69: the 'main' document (name, phone, email) is readable by everyone with the Tenant Leads tick, so the name shows for all; the screen hides phone and email. 'chat' stays with the assignee.
+        allow read: if isOps() && (docId == 'main' || assignedToMe(id));
         allow create, update: if isOps() && assignedToMe(id)
           && newKeysOnly(['contactName', 'phone', 'phoneKey', 'email']);
         allow delete: if false;

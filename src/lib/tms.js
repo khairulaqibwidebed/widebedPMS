@@ -97,3 +97,8 @@ export const moveOwnerLead = (taskId, status) => sendToTasks('moveOwnerLead', { 
 export const commentOwnerLead = (taskId, text) => sendToTasks('commentOwnerLead', { taskId, data: { text } });
 // Director only (13 Nov 2026): deletes an Owner Leads card for good, once its listing is deleted here. Resolves { deleted }.
 export const deleteOwnerLead = taskId => sendToTasks('deleteOwnerLead', { taskId });
+// Tenant Leads (21 Dec 2026): makes or updates the lead's card on the TMS board "Tenant Leads" (workspace "Business
+// Development & Procurement"); a deleted lead's card is removed. One way, PMS to TMS. Only the lead number is sent: the TMS
+// reads the lead and its name itself with your sign-in. The card title is the person's name; no phone or email is copied.
+// Resolves { taskId, created | updated | unchanged | deleted, column }.
+export const syncTenantLead = id => sendToTasks('tenantLead', { data: { id } });
