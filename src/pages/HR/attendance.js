@@ -24,7 +24,10 @@ export const DEFAULT_CFG = Object.freeze({
   workStartMin: 540, lateAfterMin: 550, workEndMin: 1080, workDays: [1, 2, 3, 4, 5],
   allowOffsite: true,         // Draft 0.54: clock in / out away from the office is allowed and shown as Off-site
   places: [],                 // Draft 0.61: the other locations (properties): { name, address, lat, lng, radiusM, cosLat }
-  leaveEnabled: true          // Draft 1.14: false hides Apply leave and the Leave tab in the app (missing = on)
+  leaveEnabled: true,         // Draft 1.14: false hides Apply leave and the Leave tab in the app (missing = on)
+  // Monthly Champion scoring (21 Dec 2026): HR sets how many points a late arrival, an absence and a missing clock-out
+  // each cost, and how many working days someone needs this month before they're ranked. See championBoard() below.
+  champMinDays: 15, champLateMark: 30, champAbsentMark: 100, champMissingMark: 60
 });
 // What a clock-in at the main office is recorded as (the same word in the app and the rules).
 export const MAIN_PLACE = 'WIDEBED';
@@ -132,6 +135,9 @@ export async function loadConfig() {
   return { ...DEFAULT_CFG, ...(s.exists() ? s.data() : {}) };
 }
 
+// Keeps a Monthly Champion scoring field a whole number within sane bounds (a blank or bad box falls back to the default).
+const champNum = (v, def, min, max) => { const n = Math.round(Number(v)); return Number.isFinite(n) ? Math.min(max, Math.max(min, n)) : def; };
+
 export async function saveConfig(cfg, me) {
   const data = {
     officeName: String(cfg.officeName || '').trim() || DEFAULT_CFG.officeName,
@@ -143,6 +149,10 @@ export async function saveConfig(cfg, me) {
     allowOffsite: cfg.allowOffsite !== false,
     leaveEnabled: cfg.leaveEnabled !== false,
     places: cleanPlaces(cfg.places),
+    champMinDays: champNum(cfg.champMinDays, DEFAULT_CFG.champMinDays, 1, 31),
+    champLateMark: champNum(cfg.champLateMark, DEFAULT_CFG.champLateMark, 0, 1000),
+    champAbsentMark: champNum(cfg.champAbsentMark, DEFAULT_CFG.champAbsentMark, 0, 1000),
+    champMissingMark: champNum(cfg.champMissingMark, DEFAULT_CFG.champMissingMark, 0, 1000),
     updatedBy: me.user.uid, updatedAt: serverTimestamp()
   };
   const b = writeBatch(db);
@@ -150,7 +160,8 @@ export async function saveConfig(cfg, me) {
   audit(b, me, { action: 'attendance.settings', entity: 'config/attendance',
     changes: [{ field: 'office', to: `${data.lat}, ${data.lng} · ${data.radiusM} m` }, { field: 'late after', to: hm(data.lateAfterMin) },
       { field: 'other locations', to: data.places.map(p => `${p.name} (${p.radiusM} m)`).join(', ') || 'none' },
-      { field: 'leave in the app', to: data.leaveEnabled ? 'on' : 'off' }] });
+      { field: 'leave in the app', to: data.leaveEnabled ? 'on' : 'off' },
+      { field: 'champion scoring', to: `min ${data.champMinDays} days · -${data.champLateMark} late · -${data.champAbsentMark} absent · -${data.champMissingMark} missing` }] });
   await b.commit();
 }
 
@@ -168,6 +179,8 @@ export const duration = m => (m == null ? '' : `${Math.floor(m / 60)}h ${pad(m %
 export const weekday = key => { const d = new Date(key + 'T00:00:00Z').getUTCDay(); return d === 0 ? 7 : d; };
 // 'YYYY-MM-DD' + 'HH:MM' (Malaysia) -> milliseconds
 export const atMy = (key, time) => Date.parse(`${key}T${time}:00+08:00`);
+// Minutes since midnight, Malaysia time (21 Dec 2026): whether today is already past someone's own late time.
+export const nowMinutesOf = (ms = Date.now()) => { const d = myDate(ms); return d.getUTCHours() * 60 + d.getUTCMinutes(); };
 export function daysBetween(from, to) {
   const out = [];
   for (let t = Date.parse(from + 'T00:00:00Z'), end = Date.parse(to + 'T00:00:00Z'); t <= end; t += 86400000) out.push(new Date(t).toISOString().slice(0, 10));
@@ -436,8 +449,9 @@ const hoursMins = m => (m >= 60 ? `${Math.floor(m / 60)} Hours ${m % 60} Mins` :
 // leave: Map('{uid}_{day}' -> { label, half }) of approved leave (leave.js leaveByDay). starts: { uid: 'YYYY-MM-DD' } each
 // person's own start (leave.js startDates); Absent never counts before it, nor before firstDay (the app's first use).
 // scheds: attendanceSchedules (workdays.js loadSchedules): each person's own working days and hours, per day.
-export function dailyReport({ records, staff, holidays, cfg, from, to, today, firstDay, deptLabel, staffFilter = '', deptFilter = '', leave = null, starts = null, scheds = {} }) {
+export function dailyReport({ records, staff, holidays, cfg, from, to, today, firstDay, deptLabel, staffFilter = '', deptFilter = '', leave = null, starts = null, scheds = {}, now = Date.now() }) {
   const days = daysBetween(from, to);
+  const nowMin = nowMinutesOf(now);   // 21 Dec 2026: today turns Absent once it's past that person's own late time, not only once the day is over
   const byDay = groupDays(records);
 
   // Everyone active, plus anyone with records in these dates (e.g. someone who has since left).
@@ -467,7 +481,10 @@ export function dailyReport({ records, staff, holidays, cfg, from, to, today, fi
         // Approved leave on a working day with no clock-in: Leave, never Absent (today and future days too)
         if (lv) return { ...base, type: 'leave', shift, leave: lv.half ? 0.5 : 1, status: lvText, statusKind: 'leave' };
         const start = starts?.[p.uid] || '';
-        if (key >= today || !firstDay || key < firstDay || (start && key < start)) return { ...base, type: 'blank', shift, status: '', statusKind: '' };
+        // Today counts as Absent once it's past this person's own late time (plan.late): before that, they could still
+        // show up on time, so it stays blank. A future day (key > today) is always blank: it hasn't happened yet.
+        const notYetDecided = key > today || !firstDay || key < firstDay || (start && key < start) || (key === today && nowMin <= plan.late);
+        if (notYetDecided) return { ...base, type: 'blank', shift, status: '', statusKind: '' };
         return { ...base, type: 'absent', shift, absent: 1, status: 'Absent', statusKind: 'absent' };
       }
       // Clocked in: one In / Out pair per clock-in. Off-site = clocked in or out away from the office (Draft 0.54).
@@ -545,6 +562,41 @@ export function reportTotals(report) {
     t.leave += r.leave || 0;
   }
   return t;
+}
+
+// ---------- Monthly Champion (21 Dec 2026): ranks staff by attendance for a dailyReport() month ----------
+// Score starts at 100; late arrivals, absences and missing clock-outs each cost points (lateMark / absentMark /
+// missingMark, set on Office settings, DEFAULT_CFG.champ*) as a share of that person's own working days, so a short
+// month, or someone who joined partway through, isn't unfairly marked down. Approved leave never counts against it.
+// Only staff with at least minDays working days that month are ranked.
+export function championBoard(report, { minDays = DEFAULT_CFG.champMinDays, lateMark = DEFAULT_CFG.champLateMark,
+  absentMark = DEFAULT_CFG.champAbsentMark, missingMark = DEFAULT_CFG.champMissingMark } = {}) {
+  const rows = [];
+  for (const g of report.groups) for (const p of g.people) {
+    const work = p.rows.filter(r => r.type === 'work');
+    const absentRows = p.rows.filter(r => r.type === 'absent');
+    const workingDays = work.length + absentRows.length;
+    if (workingDays < minDays) continue;
+    const lateDays = work.filter(r => r.lateMin != null && r.lateMin > 0).length;
+    const missingDays = work.filter(r => r.pairs.some(x => x.outResult === 'Missing')).length;
+    const absentDays = absentRows.length, present = work.length;
+    const score = Math.max(0, Math.round((100
+      - (lateDays / workingDays) * lateMark - (absentDays / workingDays) * absentMark - (missingDays / workingDays) * missingMark) * 10) / 10);
+    const onTime = present ? Math.round((present - lateDays) / present * 100) : 0;
+    // Current streak: working days in a row (most recent first) that were neither late, absent nor missing a clock-out.
+    // Approved leave doesn't break it; a rest day or holiday is skipped, not counted.
+    let streak = 0;
+    for (let i = p.rows.length - 1; i >= 0; i--) {
+      const r = p.rows[i];
+      if (r.type === 'span' || r.type === 'blank' || r.type === 'leave') continue;
+      if (r.type === 'absent') break;
+      if ((r.lateMin != null && r.lateMin > 0) || r.pairs.some(x => x.outResult === 'Missing')) break;
+      streak++;
+    }
+    rows.push({ uid: p.uid, name: p.name, dept: p.position || g.title, workingDays, present, lateDays, absentDays, missingDays, onTime, streak, score });
+  }
+  rows.sort((a, b) => b.score - a.score || a.absentDays - b.absentDays || b.present - a.present || a.name.localeCompare(b.name));
+  return rows.map((r, i) => ({ ...r, rank: i + 1 }));
 }
 
 // ---------- Excel in the payroll layout (xlsx-js-style) ----------

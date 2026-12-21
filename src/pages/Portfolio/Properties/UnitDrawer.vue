@@ -29,6 +29,21 @@
         <div class="field"><label for="uAlias">Other eZee names for this unit</label>
           <input class="input" id="uAlias" v-model="u.aliases" placeholder="e.g. DM 1509-2"><span class="help">Separate with commas.</span></div>
         </div>
+        <!-- 21 Dec 2026: eZee calendar link (iCal). Next move-in / move-out on the Units tab follow it between eZee uploads.
+             Directors and Accounting only (units/{id}/private/ical, the rules' private-part catch-all). -->
+        <div class="field ud-ical" v-if="!u.isNew && canLink">
+          <label for="uIcal">Calendar link (iCal): eZee or Shortstay</label>
+          <div class="ud-ical-row">
+            <input class="input" id="uIcal" v-model="ical.url" :placeholder="ical.loaded ? 'https://live.ipms247.com/…ical.php?…  or  https://shortstay.com.my/ical/?ical=…' : 'Reading…'" :disabled="!ical.loaded" autocomplete="off" spellcheck="false">
+            <button type="button" class="btn" @click="testLink()" :disabled="!ical.url.trim() || ical.testing">{{ ical.testing ? 'Testing…' : 'Test link' }}</button>
+            <!-- 21 Dec 2026: Remove link empties the box; Save unit removes it (with the reason) and the move dates go back to the upload -->
+            <button type="button" class="btn btn-danger-ghost" v-if="ical.old && ical.url.trim()" @click="removeLink()" :disabled="ical.testing">Remove link</button>
+          </div>
+          <span class="help">eZee: Room Type, the calendar icon, copy the iCal Feed URL. Shortstay: this unit's iCal export link. Use a link for this one unit only: eZee's link is for a whole room type, so if the room type has more than one room, leave it empty.</span>
+          <span class="notice ok ud-ical-res" v-if="ical.test">{{ ical.test }}</span>
+          <span class="notice error ud-ical-res" v-if="ical.err">{{ ical.err }}</span>
+          <span class="notice warn ud-ical-res" v-if="ical.old && !ical.url.trim()">The link will be removed when you click Save unit (add a reason below). This unit's move dates then go back to the eZee upload and offline bookings. <button type="button" class="editlink" @click="ical.url = ical.old">Undo</button></span>
+        </div>
         <div class="ud-2">
         <div class="field"><label for="uOwner">Owner</label>
           <OptionPicker class="full-pick" v-model="u.ownerId" :options="ownerOptions" label="Owner" searchable :disabled="acc.viewOnly && !u.isNew" />
@@ -120,7 +135,7 @@
 // Tells the page "saved" with the message to show; the page closes it and loads again.
 import { unitIdOf } from '@/lib/engine.js';
 import { FEE_TYPES, arrangementsOf } from '@/lib/fee-types.js';
-import { amt, monthName, pct } from '@/lib/format.js';
+import { amt, monthName, pct, dayOffset } from '@/lib/format.js';
 import { friendlyError } from '@/lib/finance-data.js';
 import { useSession } from '@/stores/session.js';
 import { askConfirm, showNotice } from '@/lib/confirm.js';
@@ -129,6 +144,7 @@ import { unitFolder, unitPlan, makeUnitFolders } from '@/lib/drive.js';
 import FormulaInfo from '@/components/FormulaInfo.vue';
 import { UNIT_INFO, UNIT_TYPES, pctIn, pctOut, msOf, arrLabel, arrangementOptions, ownerLabel, hasRefs, noteOnListing, forgetUnits,
   addUnitType, saveUnit, deleteUnit, loadRates } from '@/lib/portfolio-data.js';
+import { canLinkEzee, loadEzeeLink, saveEzeeLink, testEzeeLink, looksLikeEzeeLink } from '@/lib/ezee-ical.js';   // 21 Dec 2026
 
 const me = useSession();
 
@@ -159,6 +175,8 @@ export default {
     return {
       udTab: 'unit',   // 20 Nov 2026: which tab of the form is showing
       FEE_TYPES, busy: false, driveLink: '', driveMsg: 'checking…', drivePlan: null, arrangements: arrangementsOf(null),   // the built-in list until this property's list is read
+      canLink: canLinkEzee(me),
+      ical: { url: '', old: '', loaded: false, testing: false, test: '', err: '' },   // 21 Dec 2026: the eZee calendar link
       u: {
         isNew: !unit, id: unit?.id || null, original: unit, unitCode: unit?.unitCode || `${this.property.code || ''} `,
         aliases: (unit?.aliases || []).join(', '), ownerId: unit?.ownerId || '', active: unit ? unit.active !== false : true,
@@ -175,6 +193,7 @@ export default {
   // This property's fee arrangements (Fees & rates) for the month the change applies from
   async created() {
     if (this.unit) this.findDrive();
+    if (this.unit && this.canLink) this.loadLink();
     if (!this.acc.viewOnly) await this.loadArrangements();
   },
   watch: {
@@ -246,6 +265,26 @@ export default {
       catch (e) { this.u.error = friendlyError(e, 'load the fee arrangements'); }
     },
     setBusy(v) { this.busy = v; this.$emit('busy', v); },
+    // 21 Dec 2026: the saved eZee calendar link, and Test link (reads it through api/ezee-ical.js, nothing is saved)
+    async loadLink() {
+      try { const url = await loadEzeeLink(this.unit.id); if (!this.ical.url) this.ical.url = url; this.ical.old = url; }
+      catch (e) { this.ical.err = friendlyError(e, 'read the eZee calendar link'); }
+      this.ical.loaded = true;
+    },
+    removeLink() { this.ical.url = ''; this.ical.test = ''; this.ical.err = ''; },
+    async testLink() {
+      const c = this.ical; c.test = ''; c.err = '';
+      const url = c.url.trim();
+      if (!looksLikeEzeeLink(url)) { c.err = 'Paste an iCal link from eZee (https://live.ipms247.com/…ical.php?…) or Shortstay (https://shortstay.com.my/ical/?ical=…).'; return; }
+      c.testing = true;
+      try {
+        const today = dayOffset(0), periods = (await testEzeeLink(url)).filter(p => p.end > today);
+        const d = iso => { const [y, m, dd] = iso.split('-'); return `${+dd} ${monthName(`${y}-${m}`).slice(0, 3)} ${y}`; };
+        c.test = periods.length ? `✓ Link works. The calendar shows not available ${periods.slice(0, 3).map(p => `${d(p.start)} – ${d(p.end)}`).join(', ')}${periods.length > 3 ? ` and ${periods.length - 3} more` : ''}.`
+          : '✓ Link works. The calendar shows no booked dates from today on.';
+      } catch (e) { c.err = e.message; }
+      c.testing = false;
+    },
     async addType(name) {
       const t = name.trim().replace(/\s+/g, ' ');
       if (!t) return;
@@ -295,7 +334,10 @@ export default {
       const rem = String(u.remarks || '').trim();
       if (!this.acc.viewOnly && String(u.original?.remarks || '').trim() !== rem) unitChanges.push({ field: 'remarks', old: u.original?.remarks || null, new: rem || null });
       if (!u.isNew && (u.original.active !== false) !== u.active) unitChanges.push({ field: 'active', old: u.original.active !== false, new: u.active });
-      if (!u.isNew && !termsChanged && !unitChanges.length) { this.$emit('close'); return; }
+      // 21 Dec 2026: the eZee calendar link is saved on its own (units/{id}/private/ical), after the unit
+      const icalUrl = this.ical.url.trim(), icalChanged = !u.isNew && this.canLink && this.ical.loaded && icalUrl !== this.ical.old;
+      if (icalChanged && icalUrl && !looksLikeEzeeLink(icalUrl)) { this.udTab = 'unit'; return u.error = 'The calendar link should be an iCal link from eZee (https://live.ipms247.com/…ical.php?…) or Shortstay (https://shortstay.com.my/ical/?ical=…), or empty.'; }
+      if (!u.isNew && !termsChanged && !unitChanges.length && !icalChanged) { this.$emit('close'); return; }
       if (!u.reason.trim()) return u.error = 'Add a short reason. It goes in the audit log.';
       const termChanges = [];
       if (termsChanged) {
@@ -306,9 +348,10 @@ export default {
       }
       this.setBusy(true);
       try {
-        await saveUnit(me, { id, isNew: u.isNew, detailsOnly: this.acc.viewOnly && !u.isNew, propertyId: pid, code, aliases, ownerId, info, active: u.active,
+        if (u.isNew || termsChanged || unitChanges.length) await saveUnit(me, { id, isNew: u.isNew, detailsOnly: this.acc.viewOnly && !u.isNew, propertyId: pid, code, aliases, ownerId, info, active: u.active,
           ...(this.acc.viewOnly ? {} : { purchasePrice: price, autocountAcc: ac, remarks: rem }),
           terms, termsChanged, effectiveFrom: u.effectiveFrom, reason: u.reason.trim(), changes: [...unitChanges, ...termChanges] });
+        if (icalChanged) await saveEzeeLink(me, { unitId: id, propertyId: pid, url: icalUrl, old: this.ical.old, reason: u.reason.trim() });
         const noted = u.isNew ? await noteOnListing(me, u.fromListing, 'unitId', id, 'unit') : '';
         const drive = u.isNew ? await this.makeDrive(code) : '';
         await forgetUnits(pid);
@@ -349,6 +392,12 @@ export default {
 /* 16 Nov 2026: wider centred popup, fields side by side (one column on phones) */
 .ud-2, .ud-3, .ud-4 { display: grid; gap: 0 14px; }
 .ud-2 { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+/* 21 Dec 2026: eZee calendar link */
+.ud-ical-row { display: flex; gap: 8px; }
+.ud-ical-row .input { flex: 1; min-width: 0; font-size: 13px; }
+.ud-ical-row .btn { flex: none; }
+.ud-ical-res { display: block; margin: 6px 0 0; }
+.btn-danger-ghost { color: var(--red, #C0392B); }
 .ud-3 { grid-template-columns: repeat(3, minmax(0, 1fr)); }
 .ud-4 { grid-template-columns: repeat(4, minmax(0, 1fr)); }
 .ud-check { height: 40px; display: flex; align-items: center; gap: 10px; padding: 0 12px; border: 1px solid var(--border); border-radius: 8px;
