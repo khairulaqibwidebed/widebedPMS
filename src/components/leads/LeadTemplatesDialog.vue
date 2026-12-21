@@ -1,7 +1,7 @@
 <template>
-  <div class="modal-back" @click.self="$emit('close')" v-esc="() => $emit('close')">
-    <div class="modal ltd" role="dialog" aria-label="WhatsApp templates">
-      <h2>WhatsApp templates</h2>
+  <div :class="{ 'modal-back': !embedded }" @click.self="!embedded && $emit('close')" v-esc="() => !embedded && $emit('close')">
+    <div :class="embedded ? 'ltd-embed' : 'modal ltd'" role="dialog" aria-label="WhatsApp templates">
+      <h2 v-if="!embedded">WhatsApp templates</h2>
       <p class="ltd-sub">Messages staff can send to a lead. Fields in curly brackets are filled in from the lead.</p>
       <p class="muted" v-if="loading">Loading…</p>
       <div class="ltd-two" v-else>
@@ -36,7 +36,7 @@ import { friendlyError } from '@/lib/finance-data.js';
 // Template editor, opened from the Templates button on the Tenant Leads toolbar (21 Dec 2026): list on the left, editor and live preview on the right
 const SAMPLE = { contactName: 'Ilya Eremenko', lookingFor: 'Bukit Bintang · 2 guests · 1 Bedroom', propertyName: 'Bukit Bintang', id: 'LD-0123', assignedTo: 'Damay' };
 export default {
-  props: { myName: { type: String, default: '' } },
+  props: { myName: { type: String, default: '' }, embedded: { type: Boolean, default: false } },   // embedded = shown inside the Settings popup (no popup of its own)
   emits: ['close'],
   data() { return { draft: [], cur: 0, loading: true, saving: false, err: '', fieldList: TEMPLATE_FIELDS }; },
   async mounted() { try { this.draft = (await loadTemplates()).map(t => ({ ...t })); } catch (e) { this.err = friendlyError(e, 'load the templates'); } this.loading = false; },
@@ -69,6 +69,7 @@ export default {
 
 <style scoped>
 .ltd { max-width: 820px; width: calc(100% - 32px); max-height: 92vh; overflow-y: auto; }
+.ltd-embed .modal-foot { margin-top: 14px; }
 .ltd-sub { margin: 2px 0 14px; color: var(--muted); font-size: 13.5px; }
 .ltd-two { display: grid; grid-template-columns: 220px minmax(0, 1fr); border: 1px solid var(--border); border-radius: 14px; overflow: hidden; }
 .ltd-side { background: var(--surface-2, #f7f8fa); border-right: 1px solid var(--border); padding: 10px; display: flex; flex-direction: column; gap: 4px; }

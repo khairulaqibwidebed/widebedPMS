@@ -10,6 +10,25 @@ export const DEFAULT_TEMPLATES = [
   { id: 'follow', name: 'Follow-up', body: 'Hi {name}, this is {myName} from Widebed, following up on your enquiry {leadNo}. Are you still looking? Happy to share options or arrange a viewing.' },
   { id: 'view', name: 'Viewing offer', body: 'Hi {name}, {myName} from Widebed here. We can arrange a viewing of {property} for you. Which day and time suit you?' }
 ];
+// Where a lead came from (the Source box on Log inquiry). Saved in leadTemplates/sources { items: [text] } (Directors edit); until then DEFAULT_SOURCES.
+// 'Website chat' is written by Shortzy's chat box, so it always stays in the list.
+export const DEFAULT_SOURCES = ['Walk-in', 'Phone call', 'WhatsApp', 'Referral', 'Agent', 'Website chat', 'Other'];
+export const LOCKED_SOURCES = ['Website chat'];
+export async function loadSources() {
+  try {
+    const s = await getDoc(doc(db, 'leadTemplates', 'sources'));
+    const items = s.exists() ? s.data().items : null;
+    if (Array.isArray(items) && items.length) return items.filter(x => typeof x === 'string' && x.trim());
+  } catch (e) { /* not readable: the starter list is used */ }
+  return [...DEFAULT_SOURCES];
+}
+export async function saveSources(list, by) {
+  const seen = new Set(), clean = [];
+  for (const x of [...list, ...LOCKED_SOURCES]) { const t = String(x || '').trim().slice(0, 40), k = t.toLowerCase(); if (t && !seen.has(k)) { seen.add(k); clean.push(t); } }
+  const items = clean.slice(0, 30);
+  await setDoc(doc(db, 'leadTemplates', 'sources'), { items, updatedAt: serverTimestamp(), updatedBy: by || '' });
+  return items;
+}
 export const TEMPLATE_FIELDS = ['{name}', '{lookingFor}', '{property}', '{leadNo}', '{assignedTo}', '{myName}'];
 
 export async function loadTemplates() {

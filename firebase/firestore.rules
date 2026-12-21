@@ -1,4 +1,5 @@
 rules_version = '2';
+// Draft 1.71, 21 Dec 2026 (Khairul): Tenant Leads sources list: leadTemplates/sources { items: [text] } (Directors write, same readers as the templates). Everything else = 1.70.
 // Draft 1.70, 21 Dec 2026 (Khairul): Tenant Leads. leadTemplates/whatsapp (Directors write; people with the Tenant Leads tick read). offlineInquiries: Operations may also write reachedOutAt and lastMessage (Confirm sent). Everything else = 1.69.
 // Draft 1.69, 21 Dec 2026 (Khairul): offlineInquiries (Tenant Leads): anyone with the Tenant Leads tick may read every lead, not only Operations and the assigned person. Contact details (private) unchanged.
 // Draft 1.68, 18 Dec 2026 (Khairul): claim payment groups. claimGroups/{id} (Finance, Claims Full; up to 20 claims of one person, paid as one) and counters/claimGroups (CG-0001...).
@@ -950,7 +951,7 @@ service cloud.firestore {
     // Draft 1.70: WhatsApp templates for Tenant Leads (one document, items [{ id, name, body }]). Anyone with the Tenant Leads tick reads; Directors write.
     match /leadTemplates/{docId} {
       allow read: if finOrDir() || isIT() || isOps();
-      allow write: if isDirector() && docId == 'whatsapp';
+      allow write: if isDirector() && (docId == 'whatsapp' || docId == 'sources');   // Draft 1.71: sources
     }
     match /offlineInquiries/{id} {
       allow read: if finOrDir() || isIT() || isOps();   // Draft 1.69: everyone with the Tenant Leads tick reads all leads (contact details stay private below)
