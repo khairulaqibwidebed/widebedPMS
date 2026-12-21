@@ -33,6 +33,7 @@
           <option v-for="r in records" :key="r.id" :value="r.id">{{ r.title || 'Untitled' }}</option>
         </select>
         <button v-if="tpl.masterId" class="btn btn-sm" :disabled="busy" title="Use the latest wording of the master file" @click="fromMaster">Update from master</button>
+        <button class="btn btn-sm" :disabled="busy || ai.busy || !doc" title="Let AI find where each field goes" @click="runAi()">{{ ai.busy ? 'Placing…' : '✨ Auto-place' }}</button>
         <label class="btn btn-sm" :class="{ disabled: busy }">Replace PDF<input type="file" hidden accept="application/pdf,.pdf" @change="replaceFile"></label>
         <button class="btn btn-sm" :disabled="autosave.status.value === 'saving'" @click="saveNow">Save</button>
         <button class="btn btn-sm btn-primary" @click="openGenerate">{{ previewRecord ? 'Generate agreement' : 'Preview PDF' }}</button>
@@ -64,16 +65,26 @@
             {{ offPages.length }} placed field(s) are on pages this PDF doesn't have.
             <button class="link" @click="moveOffPages">Move them to the last page</button>
           </div>
+          <div class="notice warn" v-if="error">{{ error }} <button class="link" @click="error = ''">Hide</button></div>
+          <div class="notice" v-if="followNote">
+            {{ followNote }}
+            <button v-if="lostIds.length" class="link" :disabled="ai.busy" @click="runAi(lostIds)">Let AI place these</button>
+            <button class="link" @click="followNote = ''; lostIds = []">Hide</button>
+          </div>
           <div v-for="(size, i) in tpl.pages" :key="i" class="ds-page" :data-page="i + 1">
             <div class="ds-page-label">Page {{ i + 1 }} of {{ tpl.pages.length }}</div>
             <PdfPage :doc="doc" :page="i + 1" :width="pageWidth" :size="size">
               <template #default="{ width }">
                 <div class="ds-drop" :class="{ armed: !!armed }" @dragover.prevent @drop.prevent="onDrop($event, i + 1)" @pointerdown.self="onPagePointer($event, i + 1)">
-                  <div v-for="m in onPage(i + 1)" :key="m.id" class="ds-box" :class="{ on: m.id === selectedId, mark: !!m.mark, img: isImage(m), missing: !fieldOf(m) }"
+                  <div v-for="m in onPage(i + 1)" :key="m.id" class="ds-box" :class="{ on: m.id === selectedId, mark: !!m.mark, img: isImage(m), missing: !fieldOf(m), lost: lostIds.includes(m.id) }"
                     :style="boxStyle(m, width, size)" @pointerdown.stop="startMove($event, m, 'move')" :title="fieldOf(m)?.label || 'Deleted field'">
                     <img v-if="isImage(m) && preview && imageSrc(m)" :src="imageSrc(m)" alt="">
                     <span class="ds-text">{{ boxText(m) }}</span>
                     <span class="ds-handle" @pointerdown.stop="startMove($event, m, 'resize')" aria-hidden="true"></span>
+                  </div>
+                  <div v-for="s in ai.list.filter(x => x.page === i + 1)" :key="s.id" class="ds-box ai" :class="{ off: !ai.keep.has(s.id) }"
+                    :style="boxStyle(s, width, size)" :title="s.ai.reason" @pointerdown.stop="toggleKeep(s.id)">
+                    <span class="ds-text">{{ s.mark || fieldById.get(s.fieldId)?.label }}</span>
                   </div>
                   <div v-if="autoSlot && autoSlot.page === i + 1 && autoTexts.length" class="ds-auto" :style="autoStyle(width, size)" title="Special Conditions print here by themselves">
                     <div v-for="(t, k) in autoTexts" :key="k" class="ds-auto-item" :style="{ marginBottom: autoSlot.itemGap * width / size.w + 'px' }">
@@ -146,6 +157,19 @@
             </div>
           </template>
           <template v-else>
+            <template v-if="ai.list.length">
+              <h3>AI suggestions</h3>
+              <p class="help">Green boxes are suggestions. Click a box or untick it to leave it out, then add the rest.</p>
+              <label v-for="s in ai.list" :key="s.id" class="ag-check-row">
+                <input type="checkbox" :checked="ai.keep.has(s.id)" @change="toggleKeep(s.id)">
+                {{ fieldById.get(s.fieldId)?.label }} · p{{ s.page }} <small class="muted">{{ Math.round(s.ai.confidence * 100) }}%</small>
+              </label>
+              <div class="ag-bar">
+                <button class="btn btn-sm btn-primary" :disabled="!ai.keep.size" @click="acceptAi">Add {{ ai.keep.size }} field(s)</button>
+                <button class="btn btn-sm" @click="ai.list = []">Discard</button>
+              </div>
+              <hr class="divider">
+            </template>
             <h3>Template</h3>
             <div class="kv"><span>Pages</span><span>{{ tpl.pages.length }}</span></div>
             <div class="kv"><span>Fields placed</span><span>{{ mappings.length }}</span></div>
@@ -196,6 +220,8 @@ import { isListField, listItems, readTextLines, findListSlot } from '@/lib/agree
 import { uploadTemplateFile, templateFromMaster, offPage } from '@/lib/agreements/templates.js';
 import { useUndo, useAutosave } from '@/lib/agreements/history.js';
 import { startDragScroll } from '@/lib/agreements/drag-scroll.js';
+import { takeAnchors, followAnchors } from '@/lib/agreements/anchors.js';
+import { suggestPlacements } from '@/lib/agreements/ai-map.js';
 import './agreements.css';
 
 const route = useRoute(), router = useRouter();
@@ -451,8 +477,7 @@ async function replaceFile(e) {
   try {
     await autosave.flush();
     const up = await uploadTemplateFile(file);
-    tpl.value = await addTemplateVersion(tpl.value, up);
-    await loadPdf();
+    await swapPdf(up);
   } catch (err) { error.value = err.message; }
   busy.value = false;
 }
@@ -462,11 +487,49 @@ async function fromMaster() {
     await autosave.flush();
     const master = await getMaster(tpl.value.masterId);
     if (!master) throw new Error('The master file was archived or deleted.');
-    tpl.value = await addTemplateVersion(tpl.value, await templateFromMaster(master));
-    await loadPdf();
+    await swapPdf(await templateFromMaster(master));
   } catch (err) { error.value = 'Could not update from the master file: ' + err.message; }
   busy.value = false;
 }
+// Swaps the PDF and moves every box to follow its printed words (see anchors.js). Ctrl+Z undoes the moves.
+const lostIds = ref([]), followNote = ref('');
+async function swapPdf(file) {
+  let anchors = new Map();
+  try { if (doc.value) anchors = await takeAnchors(doc.value, mappings.value, tpl.value.pages); } catch (e) { console.warn(e); }
+  tpl.value = await addTemplateVersion(tpl.value, file);
+  await loadPdf();
+  if (!mappings.value.length) return;
+  const { moved, lost } = await followAnchors(doc.value, mappings.value, anchors, tpl.value.pages);
+  mappings.value = [...mappings.value];
+  lostIds.value = lost;
+  followNote.value = `${moved} field(s) moved to follow the new wording.` + (lost.length ? ` ${lost.length} couldn't be found: they're outlined in red.` : '');
+}
+
+// ---- AI auto-place (api/agreement-map.js, Gemini) ----
+const ai = ref({ busy: false, list: [], keep: new Set() });
+// ids = only re-place these boxes (from "Let AI place these"); none = every field not placed yet.
+async function runAi(ids) {
+  ai.value = { busy: true, list: [], keep: new Set() }; error.value = '';
+  try {
+    const redo = ids ? mappings.value.filter(m => ids.includes(m.id)) : [];
+    const fieldIds = ids ? new Set(redo.map(m => m.fieldId)) : new Set(placeableFields.value.filter(f => !placedCount(f.id) && !isListField(f)).map(f => f.id));
+    const fields = placeableFields.value.filter(f => fieldIds.has(f.id));
+    if (!fields.length) throw new Error('Every field is already placed. Delete a box first if you want the AI to place it again.');
+    const pagesNear = ids ? [...new Set(redo.flatMap(m => [m.page - 1, m.page, m.page + 1]))].filter(n => n >= 1 && n <= tpl.value.pages.length).sort((a, b) => a - b) : null;
+    const list = await suggestPlacements(doc.value, tpl.value.pages, fields, pagesNear);
+    if (!list.length) throw new Error('The AI found no place for these fields. Place them by hand.');
+    if (ids) mappings.value = mappings.value.filter(m => !ids.includes(m.id));   // replaced by the suggestions (Ctrl+Z brings them back)
+    ai.value = { busy: false, list, keep: new Set(list.filter(s => s.ai.confidence >= 0.6).map(s => s.id)) };
+    lostIds.value = []; followNote.value = ''; selectedId.value = '';
+  } catch (e) { error.value = 'Auto-place: ' + e.message; ai.value = { busy: false, list: [], keep: new Set() }; }
+}
+function acceptAi() {
+  const add = ai.value.list.filter(s => ai.value.keep.has(s.id)).map(({ ai: _, ...m }) => m);
+  mappings.value = [...mappings.value, ...add];
+  ai.value = { busy: false, list: [], keep: new Set() };
+}
+function toggleKeep(id) { const k = new Set(ai.value.keep); if (k.has(id)) k.delete(id); else k.add(id); ai.value.keep = k; }
+
 async function saveNow() { await autosave.flush(); }
 async function leave() { await autosave.flush(); router.push('/Agreements/setup'); }
 async function restore(v) {
@@ -521,6 +584,9 @@ label.btn.disabled { opacity: .55; pointer-events: none; }
 .ds-text { display: block; overflow: hidden; text-overflow: ellipsis; }
 .ds-handle { position: absolute; right: 0; bottom: 0; width: 10px; height: 10px; background: var(--accent); cursor: nwse-resize; opacity: 0; }
 .ds-box:hover .ds-handle, .ds-box.on .ds-handle { opacity: 1; }
+.ds-box.lost { outline: 2px solid var(--red); }
+.ds-box.ai { outline: 2px dashed #1a9e55; background: rgba(26, 158, 85, .15); cursor: pointer; z-index: 3; }
+.ds-box.ai.off { opacity: .35; }
 .ds-color { padding: 2px 4px; height: 40px; }
 .ds-align { margin-bottom: 0; }
 .ds-keys { margin-top: 12px; line-height: 1.8; }
