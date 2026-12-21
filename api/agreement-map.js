@@ -42,6 +42,8 @@ Rules:
 - Tick boxes and choices printed as boxes ("[ ] Residential  [ ] Commercial", "☐"): one placement PER printed box,
   12 x 12 on the box, mark "X", matchValue = the option it stands for (empty for a plain tick box).
 - A field may be placed more than once if the document asks for the same answer in several places.
+- Each field has a short code as its id (F1, F2…): copy it exactly into fieldId.
+- Only the pages given to you can be used; skip fields whose place is on another page.
 - Skip fields that have no clear place. Do not invent places. confidence: 0 to 1.`;
 
 // Gemini's response schema (OpenAPI subset): makes it answer with exactly this JSON
@@ -86,9 +88,13 @@ export default async function handler(req, res) {
     const text = (cand.content?.parts || []).map(p => p.text || '').join('') || '{}';
     let out;
     try { out = JSON.parse(text); } catch { throw new HttpError(502, 'The AI answer could not be read. Try again.'); }
-    const ids = new Set(fields.map(f => f.id)), nPages = new Set(pages.map(p => p.n));
-    const placements = (out.placements || []).filter(p => ids.has(p.fieldId) && nPages.has(p.page));
-    res.status(200).json({ placements });
+    const code = s => String(s ?? '').trim().toUpperCase();
+    const ids = new Set(fields.map(f => code(f.id))), nPages = new Set(pages.map(p => Number(p.n)));
+    const raw = Array.isArray(out.placements) ? out.placements : [];
+    const placements = raw.map(p => ({ ...p, fieldId: code(p.fieldId), page: Number(p.page) }))
+      .filter(p => ids.has(p.fieldId) && nPages.has(p.page) && [p.x, p.y, p.w, p.h].every(Number.isFinite));
+    // answered = what Gemini gave back before checks, so the designer can say why nothing was placed
+    res.status(200).json({ placements, answered: raw.length, finish: cand.finishReason || '' });
   } catch (e) {
     res.status(e.status && e.status < 600 ? e.status : 500).json({ error: e.message });
   }

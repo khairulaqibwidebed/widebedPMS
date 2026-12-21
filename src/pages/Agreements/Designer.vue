@@ -1,11 +1,11 @@
 <template>
-  <main class="content ds">
+  <main class="content ds" :style="{ '--ds-bar': barH + 'px' }">
     <div class="loading-bar" v-show="loading || busy"></div>
     <div class="ag-crumb"><RouterLink to="/Agreements/setup">Agreement Setup</RouterLink><span>›</span><span>Place fields</span></div>
 
     <template v-if="tpl && form">
       <!-- Toolbar -->
-      <div class="ag-bar ds-top card">
+      <div class="ag-bar ds-top card" ref="barEl">
         <button class="btn btn-sm" @click="leave">← Back</button>
         <div class="ds-title">
           <b>{{ tpl.name }}</b>
@@ -33,7 +33,7 @@
           <option v-for="r in records" :key="r.id" :value="r.id">{{ r.title || 'Untitled' }}</option>
         </select>
         <button v-if="tpl.masterId" class="btn btn-sm" :disabled="busy" title="Use the latest wording of the master file" @click="fromMaster">Update from master</button>
-        <button class="btn btn-sm" :disabled="busy || ai.busy || !doc" title="Let AI find where each field goes" @click="runAi()">{{ ai.busy ? 'Placing…' : '✨ Auto-place' }}</button>
+        <button class="btn btn-sm" :disabled="busy || ai.busy || !doc" title="AI places every field on the pages by itself (Ctrl+Z undoes it)" @click="runAi()">{{ ai.busy ? 'Placing…' : '✨ Auto-place' }}</button>
         <label class="btn btn-sm" :class="{ disabled: busy }">Replace PDF<input type="file" hidden accept="application/pdf,.pdf" @change="replaceFile"></label>
         <button class="btn btn-sm" :disabled="autosave.status.value === 'saving'" @click="saveNow">Save</button>
         <button class="btn btn-sm btn-primary" @click="openGenerate">{{ previewRecord ? 'Generate agreement' : 'Preview PDF' }}</button>
@@ -69,22 +69,18 @@
           <div class="notice" v-if="followNote">
             {{ followNote }}
             <button v-if="lostIds.length" class="link" :disabled="ai.busy" @click="runAi(lostIds)">Let AI place these</button>
-            <button class="link" @click="followNote = ''; lostIds = []">Hide</button>
+            <button class="link" @click="followNote = ''; lostIds = []; aiNew = []">Hide</button>
           </div>
           <div v-for="(size, i) in tpl.pages" :key="i" class="ds-page" :data-page="i + 1">
             <div class="ds-page-label">Page {{ i + 1 }} of {{ tpl.pages.length }}</div>
             <PdfPage :doc="doc" :page="i + 1" :width="pageWidth" :size="size">
               <template #default="{ width }">
                 <div class="ds-drop" :class="{ armed: !!armed }" @dragover.prevent @drop.prevent="onDrop($event, i + 1)" @pointerdown.self="onPagePointer($event, i + 1)">
-                  <div v-for="m in onPage(i + 1)" :key="m.id" class="ds-box" :class="{ on: m.id === selectedId, mark: !!m.mark, img: isImage(m), missing: !fieldOf(m), lost: lostIds.includes(m.id) }"
+                  <div v-for="m in onPage(i + 1)" :key="m.id" class="ds-box" :class="{ on: m.id === selectedId, mark: !!m.mark, img: isImage(m), missing: !fieldOf(m), lost: lostIds.includes(m.id), ai: aiNew.includes(m.id) }"
                     :style="boxStyle(m, width, size)" @pointerdown.stop="startMove($event, m, 'move')" :title="fieldOf(m)?.label || 'Deleted field'">
                     <img v-if="isImage(m) && preview && imageSrc(m)" :src="imageSrc(m)" alt="">
                     <span class="ds-text">{{ boxText(m) }}</span>
                     <span class="ds-handle" @pointerdown.stop="startMove($event, m, 'resize')" aria-hidden="true"></span>
-                  </div>
-                  <div v-for="s in ai.list.filter(x => x.page === i + 1)" :key="s.id" class="ds-box ai" :class="{ off: !ai.keep.has(s.id) }"
-                    :style="boxStyle(s, width, size)" :title="s.ai.reason" @pointerdown.stop="toggleKeep(s.id)">
-                    <span class="ds-text">{{ s.mark || fieldById.get(s.fieldId)?.label }}</span>
                   </div>
                   <div v-if="autoSlot && autoSlot.page === i + 1 && autoTexts.length" class="ds-auto" :style="autoStyle(width, size)" title="Special Conditions print here by themselves">
                     <div v-for="(t, k) in autoTexts" :key="k" class="ds-auto-item" :style="{ marginBottom: autoSlot.itemGap * width / size.w + 'px' }">
@@ -157,19 +153,6 @@
             </div>
           </template>
           <template v-else>
-            <template v-if="ai.list.length">
-              <h3>AI suggestions</h3>
-              <p class="help">Green boxes are suggestions. Click a box or untick it to leave it out, then add the rest.</p>
-              <label v-for="s in ai.list" :key="s.id" class="ag-check-row">
-                <input type="checkbox" :checked="ai.keep.has(s.id)" @change="toggleKeep(s.id)">
-                {{ fieldById.get(s.fieldId)?.label }} · p{{ s.page }} <small class="muted">{{ Math.round(s.ai.confidence * 100) }}%</small>
-              </label>
-              <div class="ag-bar">
-                <button class="btn btn-sm btn-primary" :disabled="!ai.keep.size" @click="acceptAi">Add {{ ai.keep.size }} field(s)</button>
-                <button class="btn btn-sm" @click="ai.list = []">Discard</button>
-              </div>
-              <hr class="divider">
-            </template>
             <h3>Template</h3>
             <div class="kv"><span>Pages</span><span>{{ tpl.pages.length }}</span></div>
             <div class="kv"><span>Fields placed</span><span>{{ mappings.length }}</span></div>
@@ -221,7 +204,7 @@ import { uploadTemplateFile, templateFromMaster, offPage } from '@/lib/agreement
 import { useUndo, useAutosave } from '@/lib/agreements/history.js';
 import { startDragScroll } from '@/lib/agreements/drag-scroll.js';
 import { takeAnchors, followAnchors } from '@/lib/agreements/anchors.js';
-import { suggestPlacements } from '@/lib/agreements/ai-map.js';
+import { suggestPlacements, applyPlacements } from '@/lib/agreements/ai-map.js';
 import './agreements.css';
 
 const route = useRoute(), router = useRouter();
@@ -272,7 +255,11 @@ onMounted(async () => {
 // The pages fill the middle column; zoom is relative to that width.
 const ro = new ResizeObserver(() => { if (pagesBox.value) fitWidth.value = Math.max(320, pagesBox.value.clientWidth - 40); });
 watch(pagesBox, (el, old) => { if (old) ro.unobserve(old); if (el) ro.observe(el); });
-onBeforeUnmount(() => { ro.disconnect(); doc.value?.destroy(); });
+// The side columns stick just under the toolbar, which can wrap to two rows: they follow its real height.
+const barEl = ref(null), barH = ref(60);
+const barRo = new ResizeObserver(() => { if (barEl.value) barH.value = Math.round(barEl.value.getBoundingClientRect().height); });
+watch(barEl, (el, old) => { if (old) barRo.unobserve(old); if (el) barRo.observe(el); });
+onBeforeUnmount(() => { ro.disconnect(); barRo.disconnect(); doc.value?.destroy(); });
 
 // ---- Saving, undo ----
 const undo = useUndo(() => mappings.value, s => { mappings.value = s; if (!s.some(m => m.id === selectedId.value)) selectedId.value = ''; });
@@ -506,29 +493,32 @@ async function swapPdf(file) {
 }
 
 // ---- AI auto-place (api/agreement-map.js, Gemini) ----
-const ai = ref({ busy: false, list: [], keep: new Set() });
-// ids = only re-place these boxes (from "Let AI place these"); none = every field not placed yet.
+// One click: the AI places every field (placed or not) and its boxes go straight in. Fields it can't place keep their
+// old boxes. New boxes are outlined green until "Hide". Ctrl+Z undoes the whole run.
+const ai = ref({ busy: false }), aiNew = ref([]);
+// ids = only re-place these boxes (from "Let AI place these"); none = every field.
 async function runAi(ids) {
-  ai.value = { busy: true, list: [], keep: new Set() }; error.value = '';
+  ai.value = { busy: true }; error.value = '';
   try {
+    await autosave.flush();
+    undo.commit();
     const redo = ids ? mappings.value.filter(m => ids.includes(m.id)) : [];
-    const fieldIds = ids ? new Set(redo.map(m => m.fieldId)) : new Set(placeableFields.value.filter(f => !placedCount(f.id) && !isListField(f)).map(f => f.id));
+    const fieldIds = ids ? new Set(redo.map(m => m.fieldId))
+      : new Set(placeableFields.value.filter(f => placedCount(f.id) || !isListField(f)).map(f => f.id));   // Special Conditions print by themselves
     const fields = placeableFields.value.filter(f => fieldIds.has(f.id));
-    if (!fields.length) throw new Error('Every field is already placed. Delete a box first if you want the AI to place it again.');
+    if (!fields.length) throw new Error('There are no fields to place.');
     const pagesNear = ids ? [...new Set(redo.flatMap(m => [m.page - 1, m.page, m.page + 1]))].filter(n => n >= 1 && n <= tpl.value.pages.length).sort((a, b) => a - b) : null;
-    const list = await suggestPlacements(doc.value, tpl.value.pages, fields, pagesNear);
-    if (!list.length) throw new Error('The AI found no place for these fields. Place them by hand.');
-    if (ids) mappings.value = mappings.value.filter(m => !ids.includes(m.id));   // replaced by the suggestions (Ctrl+Z brings them back)
-    ai.value = { busy: false, list, keep: new Set(list.filter(s => s.ai.confidence >= 0.6).map(s => s.id)) };
-    lostIds.value = []; followNote.value = ''; selectedId.value = '';
-  } catch (e) { error.value = 'Auto-place: ' + e.message; ai.value = { busy: false, list: [], keep: new Set() }; }
+    const { list, answered, unmatched } = await suggestPlacements(doc.value, tpl.value.pages, fields, pagesNear);
+    if (!list.length) throw new Error(answered ? `the AI answered ${answered} place(s) but none matched a field (${unmatched} unreadable). Try again.` : 'the AI found no place for any field on these pages. Try again, or place them by hand.');
+    const r = applyPlacements(mappings.value, list);
+    if (!r.placedFields) throw new Error('the AI was unsure about every field, so nothing was changed.');
+    mappings.value = r.mappings;
+    aiNew.value = r.newIds; lostIds.value = []; selectedId.value = '';
+    const left = fields.length - r.placedFields;
+    followNote.value = `AI placed ${r.placedFields} of ${fields.length} field(s), outlined in green.` + (left ? ` ${left} it couldn't place kept their old spot (or still need placing by hand).` : '') + ' Ctrl+Z undoes it.';
+  } catch (e) { error.value = 'Auto-place: ' + e.message; }
+  ai.value = { busy: false };
 }
-function acceptAi() {
-  const add = ai.value.list.filter(s => ai.value.keep.has(s.id)).map(({ ai: _, ...m }) => m);
-  mappings.value = [...mappings.value, ...add];
-  ai.value = { busy: false, list: [], keep: new Set() };
-}
-function toggleKeep(id) { const k = new Set(ai.value.keep); if (k.has(id)) k.delete(id); else k.add(id); ai.value.keep = k; }
 
 async function saveNow() { await autosave.flush(); }
 async function leave() { await autosave.flush(); router.push('/Agreements/setup'); }
@@ -559,6 +549,9 @@ async function openGenerate() {
 .ds-toggle input { width: 16px; height: 16px; accent-color: var(--accent); }
 label.btn.disabled { opacity: .55; pointer-events: none; }
 .ds-three { grid-template-columns: 240px minmax(0, 1fr) 290px; }
+/* toolbar sticks at 70px; the columns stick 14px below its bottom so they never slide under it */
+@media (min-width: 761px) { .ds-three > .ag-side:not(.ag-right) { top: calc(84px + var(--ds-bar, 60px)); max-height: calc(100vh - 104px - var(--ds-bar, 60px)); } }
+@media (min-width: 1181px) { .ds-three > .ag-right { top: calc(84px + var(--ds-bar, 60px)); max-height: calc(100vh - 104px - var(--ds-bar, 60px)); } }
 @media (max-width: 1180px) { .ds-three { grid-template-columns: 220px minmax(0, 1fr); } }
 @media (max-width: 760px) { .ds-three { grid-template-columns: minmax(0, 1fr); } }
 .ds-search { height: 34px; margin-bottom: 8px; }
@@ -585,8 +578,7 @@ label.btn.disabled { opacity: .55; pointer-events: none; }
 .ds-handle { position: absolute; right: 0; bottom: 0; width: 10px; height: 10px; background: var(--accent); cursor: nwse-resize; opacity: 0; }
 .ds-box:hover .ds-handle, .ds-box.on .ds-handle { opacity: 1; }
 .ds-box.lost { outline: 2px solid var(--red); }
-.ds-box.ai { outline: 2px dashed #1a9e55; background: rgba(26, 158, 85, .15); cursor: pointer; z-index: 3; }
-.ds-box.ai.off { opacity: .35; }
+.ds-box.ai:not(.on) { outline: 2px dashed #1a9e55; background: rgba(26, 158, 85, .15); }
 .ds-color { padding: 2px 4px; height: 40px; }
 .ds-align { margin-bottom: 0; }
 .ds-keys { margin-top: 12px; line-height: 1.8; }
