@@ -19,6 +19,7 @@
       <button type="button" role="tab" :aria-selected="String(tab === 'workdays')" :class="{ on: tab === 'workdays' }" @click="tab = 'workdays'">Working days</button>
       <button type="button" role="tab" :aria-selected="String(tab === 'holidays')" :class="{ on: tab === 'holidays' }" @click="tab = 'holidays'">Public holidays</button>
       <button type="button" role="tab" :aria-selected="String(tab === 'settings')" :class="{ on: tab === 'settings' }" @click="tab = 'settings'">Office settings</button>
+      <button type="button" role="tab" :aria-selected="String(tab === 'champion')" :class="{ on: tab === 'champion' }" @click="tab = 'champion'">Monthly Champion</button>
       <!-- Leave requests and leave days have their own page (26 Nov 2026) -->
       <router-link class="at-tab-link" to="/HR/leave">Leave requests
         <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><path d="M7 17L17 7M9 7h8v8"/></svg></router-link>
@@ -59,12 +60,12 @@
         </div>
       </div>
 
+      <!-- 21 Dec 2026: Hours worked removed; Absent and No clock-out split into their own cards. -->
       <div class="kpis">
         <div class="kpi"><div class="label">Days present</div><div class="value">{{ totals.present }}</div><div class="hint">days with a clock-in</div></div>
         <div class="kpi"><div class="label">Late arrivals</div><div class="value" :class="{ alert: totals.late }">{{ totals.late }}</div><div class="hint">after each person's own late time</div></div>
-        <div class="kpi"><div class="label">Absent / no clock-out</div><div class="value" :class="{ alert: totals.absent + totals.noClockOut }">{{ totals.absent + totals.noClockOut }}</div>
-          <div class="hint">{{ `${totals.absent} absent · ${totals.noClockOut} no clock-out · ${fmtDays(totals.leave)} leave` }}</div></div>
-        <div class="kpi"><div class="label">Hours worked</div><div class="value">{{ duration(totals.minutes) || '0h 00m' }}</div><div class="hint">{{ `${totals.short} short day${totals.short === 1 ? '' : 's'} · ${totals.offsite} with off-site` }}</div></div>
+        <div class="kpi"><div class="label">No clock-out</div><div class="value" :class="{ alert: totals.noClockOut }">{{ totals.noClockOut }}</div><div class="hint">clocked in, never clocked out</div></div>
+        <div class="kpi"><div class="label">Absent</div><div class="value" :class="{ alert: totals.absent }">{{ totals.absent }}</div><div class="hint">working day, no clock-in, no leave</div></div>
       </div>
 
       <!-- Daily Report: the payroll sheet's columns (CLOCK_IN_PAYROLL.xlsx). The Excel export keeps the payroll sheet's own look. -->
@@ -341,6 +342,17 @@
               <p class="at-moved">Working hours and days are now on the <button type="button" class="at-link" @click="tab = 'workdays'">Working days</button> tab: the company default, each department and each person.</p>
             </div>
           </section>
+          <section class="card">
+            <div class="at-card-head"><h2>Monthly Champion scoring</h2><button type="button" class="at-link" @click="tab = 'champion'">See the board</button></div>
+            <div class="at-pad at-grid2">
+              <div class="field"><label for="cMin" class="req">Working days to be ranked</label><input id="cMin" class="input" type="number" min="1" max="31" step="1" v-model.number="form.champMinDays" required></div>
+              <div class="field"></div>
+              <div class="field"><label for="cLate" class="req">Points off per late arrival</label><input id="cLate" class="input" type="number" min="0" max="1000" step="1" v-model.number="form.champLateMark" required></div>
+              <div class="field"><label for="cAbsent" class="req">Points off per absence</label><input id="cAbsent" class="input" type="number" min="0" max="1000" step="1" v-model.number="form.champAbsentMark" required></div>
+              <div class="field"><label for="cMissing" class="req">Points off per missing clock-out</label><input id="cMissing" class="input" type="number" min="0" max="1000" step="1" v-model.number="form.champMissingMark" required></div>
+              <p class="help at-span2">Each counts as a share of that person's own working days (so a short month is never unfair), out of a score of 100. Approved leave never counts against it.</p>
+            </div>
+          </section>
         </div>
 
         <!-- Other locations (Draft 0.61): clocking in / out inside one is Normal and recorded with its name. -->
@@ -397,6 +409,93 @@
       </form>
     </template>
 
+    <!-- ================= Monthly Champion (21 Dec 2026) ================= -->
+    <template v-if="tab === 'champion'">
+      <div class="at-card-head champ-head" style="border:0; padding:0 0 14px;">
+        <div>
+          <h2 style="display:flex; align-items:center; gap:8px; font-size:1.25rem; margin:0;">
+            <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" style="color:var(--accent)" aria-hidden="true"><path d="M6 9H4a2 2 0 01-2-2V5h4M18 9h2a2 2 0 002-2V5h-4M6 5h12v5a6 6 0 01-12 0V5zM6 21h12M12 16v5"/></svg>
+            Attendance Monthly Champion
+          </h2>
+          <span class="muted">{{ `Ranked by attendance score · at least ${cfg.champMinDays} working days to be ranked` }}</span>
+        </div>
+        <div class="champ-nav">
+          <button type="button" class="btn btn-sm at-ico" :disabled="champLoading" @click="champMonth(-1)" aria-label="Previous month">
+            <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M15 18l-6-6 6-6"/></svg></button>
+          <b>{{ champMonthLabel }}</b>
+          <button type="button" class="btn btn-sm at-ico" :disabled="champLoading || champOffset >= 0" @click="champMonth(1)" aria-label="Next month">
+            <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M9 6l6 6-6 6"/></svg></button>
+        </div>
+      </div>
+
+      <div class="notice error" v-if="champError">{{ champError }}</div>
+      <p class="muted" v-if="champLoading">Loading…</p>
+      <template v-else>
+        <p class="empty" v-if="!champBoard.length">{{ `No one has ${cfg.champMinDays} working days yet this month.` }}</p>
+        <template v-else>
+          <section class="card champ-spot">
+            <div class="champ-crown"><svg width="28" height="28" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" aria-hidden="true"><path d="M3 18h18M4 18l-1-9 5 4 4-7 4 7 5-4-1 9"/></svg></div>
+            <div class="champ-id">
+              <span class="champ-badge">Champion of the month</span>
+              <div class="champ-name">{{ champBoard[0].name }}</div>
+              <div class="muted">{{ `${champBoard[0].dept}` }}</div>
+            </div>
+            <div class="champ-score"><b>{{ champBoard[0].score }}</b><span>Score</span></div>
+            <div class="champ-stats">
+              <div class="champ-chip"><b>{{ `${champBoard[0].present} / ${champBoard[0].workingDays}` }}</b><span>Days present</span></div>
+              <div class="champ-chip"><b>{{ champBoard[0].lateDays }}</b><span>Late arrivals</span></div>
+              <div class="champ-chip"><b>{{ champBoard[0].absentDays }}</b><span>Absences</span></div>
+              <div class="champ-chip"><b>{{ `${champBoard[0].onTime}%` }}</b><span>On-time rate</span></div>
+              <div class="champ-chip" v-if="champBoard[0].streak"><b>{{ `${champBoard[0].streak}-day` }}</b><span>Current streak</span></div>
+            </div>
+          </section>
+
+          <div class="champ-podium" v-if="champBoard.length > 1">
+            <div class="card champ-runner r2" v-if="champBoard[1]">
+              <div class="champ-rank">2</div>
+              <div><div class="champ-rname">{{ champBoard[1].name }}</div><div class="muted">{{ champBoard[1].dept }}</div></div>
+              <div class="champ-rscore"><b>{{ champBoard[1].score }}</b><span>Score</span></div>
+            </div>
+            <div class="card champ-runner r3" v-if="champBoard[2]">
+              <div class="champ-rank">3</div>
+              <div><div class="champ-rname">{{ champBoard[2].name }}</div><div class="muted">{{ champBoard[2].dept }}</div></div>
+              <div class="champ-rscore"><b>{{ champBoard[2].score }}</b><span>Score</span></div>
+            </div>
+          </div>
+
+          <section class="card at-card">
+            <div class="at-card-head"><div><h2>Full leaderboard</h2><span class="muted">{{ `${champMonthLabel} · ${champBoard.length} ranked` }}</span></div></div>
+            <div class="table-wrap">
+              <table class="table hover-rows">
+                <thead><tr><th>Rank</th><th>Name</th><th class="num">Days present</th><th class="num">Late</th><th class="num">Absent</th><th class="num">On-time</th><th class="num">Score</th></tr></thead>
+                <tbody>
+                  <tr v-for="r in champBoard" :key="r.uid" :class="'champ-row-' + r.rank">
+                    <td><span class="champ-rankpill" :class="{ gold: r.rank === 1, silver: r.rank === 2, bronze: r.rank === 3 }">{{ r.rank }}</span></td>
+                    <td><b>{{ r.name }}</b><small class="muted" style="display:block;">{{ r.dept }}</small></td>
+                    <td class="num">{{ `${r.present} / ${r.workingDays}` }}</td>
+                    <td class="num">{{ r.lateDays }}</td>
+                    <td class="num">{{ r.absentDays }}</td>
+                    <td class="num">{{ `${r.onTime}%` }}</td>
+                    <td class="num"><b>{{ r.score }}</b></td>
+                  </tr>
+                </tbody>
+              </table>
+            </div>
+            <div class="at-legend">
+              <details class="at-how">
+                <summary>How the Champion is picked</summary>
+                <p>Everyone with at least {{ cfg.champMinDays }} working days this month is scored out of 100. Each late arrival costs {{ cfg.champLateMark }},
+                  each absence {{ cfg.champAbsentMark }} and each missing clock-out {{ cfg.champMissingMark }} points — as a share of that person's own working
+                  days, so a short month is never unfair. Approved leave never counts against the score. Ties go to fewer absences, then more days present.
+                  The board moves every day; the Champion badge goes to whoever is on top once the month ends. HR and Directors can change these marks on
+                  <button type="button" class="at-link" @click="tab = 'settings'">Office settings</button>.</p>
+              </details>
+            </div>
+          </section>
+        </template>
+      </template>
+    </template>
+
     <!-- ================= Fix / Add ================= -->
     <div class="modal-back" v-if="fix" @click.self="closeFix()">
       <form class="modal at-modal" role="dialog" :aria-label="fixTitle" @submit.prevent="saveFix()">
@@ -441,7 +540,7 @@ import {
   DEFAULT_CFG, MAIN_PLACE, MAX_PLACES, parseLatLng, DAY_NAMES, KIND, loadConfig, saveConfig, loadRecords, loadFirstDay, loadStaff, loadHolidays,
   minutesOf, clock, hhmm, hm, duration, dayKey, daysBetween, weekday, saveCorrection, addHoliday, addHolidays, removeHoliday,
   parseHolidayLines, pad, sessionTimes, dailyReport, reportTotals, reportSheet, generatedStamp, requiredMinutes,
-  placeHoursShort, sessionStops, OFFSITE
+  placeHoursShort, sessionStops, OFFSITE, monthRange, championBoard
 } from './attendance.js';
 import { loadHRDetails, loadFirstClockIns } from './attendance.js';
 import { loadLeaveBetween, leaveByDay, startDates, loadLeaveTypes } from './leave.js';
@@ -454,8 +553,12 @@ const toMin = t => { const [h, m] = String(t || '0:0').split(':').map(Number); r
 const formOf = c => ({ officeName: c.officeName, address: c.address || '', lat: c.lat, lng: c.lng, radiusM: c.radiusM,
   start: toTime(c.workStartMin), late: toTime(c.lateAfterMin), end: toTime(c.workEndMin), workDays: [...(c.workDays || [])], allowOffsite: c.allowOffsite !== false,
   leaveEnabled: c.leaveEnabled !== false,
+  // Monthly Champion scoring (21 Dec 2026): how many working days to be ranked, and how many points a late arrival, an
+  // absence and a missing clock-out each cost
+  champMinDays: c.champMinDays ?? DEFAULT_CFG.champMinDays, champLateMark: c.champLateMark ?? DEFAULT_CFG.champLateMark,
+  champAbsentMark: c.champAbsentMark ?? DEFAULT_CFG.champAbsentMark, champMissingMark: c.champMissingMark ?? DEFAULT_CFG.champMissingMark,
   places: (c.places || []).map(p => ({ name: p.name, address: p.address || '', lat: p.lat, lng: p.lng, radiusM: p.radiusM, paste: '', pasteOk: true })) });
-const AT_TABS = ['records', 'workdays', 'holidays', 'settings'];   // ?tab= in the address (3 Dec 2026)
+const AT_TABS = ['records', 'workdays', 'holidays', 'settings', 'champion'];   // ?tab= in the address (3 Dec 2026)
 // Status filter (3 Dec 2026): a person shows when any day in the range matches; opened, they show only those days
 const QUICKS = [{ value: 'today', label: 'Today' }, { value: 'week', label: 'This week' }, { value: 'month', label: 'This month' }];
 // Date keys only (YYYY-MM-DD, worked in UTC so no time-zone shift); weeks run Monday to Sunday
@@ -522,12 +625,17 @@ export default {
       fix: null, hDate: '', hName: '', hBulk: '', hYear: new Date().getFullYear(), removing: '',
       hExcept: [], hEditing: '', hSearch: '',   // holiday form: uids left out, the date being edited, name search
       placeOpen: -1, placeRemoving: -1,   // Locations card: the one being edited (-1 = none), the one asked to remove
-      form: formOf(DEFAULT_CFG)
+      form: formOf(DEFAULT_CFG),
+      // Monthly Champion (21 Dec 2026): its own month (champOffset, 0 = this month) and its own records/leave, loaded on demand
+      champOffset: 0, champLoading: false, champError: '', champRecords: [], champLeaveList: [], champLoadedFor: null
     };
   },
   // 3 Dec 2026: the open tab is in the address (?tab=workdays|holidays|settings), so a refresh keeps it
   watch: {
-    tab(t) { if ((this.$route.query.tab || 'records') !== t) { const q = { ...this.$route.query }; if (t === 'records') delete q.tab; else q.tab = t; this.$router.replace({ query: q }); } },
+    tab(t) {
+      if ((this.$route.query.tab || 'records') !== t) { const q = { ...this.$route.query }; if (t === 'records') delete q.tab; else q.tab = t; this.$router.replace({ query: q }); }
+      if (t === 'champion' && this.champLoadedFor !== this.champOffset) this.loadChampion();
+    },
     '$route.query.tab'(t) { const v = AT_TABS.includes(t) ? t : 'records'; if (v !== this.tab) this.tab = v; }
   },
   computed: {
@@ -605,6 +713,23 @@ export default {
     hTickedText() {
       const n = this.hTicked, all = this.staff.length;
       return n === all ? `All ${all} staff get this holiday.` : `${n} of ${all} staff get this holiday. The others work as normal that day.`;
+    },
+    // ---- Monthly Champion ----
+    champRange() { return monthRange(this.champOffset); },
+    champMonthLabel() { const [y, m] = this.champRange.from.split('-'); return `${MON[+m - 1]} ${y}`; },
+    champHolidays() {
+      const { from, to } = this.champRange;
+      return Object.fromEntries(Object.entries(this.allHolidays).filter(([d]) => d >= from && d <= to));
+    },
+    champReport() {
+      const { from, to } = this.champRange;
+      return dailyReport({ records: this.champRecords, staff: this.staff, holidays: this.champHolidays, cfg: this.cfg, from, to,
+        today: this.today, firstDay: this.firstDay, deptLabel: r => ROLE_LABEL[r] || r || '', leave: leaveByDay(this.champLeaveList),
+        starts: this.starts, scheds: this.scheds });
+    },
+    champBoard() {
+      return championBoard(this.champReport, { minDays: this.cfg.champMinDays, lateMark: this.cfg.champLateMark,
+        absentMark: this.cfg.champAbsentMark, missingMark: this.cfg.champMissingMark });
     }
   },
   async mounted() {
@@ -621,6 +746,7 @@ export default {
       this.starts = startDates(staff, hr, await loadFirstClockIns(noJoin));
     } catch (e) { this.error = friendlyError(e, 'load attendance settings and staff'); }
     await this.load();
+    if (this.tab === 'champion') await this.loadChampion();
   },
   beforeUnmount() { window.removeEventListener('keydown', this.onKey); document.removeEventListener('pointerdown', this.onDocDown); },
   methods: {
@@ -692,6 +818,19 @@ export default {
       this.loading = false;
     },
     flash(msg) { this.okMsg = msg; setTimeout(() => { if (this.okMsg === msg) this.okMsg = ''; }, 4000); },
+
+    // ---- Monthly Champion: its own records and leave, for whichever month is picked ----
+    async loadChampion() {
+      this.champLoading = true; this.champError = '';
+      const { from, to } = this.champRange;
+      try {
+        this.champRecords = await loadRecords(from, to);
+        try { this.champLeaveList = await loadLeaveBetween(from, to); } catch (_) { this.champLeaveList = []; }
+      } catch (e) { this.champError = friendlyError(e, 'load the leaderboard'); }
+      this.champLoadedFor = this.champOffset;
+      this.champLoading = false;
+    },
+    champMonth(dir) { this.champOffset += dir; this.loadChampion(); },
 
     // ---- Fix / Add ----
     openFix(row) {
@@ -970,7 +1109,39 @@ export default {
 .at-modal { max-width: 520px; }
 .at-modal h2 { font-size: 17px; margin: 0 0 14px; }
 .at-acts { display: flex; justify-content: flex-end; gap: 8px; }
-@media (max-width: 900px) { .kpis { grid-template-columns: repeat(2, minmax(0,1fr)); } }
+
+/* ---- Monthly Champion (21 Dec 2026) ---- */
+.champ-head { display: flex; justify-content: space-between; align-items: flex-end; flex-wrap: wrap; gap: 1rem; margin-bottom: 14px; }
+.champ-nav { display: flex; align-items: center; gap: 8px; }
+.champ-nav b { min-width: 9rem; text-align: center; font-size: .9375rem; font-weight: 600; }
+.champ-spot { position: relative; border-top: 3px solid var(--accent); display: flex; gap: 1.5rem; align-items: center; flex-wrap: wrap; margin-bottom: 1rem; }
+.champ-crown { flex: none; width: 4rem; height: 4rem; border-radius: 50%; background: var(--accent-soft); color: var(--accent); display: grid; place-items: center; }
+.champ-id { flex: 1 1 220px; min-width: 200px; }
+.champ-badge { display: inline-flex; align-items: center; gap: .3rem; font-size: .75rem; font-weight: 700; letter-spacing: .03em; text-transform: uppercase;
+  color: var(--accent); background: var(--accent-soft); padding: .2rem .6rem; border-radius: 62rem; margin-bottom: .4rem; }
+.champ-name { font-size: 1.375rem; font-weight: 700; letter-spacing: -.01em; }
+.champ-score { text-align: center; flex: none; }
+.champ-score b { display: block; font-size: 2.25rem; font-weight: 700; line-height: 1; letter-spacing: -.02em; font-variant-numeric: tabular-nums; }
+.champ-score span { color: var(--muted); font-size: .75rem; font-weight: 600; text-transform: uppercase; letter-spacing: .04em; }
+.champ-stats { display: flex; gap: .5rem; flex-wrap: wrap; flex-basis: 100%; padding-top: 1rem; border-top: 1px solid var(--border); margin-top: .25rem; }
+.champ-chip { display: flex; flex-direction: column; gap: .1rem; background: var(--head); border: 1px solid var(--border); border-radius: .625rem; padding: .5rem .9rem; min-width: 7rem; }
+.champ-chip b { font-size: 1.0625rem; font-variant-numeric: tabular-nums; }
+.champ-chip span { font-size: .6875rem; color: var(--muted); font-weight: 500; }
+.champ-podium { display: grid; grid-template-columns: 1fr 1fr; gap: 1rem; margin-bottom: 1.25rem; }
+.champ-runner { display: flex; align-items: center; gap: .9rem; padding: 1rem 1.1rem; }
+.champ-rank { flex: none; width: 2.25rem; height: 2.25rem; border-radius: 50%; display: grid; place-items: center; font-weight: 700; font-size: .9375rem; background: var(--chip); color: var(--text-2); }
+.champ-runner.r3 .champ-rank { background: var(--amber-soft); color: var(--amber); }
+.champ-rname { font-weight: 650; font-size: .9375rem; }
+.champ-rscore { margin-left: auto; text-align: right; }
+.champ-rscore b { font-size: 1.125rem; font-variant-numeric: tabular-nums; }
+.champ-rscore span { display: block; font-size: .625rem; color: var(--muted); text-transform: uppercase; letter-spacing: .03em; }
+.champ-rankpill { display: inline-flex; align-items: center; justify-content: center; width: 1.5rem; height: 1.5rem; border-radius: 50%; font-weight: 700; font-size: .6875rem; background: var(--chip); color: var(--text-2); }
+.champ-rankpill.gold { background: var(--accent); color: #fff; }
+.champ-rankpill.silver { background: var(--muted); color: #fff; }
+.champ-rankpill.bronze { background: var(--amber); color: #fff; }
+:deep(tr.champ-row-1) td, :deep(tr.champ-row-2) td, :deep(tr.champ-row-3) td { background: var(--head); }
+@media (max-width: 700px) { .champ-podium { grid-template-columns: 1fr; } .champ-score { margin-left: 0; } }
+
 /* 3 Dec 2026 (Khairul): phones: compact filters (two across) and short person / day cards */
 @media (max-width: 600px) {
   .at-filters { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); gap: 10px; padding: 12px; }
