@@ -68,7 +68,7 @@ export default async function handler(req, res) {
     }
     parts.push({ text: `Form fields to place: ${JSON.stringify(fields)}` });
 
-    const model = process.env.GEMINI_MODEL || 'gemini-2.5-pro';
+    const model = process.env.GEMINI_MODEL || 'gemini-3.8-flash';
     const r = await fetch(`https://generativelanguage.googleapis.com/v1beta/models/${model}:generateContent`, {
       method: 'POST',
       headers: { 'Content-Type': 'application/json', 'x-goog-api-key': key },   // key in a header, never in the URL
