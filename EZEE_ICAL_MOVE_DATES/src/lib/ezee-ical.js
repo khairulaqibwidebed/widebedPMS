@@ -23,7 +23,9 @@ export const loadEzeeCalendars = propertyId => post({ propertyId }, 'read the eZ
 // [{ start, end }]
 export const testEzeeLink = url => post({ test: url }, 'read the eZee link').then(j => j.periods || []);
 
-export const looksLikeEzeeLink = v => /^https:\/\/([a-z0-9-]+\.)*ipms247\.com\/.*ical\.php\?/i.test(String(v || '').trim());
+// 21 Dec 2026: eZee's iCal Feed URL, or Shortstay's (https://shortstay.com.my/ical/?ical=…)
+export const looksLikeEzeeLink = v => /^https:\/\/([a-z0-9-]+\.)*ipms247\.com\/.*ical\.php\?/i.test(String(v || '').trim())
+  || /^https:\/\/(www\.)?shortstay\.com\.my\/ical\/?\?(.*&)?ical=\w/i.test(String(v || '').trim());
 
 export async function loadEzeeLink(unitId) {
   const s = await getDoc(doc(db, 'units', unitId, 'private', 'ical'));
@@ -34,7 +36,7 @@ export async function saveEzeeLink(me, { unitId, propertyId, url, old, reason })
   const b = writeBatch(db);
   b.set(doc(db, 'units', unitId, 'private', 'ical'), { url: url || '', updatedAt: serverTimestamp(), updatedBy: me.user.uid });
   const word = !url ? 'removed' : old ? 'changed' : 'linked';
-  audit(b, me, { action: 'unit.update', entity: `units/${unitId}`, propertyId, changes: [{ field: 'eZee calendar link', old: old ? 'linked' : null, new: word }], reason });
+  audit(b, me, { action: 'unit.update', entity: `units/${unitId}`, propertyId, changes: [{ field: 'Calendar link (iCal)', old: old ? 'linked' : null, new: word }], reason });
   await b.commit();
 }
 
@@ -78,4 +80,4 @@ export function split(p, ez) {
 }
 
 // What the Units tab shows under a move date
-export const FROM_LABEL = { offline: 'Offline', ezee: 'eZee', changed: 'eZee · dates changed', icalOnly: 'Booked in eZee · not uploaded', upload: 'eZee upload' };
+export const FROM_LABEL = { offline: 'Offline', ezee: 'eZee', changed: 'eZee · dates changed', icalOnly: 'Booked · not uploaded', upload: 'eZee upload' };

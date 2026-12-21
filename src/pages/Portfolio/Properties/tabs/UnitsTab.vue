@@ -46,7 +46,7 @@
         </table>
       </div>
       </Paged>
-      <p class="help occ-note" v-if="!acc.viewOnly">{{ occError || `Rent status and move dates as of today (${dayName(today)}), from eZee bookings (as of the last eZee upload), eZee calendar links and offline bookings. Cancelled bookings are left out. Click a move date to see its booking.` }}</p>
+      <p class="help occ-note" v-if="!acc.viewOnly">{{ occError || `Rent status and move dates as of today (${dayName(today)}), from eZee bookings (as of the last eZee upload), calendar links (eZee, Shortstay) and offline bookings. Cancelled bookings are left out. Click a move date to see its booking.` }}</p>
       <!-- 21 Dec 2026: how the eZee calendar links went -->
       <p class="help ical-note" :class="{ warn: ical.error || ical.failing }" v-if="!acc.viewOnly && occReady && ical && (ical.linked || ical.error)">{{ icalText }}</p>
       <div class="card-foot"><span>{{ acc.viewOnly ? `Showing ${shown.length} of ${units.length} units` : `Showing ${shown.length} of ${units.length} units · ${tenanted} tenanted · ${units.length - tenanted} vacant` }}</span></div>
@@ -84,14 +84,14 @@
           <div><dt>{{ move.b.kind === 'ical' ? 'Not available from' : 'Check-in' }}</dt><dd>{{ dayName(move.b.arrival) }}</dd></div>
           <div><dt>{{ move.b.kind === 'ical' ? 'Until' : 'Check-out' }}</dt><dd>{{ dayName(move.b.departure) }}</dd></div>
           <div><dt>Nights</dt><dd>{{ nightsOf(move.b) }}{{ move.b.kind === 'ical' ? '' : ` · ${TERM_LABEL[termOf(move.b)]}` }}</dd></div>
-          <div><dt>Source</dt><dd>{{ move.b.kind === 'ical' ? 'After the eZee upload' : sourceOf(move.b) }}</dd></div>
+          <div><dt>Source</dt><dd>{{ move.b.kind === 'ical' ? `${move.site} calendar` : sourceOf(move.b) }}</dd></div>
           <div class="wide"><dt>{{ move.b.reservationNo ? 'Room charges' : 'Rental amount' }}</dt><dd>{{ move.b.kind === 'ical' ? 'After the eZee upload' : rentOf(move.b) ? `RM ${amt(rentOf(move.b).amount)}${rentOf(move.b).per}` : '—' }}</dd></div>
         </dl>
         <div class="mv-checks" v-if="move.from !== 'offline'">
-          <div><span>eZee calendar link</span><b :class="move.linked ? 'ok' : 'muted'">{{ move.linked ? `✓ Not available ${dayName(move.b.arrival)} – ${dayName(move.b.departure)}` : 'Not linked on this unit' }}</b></div>
+          <div><span>{{ move.site }} calendar link</span><b :class="move.linked ? 'ok' : 'muted'">{{ move.linked ? `✓ Not available ${dayName(move.b.arrival)} – ${dayName(move.b.departure)}` : 'Not linked on this unit' }}</b></div>
           <div><span>eZee upload</span><b :class="move.from === 'icalOnly' ? 'warn' : 'ok'">{{ move.from === 'icalOnly' ? 'No booking on these dates yet' : move.from === 'changed' ? `Uploaded as ${dayName(move.b.upload.arrival)} – ${dayName(move.b.upload.departure)}` : '✓ Same dates' }}</b></div>
         </div>
-        <p class="notice warn mv-note" v-if="move.from === 'icalOnly'">eZee's calendar link only says the unit is "Not available". It has no booking number, guest or source. Do the eZee upload to see which booking it is.</p>
+        <p class="notice warn mv-note" v-if="move.from === 'icalOnly'">The calendar link only says the unit is "Not available". It has no booking number, guest or source. Do the eZee upload, or check Shortstay, to see which booking it is.</p>
         <p class="notice warn mv-note" v-else-if="move.from === 'changed'">The dates changed in eZee after the last upload. The calendar link is newer, so these dates are shown. The next upload will match.</p>
         <RouterLink v-if="move.b.kind === 'offline'" class="btn btn-primary mv-open" :to="`/Portfolio/bookings?property=${encodeURIComponent(property.id)}&id=${encodeURIComponent(move.b.id)}`">Open booking</RouterLink>
       </aside>
@@ -145,9 +145,9 @@ export default {
     // 21 Dec 2026: one line on the eZee calendar links under the table
     icalText() {
       const c = this.ical; if (!c) return '';
-      if (c.error) return `eZee calendar links could not be read (${c.error.replace(/\.$/, "")}). Move dates are from the last eZee upload.`;
+      if (c.error) return `Calendar links could not be read (${c.error.replace(/\.$/, "")}). Move dates are from the last eZee upload.`;
       const at = c.readAt ? new Date(c.readAt).toLocaleTimeString('en-MY', { hour: 'numeric', minute: '2-digit' }) : '';
-      return [`eZee calendar read at ${at} for ${c.linked} of ${this.units.length} units.`,
+      return [`Calendar links read at ${at} for ${c.linked} of ${this.units.length} units.`,
         c.failing ? `${c.failing} link${c.failing > 1 ? 's' : ''} could not be read: those units use the last upload.` : '',
         c.shared ? `${c.shared} unit${c.shared > 1 ? 's share' : ' shares'} a link with another unit (an eZee room type with several rooms), so ${c.shared > 1 ? 'they use' : 'it uses'} the last upload.` : ''].filter(Boolean).join(' ');
     },
@@ -197,7 +197,7 @@ export default {
         if (c.error || c.shared) continue;
         const o = occ[unitId] || (occ[unitId] = { now: null, next: null, last: null });
         const live = (byUnit[unitId] || []).filter(b => b.departure > t);
-        Object.assign(o, movesFor(live, c.periods || [], t), { linked: true });
+        Object.assign(o, movesFor(live, c.periods || [], t), { linked: true, site: c.site || 'eZee' });
       }
       this.ical = ical ? { readAt: ical.readAt || '', linked: ical.linked || 0, error: ical.error || '',
         failing: Object.values(cal).filter(c => c.error).length, shared: Object.values(cal).filter(c => c.shared).length } : null;
@@ -207,9 +207,9 @@ export default {
     // 21 Dec 2026: a move date was clicked: the panel shows the booking it comes from
     openMove(row, which) {
       const o = this.occOf(row), b = which === 'out' ? o.now : o.next;
-      if (b) this.move = { unitCode: row.unitCode, which, b, from: which === 'out' ? o.nowFrom : o.nextFrom, linked: !!o.linked };
+      if (b) this.move = { unitCode: row.unitCode, which, b, from: which === 'out' ? o.nowFrom : o.nextFrom, linked: !!o.linked, site: o.site || 'eZee' };
     },
-    refOf(b) { return b.kind === 'ical' ? 'Booked in eZee' : b.reservationNo ? `eZee booking #${b.reservationNo}` : `Offline ${b.bookingNo || b.id}`; },
+    refOf(b) { return b.kind === 'ical' ? `Booked in ${this.move?.site || 'eZee'}` : b.reservationNo ? `eZee booking #${b.reservationNo}` : `Offline ${b.bookingNo || b.id}`; },
     nightsOf(b) { return Math.round((Date.parse(b.departure) - Date.parse(b.arrival)) / 864e5); },
     termOf,
     termMatch(x, k) { if (k === 'notset') return !x.terms; const now = this.occOf(x).now; return k === 'all' || (k === 'vacant' ? !now : !!now && termOf(now) === k); },

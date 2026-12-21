@@ -17,10 +17,14 @@ const TEST_PERMS = ['ezeeUpload.edit', 'expenses.edit', 'monthEnd.edit', 'invoic
 const TTL = 5 * 60 * 1000;   // one read of each link per 5 minutes per server instance
 const cache = new Map();     // url -> { at, periods }
 
-// Only eZee's own https links: this function must not fetch anything else for whoever calls it
+// Only eZee's and Shortstay's own https links: this function must not fetch anything else for whoever calls it.
+// 21 Dec 2026: also Shortstay (https://shortstay.com.my/ical/?ical=…), same iCal format.
 export function ezeeUrl(raw) {
   let u; try { u = new URL(String(raw || '').trim()); } catch { return null; }
-  return u.protocol === 'https:' && /(^|\.)ipms247\.com$/i.test(u.hostname) && u.pathname.endsWith('/ical.php') ? u.toString() : null;
+  if (u.protocol !== 'https:' || u.port) return null;
+  const ezee = /(^|\.)ipms247\.com$/i.test(u.hostname) && u.pathname.endsWith('/ical.php');
+  const shortstay = /^(www\.)?shortstay\.com\.my$/i.test(u.hostname) && /^\/ical\/?$/.test(u.pathname) && !!u.searchParams.get('ical');
+  return ezee || shortstay ? u.toString() : null;
 }
 
 // YYYYMMDD or YYYYMMDDTHHMMSSZ -> YYYY-MM-DD
@@ -57,7 +61,7 @@ async function readLink(url) {
   try {
     const r = await fetch(url, { signal: ctl.signal, headers: { Accept: 'text/calendar', 'User-Agent': 'Mozilla/5.0 (Widebed PMS calendar check)' } });
     const text = await r.text();
-    if (!r.ok || !/BEGIN:VCALENDAR/.test(text)) throw new Error(r.ok ? 'not a calendar' : `eZee answered ${r.status}`);
+    if (!r.ok || !/BEGIN:VCALENDAR/.test(text)) throw new Error(r.ok ? 'not a calendar' : `the calendar answered ${r.status}`);
     const periods = parseIcs(text);
     cache.set(url, { at: Date.now(), periods });
     return periods;
@@ -81,11 +85,11 @@ export default async function handler(req, res) {
     const me = { role: rec.role, perms: rec.perms };
 
     if (body.test !== undefined) {
-      if (!TEST_PERMS.some(p => can(me, p))) throw new HttpError(403, 'Only Directors and Accounting can link eZee calendars.');
+      if (!TEST_PERMS.some(p => can(me, p))) throw new HttpError(403, 'Only Directors and Accounting can link calendars.');
       const url = ezeeUrl(body.test);
-      if (!url) throw new HttpError(400, 'Paste the iCal Feed URL from eZee (it starts with https://live.ipms247.com/).');
+      if (!url) throw new HttpError(400, 'Paste an iCal link from eZee (https://live.ipms247.com/…ical.php?…) or Shortstay (https://shortstay.com.my/ical/?ical=…).');
       try { cache.delete(url); res.status(200).json({ periods: await readLink(url) }); }
-      catch (e) { throw new HttpError(502, `eZee's link could not be read (${e.name === 'AbortError' ? 'no answer in 10 seconds' : e.message}).`); }
+      catch (e) { throw new HttpError(502, `The calendar link could not be read (${e.name === 'AbortError' ? 'no answer in 10 seconds' : e.message}).`); }
       return;
     }
 
@@ -100,14 +104,17 @@ export default async function handler(req, res) {
     const usedBy = {};
     for (const [id, url] of Object.entries(links)) (usedBy[url] = usedBy[url] || []).push(id);
 
+    // 21 Dec 2026: `site` says whose calendar it is (eZee / Shortstay); the link itself never goes back
+    const siteOf = url => (/shortstay\.com\.my$/i.test(new URL(url).hostname) ? 'Shortstay' : 'eZee');
     const out = {};
     await eachLimited(Object.entries(links), 8, async ([id, url]) => {
-      if (usedBy[url].length > 1) { out[id] = { periods: [], shared: true }; return; }
-      try { out[id] = { periods: await readLink(url) }; }
-      catch (e) { out[id] = { periods: [], error: e.name === 'AbortError' ? 'eZee did not answer' : e.message }; }
+      const site = siteOf(url);
+      if (usedBy[url].length > 1) { out[id] = { periods: [], shared: true, site }; return; }
+      try { out[id] = { periods: await readLink(url), site }; }
+      catch (e) { out[id] = { periods: [], site, error: e.name === 'AbortError' ? 'the calendar did not answer' : e.message }; }
     });
     res.status(200).json({ readAt: new Date().toISOString(), linked: Object.keys(links).length, units: out });
   } catch (e) {
-    res.status(e.status || 500).json({ error: e.status ? e.message : 'Could not read the eZee calendars.' });
+    res.status(e.status || 500).json({ error: e.status ? e.message : 'Could not read the calendar links.' });
   }
 }

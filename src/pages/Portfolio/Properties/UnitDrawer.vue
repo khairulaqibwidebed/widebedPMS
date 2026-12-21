@@ -32,14 +32,17 @@
         <!-- 21 Dec 2026: eZee calendar link (iCal). Next move-in / move-out on the Units tab follow it between eZee uploads.
              Directors and Accounting only (units/{id}/private/ical, the rules' private-part catch-all). -->
         <div class="field ud-ical" v-if="!u.isNew && canLink">
-          <label for="uIcal">eZee calendar link (iCal)</label>
+          <label for="uIcal">Calendar link (iCal): eZee or Shortstay</label>
           <div class="ud-ical-row">
-            <input class="input" id="uIcal" v-model="ical.url" :placeholder="ical.loaded ? 'https://live.ipms247.com/protected/service/ical.php?…' : 'Reading…'" :disabled="!ical.loaded" autocomplete="off" spellcheck="false">
+            <input class="input" id="uIcal" v-model="ical.url" :placeholder="ical.loaded ? 'https://live.ipms247.com/…ical.php?…  or  https://shortstay.com.my/ical/?ical=…' : 'Reading…'" :disabled="!ical.loaded" autocomplete="off" spellcheck="false">
             <button type="button" class="btn" @click="testLink()" :disabled="!ical.url.trim() || ical.testing">{{ ical.testing ? 'Testing…' : 'Test link' }}</button>
+            <!-- 21 Dec 2026: Remove link empties the box; Save unit removes it (with the reason) and the move dates go back to the upload -->
+            <button type="button" class="btn btn-danger-ghost" v-if="ical.old && ical.url.trim()" @click="removeLink()" :disabled="ical.testing">Remove link</button>
           </div>
-          <span class="help">In eZee: Room Type, the calendar icon on this unit's room type, copy the iCal Feed URL. Leave it empty if the room type has more than one room: its link can't say which room is booked.</span>
+          <span class="help">eZee: Room Type, the calendar icon, copy the iCal Feed URL. Shortstay: this unit's iCal export link. Use a link for this one unit only: eZee's link is for a whole room type, so if the room type has more than one room, leave it empty.</span>
           <span class="notice ok ud-ical-res" v-if="ical.test">{{ ical.test }}</span>
           <span class="notice error ud-ical-res" v-if="ical.err">{{ ical.err }}</span>
+          <span class="notice warn ud-ical-res" v-if="ical.old && !ical.url.trim()">The link will be removed when you click Save unit (add a reason below). This unit's move dates then go back to the eZee upload and offline bookings. <button type="button" class="editlink" @click="ical.url = ical.old">Undo</button></span>
         </div>
         <div class="ud-2">
         <div class="field"><label for="uOwner">Owner</label>
@@ -268,16 +271,17 @@ export default {
       catch (e) { this.ical.err = friendlyError(e, 'read the eZee calendar link'); }
       this.ical.loaded = true;
     },
+    removeLink() { this.ical.url = ''; this.ical.test = ''; this.ical.err = ''; },
     async testLink() {
       const c = this.ical; c.test = ''; c.err = '';
       const url = c.url.trim();
-      if (!looksLikeEzeeLink(url)) { c.err = 'Paste the iCal Feed URL from eZee. It starts with https://live.ipms247.com/ and has ical.php in it.'; return; }
+      if (!looksLikeEzeeLink(url)) { c.err = 'Paste an iCal link from eZee (https://live.ipms247.com/…ical.php?…) or Shortstay (https://shortstay.com.my/ical/?ical=…).'; return; }
       c.testing = true;
       try {
         const today = dayOffset(0), periods = (await testEzeeLink(url)).filter(p => p.end > today);
         const d = iso => { const [y, m, dd] = iso.split('-'); return `${+dd} ${monthName(`${y}-${m}`).slice(0, 3)} ${y}`; };
-        c.test = periods.length ? `✓ Link works. eZee shows this room type not available ${periods.slice(0, 3).map(p => `${d(p.start)} – ${d(p.end)}`).join(', ')}${periods.length > 3 ? ` and ${periods.length - 3} more` : ''}.`
-          : '✓ Link works. eZee shows no booked dates from today on.';
+        c.test = periods.length ? `✓ Link works. The calendar shows not available ${periods.slice(0, 3).map(p => `${d(p.start)} – ${d(p.end)}`).join(', ')}${periods.length > 3 ? ` and ${periods.length - 3} more` : ''}.`
+          : '✓ Link works. The calendar shows no booked dates from today on.';
       } catch (e) { c.err = e.message; }
       c.testing = false;
     },
@@ -332,7 +336,7 @@ export default {
       if (!u.isNew && (u.original.active !== false) !== u.active) unitChanges.push({ field: 'active', old: u.original.active !== false, new: u.active });
       // 21 Dec 2026: the eZee calendar link is saved on its own (units/{id}/private/ical), after the unit
       const icalUrl = this.ical.url.trim(), icalChanged = !u.isNew && this.canLink && this.ical.loaded && icalUrl !== this.ical.old;
-      if (icalChanged && icalUrl && !looksLikeEzeeLink(icalUrl)) { this.udTab = 'unit'; return u.error = 'The eZee calendar link should be the iCal Feed URL from eZee (https://live.ipms247.com/…ical.php?…), or empty.'; }
+      if (icalChanged && icalUrl && !looksLikeEzeeLink(icalUrl)) { this.udTab = 'unit'; return u.error = 'The calendar link should be an iCal link from eZee (https://live.ipms247.com/…ical.php?…) or Shortstay (https://shortstay.com.my/ical/?ical=…), or empty.'; }
       if (!u.isNew && !termsChanged && !unitChanges.length && !icalChanged) { this.$emit('close'); return; }
       if (!u.reason.trim()) return u.error = 'Add a short reason. It goes in the audit log.';
       const termChanges = [];
@@ -393,6 +397,7 @@ export default {
 .ud-ical-row .input { flex: 1; min-width: 0; font-size: 13px; }
 .ud-ical-row .btn { flex: none; }
 .ud-ical-res { display: block; margin: 6px 0 0; }
+.btn-danger-ghost { color: var(--red, #C0392B); }
 .ud-3 { grid-template-columns: repeat(3, minmax(0, 1fr)); }
 .ud-4 { grid-template-columns: repeat(4, minmax(0, 1fr)); }
 .ud-check { height: 40px; display: flex; align-items: center; gap: 10px; padding: 0 12px; border: 1px solid var(--border); border-radius: 8px;
