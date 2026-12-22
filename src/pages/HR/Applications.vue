@@ -62,6 +62,7 @@
       <div class="modal ap-modal" role="dialog" aria-label="Job application">
         <div class="ap-top">
           <h2>{{ sel.name ? `${sel.ref} · ${sel.name}` : sel.ref }}</h2>
+          <button type="button" class="btn ap-print" @click="askPrint">Print / PDF</button>
           <button type="button" class="btn ap-reject" v-if="sel.status !== 'rejected'" :disabled="busy" @click="reject">Reject</button>
           <button type="button" class="btn" v-else :disabled="busy" @click="reopen">Reopen</button>
           <button type="button" class="ap-x" aria-label="Close" @click="close">×</button>
@@ -188,6 +189,21 @@
       </div>
     </div>
 
+    <!-- Print / PDF: whether the HR block goes in, then the progress while the files are fetched -->
+    <div class="modal-back" v-if="prn" @click.self="closePrint" v-esc="closePrint">
+      <div class="modal ap-rej" role="dialog" aria-label="Print this application">
+        <h2>Print / PDF</h2>
+        <p class="help">All answers, followed by the attached files.</p>
+        <label class="ap-chk"><input type="checkbox" v-model="prn.hr" :disabled="prn.busy"> <span>Include HR use only (stage history, HR notes, applied before)</span></label>
+        <p class="help loading-line" v-if="prn.busy">{{ prn.step }}</p>
+        <div class="notice error" v-if="prn.err" role="alert">{{ prn.err }}</div>
+        <div class="modal-foot">
+          <button type="button" class="btn" @click="closePrint">Cancel</button>
+          <button type="button" class="btn btn-primary" :disabled="prn.busy" @click="makePdf">{{ prn.busy ? 'Making…' : 'Make PDF' }}</button>
+        </div>
+      </div>
+    </div>
+
     <!-- Import from Fillout -->
     <!-- 22 Dec 2026 (Khairul, mockup A): drop box, then the file and three counts; a bar while importing -->
     <div class="modal-back" v-if="imp" @click.self="closeImport" v-esc="closeImport" @dragover.prevent @drop.prevent>
@@ -240,6 +256,8 @@ import { watchApplications, setStatus, saveNotes, checkImported, runImport, load
 import { rejectMail, validEmail } from '@/lib/application-email.js';
 import { STATUSES, FILE_KINDS, phoneKey, emailKey } from '@/lib/application-fields.js';
 import { DEFAULT_FORM, questions, isShown } from '@/lib/application-form.js';
+import { buildApplicationPdf, sectionsOf } from '@/lib/application-pdf.js';
+import { fetchFile } from '@/lib/drive.js';
 import { readFillout, repeatedIcs } from '@/lib/application-import.js';
 import { liveMixin } from '@/lib/use-live.js';
 import { friendlyError } from '@/lib/finance-data.js';
@@ -256,7 +274,7 @@ export default {
   components: { OptionPicker, Paged, SkeletonRows, FileViewer },
   data() {
     return { list: [], loading: true, loadErr: '', q: '', status: 'all', position: 'all', month: 'all', selId: '', notes: '', busy: false, actErr: '',
-      settings: false, forms: {}, openSec: {}, emailSettings: null, rej: null, rejReasons: ['Not suitable for the role', 'Does not meet the requirements', 'Salary expectation too high', 'Cannot start in time', 'No answer from the applicant', 'The applicant withdrew', 'The position is filled', 'Other'].map(v => ({ value: v, label: v })), imp: null, statuses: STATUSES, kinds: FILE_KINDS, form: DEFAULT_FORM };
+      settings: false, forms: {}, openSec: {}, emailSettings: null, rej: null, rejReasons: ['Not suitable for the role', 'Does not meet the requirements', 'Salary expectation too high', 'Cannot start in time', 'No answer from the applicant', 'The applicant withdrew', 'The position is filled', 'Other'].map(v => ({ value: v, label: v })), imp: null, prn: null, statuses: STATUSES, kinds: FILE_KINDS, form: DEFAULT_FORM };
   },
   computed: {
     sel() { return this.list.find(a => a.id === this.selId) || null; },
@@ -341,16 +359,7 @@ export default {
       return out;
     },
     // The questions the application was answered against (loaded when it is opened), grouped by step
-    sections() {
-      const a = this.sel, f = this.form;
-      if (!a) return [];
-      return f.steps.map(s => {
-        const qs = s.questions.filter(q => q.type !== 'info' && q.type !== 'file' && isShown(f, q, a));
-        return { id: s.id, title: s.title,
-          rows: qs.filter(q => q.type !== 'table').map(q => ({ id: q.id, label: q.label, value: this.valueOf(q, a) })),
-          tables: qs.filter(q => q.type === 'table').map(q => ({ id: q.id, label: q.label, columns: q.columns, rows: Array.isArray(a[q.id]) ? a[q.id] : [] })) };
-      }).filter(s => s.rows.length || s.tables.length);
-    }
+    sections() { return this.sel ? sectionsOf(this.form, this.sel) : []; }
   },
   mounted() {
     loadEmailSettings().then(v => { this.emailSettings = v; }).catch(() => {});   // only used for the preview; the server reads it itself
@@ -396,24 +405,16 @@ export default {
     toggleSec(id) { this.openSec = { ...this.openSec, [id]: !this.isOpenSec(id) }; },
     toggleAll() { const on = !this.allOpen; this.openSec = Object.fromEntries(this.allSections.map(g => [g.id, on])); },
     open(a) {
+      this.prn = null;
       this.openSec = {};
       this.selId = a.id; this.notes = a.notes || ''; this.actErr = '';
       this.form = DEFAULT_FORM;
       loadForm(a.formVersion).then(f => { if (this.selId === a.id) this.form = f; }).catch(e => { this.actErr = friendlyError(e, 'load the questions of this application'); });
     },
-    valueOf(q, a) {
-      if (q.type === 'yesno') {
-        const m = a.medical?.[q.id] || {}, word = { yes: 'Yes', no: 'No', unclear: 'Unclear' }[m.answer] || '';
-        return m.raw && m.raw.toLowerCase() !== m.answer ? `${word} (typed: ${m.raw})` : word;
-      }
-      if (q.type === 'check') return a.declarations?.[q.id] ? 'Agreed' : 'Not ticked';
-      if (q.type === 'multi') return (Array.isArray(a[q.id]) ? a[q.id] : []).join(', ');
-      return String(a[q.id] ?? '');
-    },
     kindLabel(k) { return questions(this.form).find(q => q.id === k)?.label || FILE_KINDS[k] || k; },
     async close() {
       if (this.sel && this.notes !== (this.sel.notes || '') && !await askConfirm({ title: 'Discard your notes?', message: 'The notes you typed are not saved.', confirmText: 'Discard', danger: true })) return;
-      this.selId = '';
+      this.selId = ''; this.prn = null;
     },
     // A step is clicked: forward moves go straight through, a step back asks first
     async pickStage(key) {
@@ -465,6 +466,55 @@ export default {
     async copyLink() {
       const url = location.origin + '/apply';
       try { await navigator.clipboard.writeText(url); toast.ok('Form link copied'); } catch { toast.info(url); }
+    },
+
+    askPrint() { this.prn = { hr: false, busy: false, step: '', err: '' }; },
+    closePrint() { this.prn = null; },   // a PDF still being made is dropped
+    async makePdf() {
+      const prn = this.prn, a = this.sel;
+      if (!a || prn.busy) return;
+      const gone = () => this.prn !== prn;
+      Object.assign(prn, { busy: true, err: '', step: 'Loading the questions…' });
+      try {
+        // strict: with the wrong questions, answers could be missing from the page without anyone noticing
+        const form = await loadForm(a.formVersion, true);
+        const files = [];
+        for (const [i, f] of (a.files || []).entries()) {
+          if (gone()) return;
+          prn.step = `Getting file ${i + 1} of ${a.files.length}…`;
+          const item = { label: questions(form).find(q => q.id === f.kind)?.label || FILE_KINDS[f.kind] || f.kind, name: f.name, bytes: null, problem: '' };
+          if (!f.id) item.problem = 'It has not been copied from Fillout yet.';
+          else try { item.bytes = new Uint8Array(await (await fetchFile('applications', f.id)).arrayBuffer()); }
+          catch (e) { item.problem = `It could not be fetched (${e.message}).`; }
+          files.push(item);
+        }
+        if (gone()) return;
+        prn.step = 'Making the PDF…';
+        const { bytes, skipped } = await buildApplicationPdf(this.printData(a, form, files, prn.hr));
+        if (gone()) return;
+        this.prn = null;
+        this.$refs.viewer.openLocal(new Blob([bytes], { type: 'application/pdf' }), `Application ${a.ref} ${a.name || ''}`.replace(/[\\/:*?"<>|]/g, '').trim() + '.pdf');
+        if (skipped.length) toast.info(`Not in the PDF, open separately: ${skipped.join(', ')}`);
+      } catch (e) {
+        console.error('[application pdf]', e);
+        if (gone()) return;
+        Object.assign(prn, { busy: false, err: e.plain ? e.message : friendlyError(e, 'make the PDF') });
+      }
+    },
+    printData(a, form, files, withHr) {
+      const history = a.history || [], at = [...history].reverse().find(x => x.status === a.status);
+      const reason = h => [h.reason, h.reasonNote].filter(Boolean).join(': ');
+      return {
+        title: form.title, ref: a.ref, received: this.day(a.receivedAt), source: a.source === 'fillout' ? 'from Fillout' : 'online form',
+        name: a.name || '', position: a.position || '', stage: this.st(a)[0], stageDate: this.day(at?.at || a.receivedAt),
+        sections: sectionsOf(form, a), files, notUploaded: this.missing(a),
+        hr: withHr ? {
+          history: history.map(h => ({ date: this.when(h.at), stage: (STATUSES[h.status] || [h.status])[0], by: h.byName || 'someone', reason: reason(h) })),
+          notes: a.notes || '',
+          before: (this.matches.get(a.id) || []).map(o => [`${o.app.ref}, ${this.day(o.app.receivedAt)}, ${this.st(o.app)[0]} (same ${o.why.join(' and ')}).`,
+            this.rejection(o.app) && `Rejected: ${this.rejection(o.app)}.`, o.app.notes && `HR notes: ${o.app.notes}`].filter(Boolean).join(' '))
+        } : null
+      };
     },
 
     openImport() { this.imp = { rows: [], done: {}, name: '', counts: null, over: false, progress: null, finished: '', error: '', checking: false, busy: false }; },
@@ -534,6 +584,7 @@ export default {
 .ap-grow { flex: 1; }
 /* A flex parent shrinks a modal to its smallest content, so the width is set outright */
 .ap-rej { max-width: 28rem; }
+.ap-print { border-color: var(--accent); color: var(--accent); }
 .ap-mailopt { margin: 0.25rem 0 0.75rem; padding: 0.625rem 0.75rem; border: 1px solid var(--border); border-radius: 0.75rem; }
 .ap-chk { display: flex; gap: 0.5rem; align-items: center; font-size: 0.875rem; font-weight: 600; }
 .ap-mailopt .help { margin: 0.25rem 0 0; }
