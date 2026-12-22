@@ -71,7 +71,7 @@ const routes = [
   { path: '/Operations/sales-leads', redirect: to => ({ path: '/Operations/offline-inquiries', query: to.query }) },
   // One address per form (tabs); the old /Operations/booking-forms opens the Utility tab. The old Reservation address goes to New booking.
   { path: '/Operations/booking-forms/reservation', redirect: to => ({ path: '/Portfolio/bookings/new', query: to.query }) },
-  ticked('/Operations/booking-forms/:form(utility|property)?', () => import('./pages/Operations/BookingForms.vue'), 'Utility Forms', 'bookingForms', { viewKey: 'utility-forms' }),
+  ticked('/Operations/booking-forms/:form(utility|property|bills)?', () => import('./pages/Operations/BookingForms.vue'), 'Utility Forms', 'bookingForms', { viewKey: 'utility-forms' }),
 
   // Owner Leads (13 Nov 2026: one page). Nothing open = every owner lead as a table or cards; one listing stage by stage:
   // /Procurement/listing-flow/new, /Procurement/listing-flow/NL-0001, /Procurement/listing-flow/NL-0001/payment.

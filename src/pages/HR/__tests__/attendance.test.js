@@ -127,7 +127,7 @@ describe('daily report (payroll layout)', () => {
   ];
   const staff = [{ uid: 'a', name: 'Neo Ka Hoong', role: 'it', intern: true }, { uid: 'b', name: 'Aisyah', role: 'operations', intern: false }];
   const rep = A.dailyReport({ records, staff, holidays: { '2026-10-09': 'Test Holiday' }, cfg: A.DEFAULT_CFG, from: '2026-10-01', to: '2026-10-12',
-    today: '2026-10-12', firstDay: '2026-10-01', deptLabel: x => ({ it: 'IT', operations: 'Operations' })[x] });
+    today: '2026-10-12', firstDay: '2026-10-01', deptLabel: x => ({ it: 'IT', operations: 'Operations' })[x], now: A.atMy('2026-10-12', '07:00') });   // before the 9:10 late time
   const neo = rep.groups.find(g => g.title === 'Interns').people[0];
   const row = d => neo.rows.find(x => x.key === d);
 
@@ -149,7 +149,20 @@ describe('daily report (payroll layout)', () => {
     expect(row('2026-10-08').workMin).toBe(null);
     expect(row('2026-10-03').text).toBe('Rest');
     expect(row('2026-10-09').text).toBe('Public Holiday: Test Holiday');
-    expect(row('2026-10-12').type).toBe('blank');                       // today: not absent yet
+    expect(row('2026-10-12').type).toBe('blank');                       // today, before the late time: could still show up on time
+  });
+  it('today turns Absent once it is past that person\'s own late time, not only once the day is over', () => {
+    const late = A.dailyReport({ records: [], staff, holidays: {}, cfg: A.DEFAULT_CFG, from: '2026-10-12', to: '2026-10-12',
+      today: '2026-10-12', firstDay: '2026-10-01', deptLabel: x => x, staffFilter: ['b'], now: A.atMy('2026-10-12', '07:00') });
+    expect(late.groups[0].people[0].rows[0].type).toBe('blank');        // 7:00 AM: before the 9:10 late time
+    const after = A.dailyReport({ records: [], staff, holidays: {}, cfg: A.DEFAULT_CFG, from: '2026-10-12', to: '2026-10-12',
+      today: '2026-10-12', firstDay: '2026-10-01', deptLabel: x => x, staffFilter: ['b'], now: A.atMy('2026-10-12', '09:11') });
+    const row2 = after.groups[0].people[0].rows[0];
+    expect(row2.type).toBe('absent');                                   // 9:11 AM: just past it
+    expect(row2.status).toBe('Absent');
+    const future = A.dailyReport({ records: [], staff, holidays: {}, cfg: A.DEFAULT_CFG, from: '2026-10-13', to: '2026-10-13',
+      today: '2026-10-12', firstDay: '2026-10-01', deptLabel: x => x, staffFilter: ['b'], now: A.atMy('2026-10-12', '09:11') });
+    expect(future.groups[0].people[0].rows[0].type).toBe('blank');       // a day that hasn't happened yet is never Absent
   });
   it('marks absent working days and adds up the totals', () => {
     const ais = rep.groups.find(g => g.title === 'Operations').people[0];
@@ -191,6 +204,82 @@ describe('daily report (payroll layout)', () => {
     const XLSX = (await import('xlsx-js-style')).default;
     const ws = A.reportSheet(rep, XLSX, 'now');
     expect(Object.values(ws).some(c => c && c.v === 'Status')).toBe(true);
+  });
+});
+
+describe('Monthly Champion scoring', () => {
+  // Minimal rows in the exact shape dailyReport() produces (oldest first), enough for championBoard's own math.
+  const work = (late = false, missing = false) => ({ type: 'work', lateMin: late ? 10 : null, pairs: [{ outResult: missing ? 'Missing' : 'Normal' }] });
+  const absent = () => ({ type: 'absent' });
+  const leave = () => ({ type: 'leave' });
+  const rest = () => ({ type: 'span' });
+  const person = (uid, name, rows, dept = 'Operations') => ({ uid, name, position: dept, rows });
+  const board = (people, opts) => A.championBoard({ groups: [{ title: 'Operations', people }] }, opts);
+
+  it('scores a perfect month at 100, full streak, 100% on time', () => {
+    const rows = Array.from({ length: 20 }, () => work());
+    const [p] = board([person('a', 'Aisyah', rows)], { minDays: 15 });
+    expect(p).toMatchObject({ workingDays: 20, present: 20, lateDays: 0, absentDays: 0, missingDays: 0, onTime: 100, streak: 20, score: 100 });
+  });
+
+  it('takes off the default marks as a share of working days', () => {
+    // 20 working days: 19 worked (2 late, 1 missing a clock-out) + 1 absent
+    const rows = [absent(), work(true), work(true, true), ...Array.from({ length: 17 }, () => work())];
+    const [p] = board([person('b', 'Ben', rows)], { minDays: 15 });   // default marks: -30 late, -100 absent, -60 missing
+    expect(p.workingDays).toBe(20); expect(p.present).toBe(19); expect(p.lateDays).toBe(2); expect(p.absentDays).toBe(1); expect(p.missingDays).toBe(1);
+    // 100 - (2/20)*30 - (1/20)*100 - (1/20)*60 = 100 - 3 - 5 - 3 = 89
+    expect(p.score).toBe(89);
+    expect(p.onTime).toBe(89);   // 17 of 19 worked days on time = 89.47…%, rounded
+  });
+
+  it('follows whatever marks HR sets instead of the defaults', () => {
+    const rows = [absent(), work(true), work(true, true), ...Array.from({ length: 17 }, () => work())];
+    const [p] = board([person('b', 'Ben', rows)], { minDays: 15, lateMark: 10, absentMark: 50, missingMark: 20 });
+    // 100 - (2/20)*10 - (1/20)*50 - (1/20)*20 = 100 - 1 - 2.5 - 1 = 95.5
+    expect(p.score).toBe(95.5);
+  });
+
+  it('never scores below 0 even when the marks would take it negative', () => {
+    const rows = Array.from({ length: 15 }, () => absent());
+    const [p] = board([person('z', 'Zed', rows)], { minDays: 15, absentMark: 1000 });
+    expect(p.score).toBe(0);
+  });
+
+  it('leaves out anyone short of the working days needed to be ranked', () => {
+    const rows = Array.from({ length: 10 }, () => work());
+    expect(board([person('c', 'Chong', rows)], { minDays: 15 })).toEqual([]);
+    expect(board([person('c', 'Chong', rows)], { minDays: 10 }).length).toBe(1);   // exactly the minimum counts
+  });
+
+  it('a streak skips rest days, holidays and approved leave, but absence or a late day ends it', () => {
+    const rows = [absent(), work(), work(), work(), work(true), rest(), leave(), work(), work(), work()];
+    const [p] = board([person('d', 'Dinda', rows)], { minDays: 1 });
+    expect(p.streak).toBe(3);   // the 3 clean work days after the rest/leave; the late day before them ends the run
+  });
+
+  it('a missing clock-out also ends the streak', () => {
+    const rows = [work(false, true), work(), work()];
+    const [p] = board([person('e', 'Eddy', rows)], { minDays: 1 });
+    expect(p.streak).toBe(2);
+  });
+
+  it('breaks a tied score by fewer absences first', () => {
+    // f1: 1 of 20 days absent -> 100 - (1/20)*100 = 95. f2: 2 of 40 days absent -> 100 - (2/40)*100 = 95. Same score.
+    const f1 = person('f1', 'Fakhrul', [absent(), ...Array.from({ length: 19 }, () => work())]);
+    const f2 = person('f2', 'Faris', [absent(), ...Array.from({ length: 19 }, () => work()), absent(), ...Array.from({ length: 19 }, () => work())]);
+    const rows = board([f2, f1], { minDays: 15, lateMark: 0, missingMark: 0 });
+    expect(rows.map(r => r.score)).toEqual([95, 95]);                 // a genuine tie
+    expect(rows.map(r => r.uid)).toEqual(['f1', 'f2']);               // fewer absences (1 vs 2) ranks first
+  });
+
+  it('then, with absences equal, ranks the most days present first', () => {
+    // h1: 1 of 20 late -> 100 - (1/20)*30 = 98.5. h2: 2 of 40 late (same ratio) -> 100 - (2/40)*30 = 98.5. Same score, no absences.
+    const h1 = person('h1', 'Huda', [work(true), ...Array.from({ length: 19 }, () => work())]);
+    const h2 = person('h2', 'Hakim', [work(true), ...Array.from({ length: 19 }, () => work()), work(true), ...Array.from({ length: 19 }, () => work())]);
+    const rows = board([h1, h2], { minDays: 15, absentMark: 0, missingMark: 0 });
+    expect(rows.map(r => r.score)).toEqual([98.5, 98.5]);
+    expect(rows.map(r => r.present)).toEqual([40, 20]);                // h2 (40 days present) ranks above h1 (20)
+    expect(rows.map(r => r.uid)).toEqual(['h2', 'h1']);
   });
 });
 

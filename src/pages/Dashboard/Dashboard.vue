@@ -176,7 +176,7 @@
                     <span><span class="tk-dot grey"></span>{{ duty.filter(d => !d.open).length }} clocked out</span>
                     <!-- 24 Nov 2026 (Khairul): how many have not clocked in; hover (or tab to it) lists the names -->
                     <span class="duty-missing" v-if="missing && !missing.error" :tabindex="missing.list.length ? 0 : -1">
-                      <span class="tk-dot red"></span>{{ missing.offDay ? 'Not a work day, nobody missing' : `${missing.list.length} missing` }}
+                      <span class="tk-dot red"></span>{{ missing.offDay ? 'Not a work day' : `${missing.list.length} not clocked in` }}
                       <span class="duty-pop" v-if="missing.list.length">
                         <span class="duty-pop-head">{{ `Not clocked in today (${missing.list.length})` }}</span>
                         <span class="duty-pop-row" v-for="u in missing.list" :key="u.uid"><b>{{ u.name }}</b><small>{{ ROLE_LABEL[u.role] || u.role }}</small></span>

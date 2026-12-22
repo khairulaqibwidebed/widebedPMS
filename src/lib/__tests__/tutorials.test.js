@@ -1,7 +1,7 @@
 // Tutorial Guide (14 Dec 2026): progress, status, search, tooltip placement, and the tutorial data itself.
 import { describe, it, expect } from 'vitest';
 import { readFileSync, existsSync } from 'node:fs';
-import { statusOf, resumeStep, advance, mergeProgress, matchesQuery, placeTooltip, unionRect } from '../tutorials.js';
+import { statusOf, resumeStep, advance, mergeProgress, matchesQuery, placeTooltip, unionRect, forPerson } from '../tutorials.js';
 import { TUTORIALS, DEPARTMENTS, LEVELS } from '../../data/tutorials.js';
 
 const t5 = { id: 'x', version: 1, steps: [1, 2, 3, 4, 5].map(i => ({ title: 'S' + i })) };
@@ -167,4 +167,26 @@ describe('resumeStep on a stay page', () => {
     const t = { id: 's', version: 1, steps: [{}, { clickOnNext: true }, { stay: true }, { stay: true }, {}] };
     expect(resumeStep({ step: 3, version: 1 }, t)).toBe(1);
   });
+});
+
+// 18 Dec 2026: only what the person can do
+describe('forPerson', () => {
+  const t = { id: 'x', steps: [{ title: 'a' }, { title: 'b', need: me => me.role === 'hr' }, { title: 'c', need: (me, f) => !f.off }] };
+  it('nothing to leave out: the same object', () => expect(forPerson(t, { role: 'hr' }, {})).toBe(t));
+  it('leaves out steps, and counts only the rest', () => {
+    const got = forPerson(t, { role: 'it' }, { off: true });
+    expect(got.steps.map(s => s.title)).toEqual(['a']);
+    expect(t.steps.length).toBe(3);
+  });
+  it('a tutorial the person cannot do is not offered', () => expect(forPerson({ ...t, need: () => false }, { role: 'it' })).toBeNull());
+  const people = ['director', 'branchDirector', 'finance', 'operations', 'it', 'hr', 'procurement', 'marketing', 'housekeeping'].map(role => ({ role, perms: null, intern: false }));
+  it('every role: no step is left inside a popup or page whose opening step was taken out', () => {
+    for (const me of people) for (const facts of [{}, { leaveOff: true, cohClosed: true }]) for (const full of TUTORIALS) {
+      const got = forPerson(full, me, facts);
+      if (!got) continue;
+      expect(got.steps.length, `${full.id} ${me.role}`).toBeGreaterThan(1);
+      got.steps.forEach((s, i) => { if (s.closeOnBack || s.stay) expect(got.steps.slice(0, i).some(x => x.clickOnNext), `${full.id} ${me.role}`).toBe(true); });
+    }
+  });
+  it('the Director still gets every tutorial', () => TUTORIALS.forEach(t2 => expect(forPerson(t2, people[0], {}), t2.id).toBeTruthy()));
 });

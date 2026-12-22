@@ -3,18 +3,21 @@
     <div class="page-head">
       <div><h1>Applications</h1><div class="sub">Job applications from the public form and from Fillout. Only HR and Directors see them.</div></div>
       <div class="ap-head-btns">
-        <div class="ap-menu" v-click-outside="closeMenu">
-          <button class="btn" type="button" aria-haspopup="menu" :aria-expanded="String(menu)" @click="menu = !menu">Manage <span aria-hidden="true" class="ap-caret">▾</span></button>
-          <ul class="ap-menu-pop" v-if="menu" role="menu">
-            <li role="none"><button type="button" role="menuitem" @click="goTo('/HR/applications/form')">Edit the form</button></li>
-            <li role="none"><button type="button" role="menuitem" @click="goTo('/HR/applications/email')">Email settings</button></li>
-            <li role="none"><button type="button" role="menuitem" @click="menu = false; copyLink()">Copy form link</button></li>
-          </ul>
-        </div>
-        <button class="btn btn-primary" type="button" @click="openImport">Import from Fillout</button>
+        <button class="btn btn-primary" type="button" @click="copyLink">Copy form link</button>
+        <button class="btn" type="button" @click="settings = true">⚙ Settings</button>
       </div>
     </div>
     <div class="notice error" v-show="loadErr">{{ loadErr }}</div>
+
+    <!-- 22 Dec 2026 (Khairul): the form, the emails and the Fillout import are behind one Settings popup -->
+    <div class="modal-back" v-if="settings" @click.self="settings = false" v-esc="() => { settings = false }">
+      <div class="modal ap-set" role="dialog" aria-label="Application settings">
+        <div class="ap-set-head"><h2>Application settings</h2><button type="button" class="ap-x" aria-label="Close" @click="settings = false">×</button></div>
+        <button type="button" class="ap-set-row" @click="goTo('/HR/applications/form')"><span><b>Edit the form</b><small>The questions people answer on the public form</small></span><span aria-hidden="true">›</span></button>
+        <button type="button" class="ap-set-row" @click="goTo('/HR/applications/email')"><span><b>Email settings</b><small>The emails sent to HR and to applicants</small></span><span aria-hidden="true">›</span></button>
+        <button type="button" class="ap-set-row" @click="settings = false; openImport()"><span><b>Import from Fillout</b><small>Bring in older applications from a Fillout file</small></span><span aria-hidden="true">›</span></button>
+      </div>
+    </div>
 
     <section class="card">
       <div class="list-tools">
@@ -186,20 +189,40 @@
     </div>
 
     <!-- Import from Fillout -->
-    <div class="modal-back" v-if="imp" @click.self="closeImport" v-esc="closeImport">
-      <div class="modal" role="dialog" aria-label="Import from Fillout">
-        <h2>Import from Fillout</h2>
-        <p class="help">In Fillout, download the results as CSV, then pick the file here. Importing the same file again adds nothing twice.</p>
-        <input type="file" accept=".csv,text/csv" aria-label="Fillout CSV file" :disabled="imp.busy" @change="pickCsv">
+    <!-- 22 Dec 2026 (Khairul, mockup A): drop box, then the file and three counts; a bar while importing -->
+    <div class="modal-back" v-if="imp" @click.self="closeImport" v-esc="closeImport" @dragover.prevent @drop.prevent>
+      <div class="modal ap-imp" role="dialog" aria-label="Import from Fillout">
+        <div class="ap-set-head"><h2>Import from Fillout</h2><button type="button" class="ap-x" aria-label="Close" :disabled="imp.busy" @click="closeImport">×</button></div>
+        <p class="ap-imp-sub">In Fillout, download the results as CSV. Importing the same file again adds nothing twice.</p>
+
+        <label class="ap-drop" :class="{ over: imp.over }" v-if="!imp.checking && !imp.counts" @dragover.prevent="imp.over = true" @dragleave="imp.over = false" @drop.prevent="dropCsv">
+          <input type="file" class="ap-drop-in" accept=".csv,text/csv" aria-label="Fillout CSV file" @change="pickCsv">
+          <span class="ap-drop-ic" aria-hidden="true"><svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 16V4M6 10l6-6 6 6M4 20h16"/></svg></span>
+          <b>Drop the CSV file here</b><small>or <span>choose a file</span></small>
+        </label>
         <p class="help loading-line" v-if="imp.checking">Checking the file…</p>
-        <p v-if="imp.summary"><b>{{ imp.summary }}</b></p>
-        <p v-if="imp.progress">{{ `Imported ${imp.progress.saved} of ${imp.progress.total}, files ${imp.progress.files} of ${imp.progress.fileTotal}` + (imp.progress.failed ? `, ${imp.progress.failed} failed` : '') }}</p>
+
+        <template v-if="imp.counts">
+          <div class="ap-file">
+            <span class="ap-file-tag">CSV</span>
+            <div><b>{{ imp.name }}</b><small>{{ imp.busy ? 'Importing…' : freshCount ? 'Ready to import' : retryCount ? `${retryCount} with files still to copy` : 'Nothing new to import' }}</small></div>
+            <button type="button" class="ap-x" aria-label="Remove the file" v-if="!imp.busy" @click="openImport">×</button>
+          </div>
+          <div class="ap-counts" v-if="!imp.progress">
+            <div><b>{{ imp.counts.found }}</b><small>found</small></div><div><b>{{ imp.counts.repeated }}</b><small>repeated IC numbers</small></div><div><b>{{ imp.counts.done }}</b><small>already imported</small></div>
+          </div>
+        </template>
+        <template v-if="imp.progress">
+          <div class="ap-bar" role="progressbar" :aria-valuenow="pct" aria-valuemin="0" aria-valuemax="100"><i :style="{ width: pct + '%' }"></i></div>
+          <p class="help">{{ `Imported ${imp.progress.saved} of ${imp.progress.total}, files ${imp.progress.files} of ${imp.progress.fileTotal}` + (imp.progress.failed ? `, ${imp.progress.failed} failed` : '') }}</p>
+        </template>
         <p class="help" v-if="imp.busy">Keep this page open until it finishes.</p>
         <div class="notice" v-if="imp.finished">{{ imp.finished }}</div>
         <div class="notice error" v-if="imp.error">{{ imp.error }}</div>
         <div class="modal-foot">
+          <span class="ap-grow"></span>
           <button class="btn" type="button" :disabled="imp.busy" @click="closeImport">Close</button>
-          <button class="btn btn-primary" type="button" :disabled="imp.busy || imp.checking || !imp.rows.length" @click="startImport">{{ imp.busy ? 'Importing…' : 'Import' }}</button>
+          <button class="btn btn-primary" type="button" :disabled="imp.busy || imp.checking || !imp.rows.length || !(freshCount || retryCount)" @click="startImport">{{ imp.busy ? 'Importing…' : freshCount ? `Import ${freshCount}` : retryCount ? 'Copy missing files' : 'Import' }}</button>
         </div>
       </div>
     </div>
@@ -233,7 +256,7 @@ export default {
   components: { OptionPicker, Paged, SkeletonRows, FileViewer },
   data() {
     return { list: [], loading: true, loadErr: '', q: '', status: 'all', position: 'all', month: 'all', selId: '', notes: '', busy: false, actErr: '',
-      menu: false, forms: {}, openSec: {}, emailSettings: null, rej: null, rejReasons: ['Not suitable for the role', 'Does not meet the requirements', 'Salary expectation too high', 'Cannot start in time', 'No answer from the applicant', 'The applicant withdrew', 'The position is filled', 'Other'].map(v => ({ value: v, label: v })), imp: null, statuses: STATUSES, kinds: FILE_KINDS, form: DEFAULT_FORM };
+      settings: false, forms: {}, openSec: {}, emailSettings: null, rej: null, rejReasons: ['Not suitable for the role', 'Does not meet the requirements', 'Salary expectation too high', 'Cannot start in time', 'No answer from the applicant', 'The applicant withdrew', 'The position is filled', 'Other'].map(v => ({ value: v, label: v })), imp: null, statuses: STATUSES, kinds: FILE_KINDS, form: DEFAULT_FORM };
   },
   computed: {
     sel() { return this.list.find(a => a.id === this.selId) || null; },
@@ -282,6 +305,10 @@ export default {
       return out;
     },
     // Can this application be sent a rejection email: it has an address and the email is not switched off
+    freshCount() { const i = this.imp; return i ? i.rows.filter(r => !i.done[r.filloutId]).length : 0; },
+    // Saved already, but a file did not copy: running the import again picks it up
+    retryCount() { const i = this.imp; return i ? i.rows.filter(r => i.done[r.filloutId]?.pending?.length).length : 0; },
+    pct() { const p = this.imp?.progress, all = p ? p.total + p.fileTotal : 0; return all ? Math.min(100, Math.round((p.saved + p.files + (p.failed || 0)) / all * 100)) : 0; },
     canEmail() { return !!this.sel && validEmail(this.sel.email) && this.emailSettings?.enabled !== false; },
     mailPreview() { return this.sel ? rejectMail(this.emailSettings, this.sel) : { subject: '', text: '' }; },
     initials() { return String(this.sel?.name || this.sel?.ref || '').split(/\s+/).filter(Boolean).slice(0, 2).map(w => w[0]).join('').toUpperCase(); },
@@ -434,24 +461,26 @@ export default {
       this.busy = false;
     },
     view(f) { this.$refs.viewer.open({ id: f.id, name: f.name, kind: 'applications', download: true }); },
-    closeMenu() { this.menu = false; },
-    goTo(path) { this.menu = false; this.$router.push(path); },
+    goTo(path) { this.settings = false; this.$router.push(path); },
     async copyLink() {
       const url = location.origin + '/apply';
       try { await navigator.clipboard.writeText(url); toast.ok('Form link copied'); } catch { toast.info(url); }
     },
 
-    openImport() { this.imp = { rows: [], done: {}, summary: '', progress: null, finished: '', error: '', checking: false, busy: false }; },
+    openImport() { this.imp = { rows: [], done: {}, name: '', counts: null, over: false, progress: null, finished: '', error: '', checking: false, busy: false }; },
     closeImport() { if (!this.imp?.busy) this.imp = null; },
-    async pickCsv(e) {
-      const file = e.target.files[0], imp = this.imp;
-      if (!file) return;
-      Object.assign(imp, { rows: [], summary: '', progress: null, finished: '', error: '', checking: true });
+    pickCsv(e) { const file = e.target.files[0]; e.target.value = ''; this.readCsv(file); },
+    dropCsv(e) { this.imp.over = false; this.readCsv(e.dataTransfer.files[0]); },
+    async readCsv(file) {
+      const imp = this.imp;
+      if (!file || imp.checking || imp.busy) return;
+      Object.assign(imp, { rows: [], name: file.name, counts: null, progress: null, finished: '', error: '', checking: true });
       try {
+        if (!/\.csv$/i.test(file.name)) throw new Error('Pick a CSV file.');
         const rows = readFillout(await file.text());
         imp.done = await checkImported(rows);
         imp.rows = rows;
-        imp.summary = `${rows.length} found, ${repeatedIcs(rows)} IC numbers appear twice or more, ${Object.keys(imp.done).length} already imported`;
+        imp.counts = { found: rows.length, repeated: repeatedIcs(rows), done: Object.keys(imp.done).length };
       } catch (err) { imp.error = err.message; }
       imp.checking = false;
     },
@@ -467,6 +496,7 @@ export default {
         imp.finished = p.failed ? `Finished. ${p.failed} files could not be copied (${p.lastError}). Pick the file again to retry them.` : 'Finished. Everything was imported.';
         imp.rows = [];
       } catch (err) { imp.error = `${err.message} Pick the file again to carry on where it stopped.`; imp.rows = []; }
+      imp.counts = null; imp.progress = null;
       window.removeEventListener('beforeunload', stay);
       imp.busy = false;
     }
@@ -480,11 +510,28 @@ export default {
 .search-box svg { position: absolute; left: 0.75rem; top: 50%; transform: translateY(-50%); color: var(--muted); pointer-events: none; }
 .search-box .input { width: 100%; padding-left: 2.25rem; }
 .ap-head-btns { display: flex; gap: 0.5rem; flex-wrap: wrap; align-items: center; }
-.ap-menu { position: relative; }
-.ap-caret { font-size: 0.75rem; margin-left: 0.125rem; }
-.ap-menu-pop { position: absolute; right: 0; top: calc(100% + 6px); z-index: 20; min-width: 12.5rem; margin: 0; padding: 0.375rem; list-style: none; background: var(--surface); border: 1px solid var(--border); border-radius: 0.75rem; box-shadow: 0 12px 32px -12px rgba(20, 26, 36, 0.28); }
-.ap-menu-pop button { width: 100%; text-align: left; border: 0; background: transparent; font: inherit; font-size: 0.875rem; font-weight: 500; color: var(--text); padding: 0.5625rem 0.75rem; border-radius: 0.5rem; cursor: pointer; }
-.ap-menu-pop button:hover, .ap-menu-pop button:focus-visible { background: var(--accent-soft); color: var(--accent); outline: none; }
+.ap-set { max-width: 480px; width: calc(100% - 32px); }
+.ap-set-head { display: flex; justify-content: space-between; align-items: center; margin-bottom: 12px; }
+.ap-set-head h2 { margin: 0; }
+.ap-set-row { display: flex; justify-content: space-between; align-items: center; gap: 12px; width: 100%; text-align: left; border: 1px solid var(--border); background: var(--surface); color: var(--text); border-radius: 12px; padding: 12px 14px; margin-top: 8px; font: inherit; cursor: pointer; }
+.ap-set-row b { display: block; font-weight: 600; } .ap-set-row small { color: var(--muted); font-size: 0.8125rem; }
+.ap-set-row:hover, .ap-set-row:focus-visible { border-color: var(--accent); background: var(--accent-soft); outline: none; }
+/* Import from Fillout */
+.ap-imp { max-width: 540px; width: calc(100% - 32px); }
+.ap-imp-sub { color: var(--muted); font-size: 0.8125rem; margin: -4px 0 14px; line-height: 1.5; }
+.ap-drop { position: relative; display: flex; flex-direction: column; align-items: center; gap: 2px; text-align: center; border: 2px dashed var(--border); border-radius: 14px; padding: 26px; cursor: pointer; }
+.ap-drop:hover, .ap-drop.over, .ap-drop:focus-within { border-color: var(--accent); background: var(--accent-soft); }
+.ap-drop > * { pointer-events: none; }
+.ap-drop-in { position: absolute; width: 1px; height: 1px; opacity: 0; }
+.ap-drop-ic { width: 46px; height: 46px; border-radius: 50%; background: var(--accent-soft); color: var(--accent); display: inline-flex; align-items: center; justify-content: center; margin-bottom: 8px; }
+.ap-drop small { color: var(--muted); font-size: 0.8125rem; } .ap-drop small span { color: var(--accent); font-weight: 600; }
+.ap-file { display: flex; align-items: center; gap: 12px; border: 1px solid var(--border); border-radius: 12px; padding: 10px 14px; }
+.ap-file > div { min-width: 0; flex: 1; } .ap-file b { display: block; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; } .ap-file small { color: var(--muted); }
+.ap-file-tag { background: #e6f4ea; color: #1c7a45; font-weight: 700; font-size: 0.6875rem; border-radius: 8px; padding: 10px 8px; }
+.ap-counts { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 10px; margin-top: 10px; }
+.ap-counts > div { background: var(--surface-2, #f5f6f8); border-radius: 12px; padding: 10px 14px; } .ap-counts b { display: block; font-size: 1.25rem; } .ap-counts small { color: var(--muted); font-size: 0.75rem; }
+.ap-bar { height: 8px; background: var(--surface-2, #eef0f3); border-radius: 99px; overflow: hidden; margin: 14px 0 8px; } .ap-bar i { display: block; height: 100%; background: var(--accent); transition: width .3s; }
+.ap-grow { flex: 1; }
 /* A flex parent shrinks a modal to its smallest content, so the width is set outright */
 .ap-rej { max-width: 28rem; }
 .ap-mailopt { margin: 0.25rem 0 0.75rem; padding: 0.625rem 0.75rem; border: 1px solid var(--border); border-radius: 0.75rem; }

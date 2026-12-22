@@ -2,6 +2,15 @@
 // Progress entry per tutorial: { step, done, version, updatedAt, completedAt? }
 //   step = how many steps the person has got past (0 = not started); done = finished at least once.
 
+// A tutorial as one person is shown it (18 Dec 2026): null when they can't do its main job, else without the steps
+// they can't follow. A tutorial or step may carry need(me, facts): me = the session, facts = what is switched off
+// (lib/tutorial-facts.js). Step numbers and progress count the shown steps only.
+export function forPerson(t, me, facts = {}) {
+  if (!t || (t.need && !t.need(me, facts))) return null;
+  const steps = t.steps.filter(s => !s.need || s.need(me, facts));
+  return steps.length === t.steps.length ? t : { ...t, steps };
+}
+
 // Status of one tutorial for one person. A version bump in the data restarts unfinished progress.
 export function statusOf(entry, t) {
   const total = t.steps.length;

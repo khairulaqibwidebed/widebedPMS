@@ -1,7 +1,7 @@
 <template>
   <!-- Staff Center > Tutorial Guide (/Playbook/tutorials), 14 Dec 2026. Step-by-step tutorials by department.
        Each one plays on the real page (components/tour/TourOverlay.vue). A tutorial shows only to people who may
-       open its page (canOpen, the same check the router uses). Progress is per person (lib/tutorial-progress.js). -->
+       open its page (canOpen, the same check the router uses) and do its job (need, in the data). Progress is per person (lib/tutorial-progress.js). -->
   <main class="content tg">
     <div class="page-head">
       <div>
@@ -95,7 +95,7 @@
 
 <script>
 import { DEPARTMENTS, TUTORIALS, LEVELS, deptById } from '@/data/tutorials.js';
-import { statusOf, matchesQuery } from '@/lib/tutorials.js';
+import { statusOf, matchesQuery, forPerson } from '@/lib/tutorials.js';
 import { canOpen } from '@/lib/access.js';
 import { ALLOWED_ROLES } from '@/lib/firebase.js';
 import { useSession } from '@/stores/session.js';
@@ -110,8 +110,12 @@ export default {
   computed: {
     me: () => useSession(),
     tour: () => useTour(),
-    // Only tutorials whose page this person may open (role, ticks, Branch Director limits: lib/access.js canOpen)
-    mine() { return TUTORIALS.filter(t => canOpen(this.$router.resolve(t.route).meta, this.me, ALLOWED_ROLES)); },
+    // Only tutorials whose page this person may open (lib/access.js canOpen) and whose job they can do, each with
+    // only the steps they can follow (lib/tutorials.js forPerson)
+    mine() {
+      return TUTORIALS.filter(t => canOpen(this.$router.resolve(t.route).meta, this.me, ALLOWED_ROLES))
+        .map(t => forPerson(t, this.me, this.tour.facts)).filter(Boolean);
+    },
     withStatus() { return this.mine.map(t => ({ t, s: statusOf(this.tour.progress[t.id], t) })); },
     counts() {
       const c = { new: 0, progress: 0, done: 0 };
@@ -143,7 +147,7 @@ export default {
     // A department that disappears (role changed) falls back to All
     depts(list) { if (!list.some(d => d.id === this.dept)) this.dept = 'all'; }
   },
-  created() { this.tour.load(this.me.user?.uid, true); },
+  created() { this.tour.load(this.me.user?.uid, true); this.tour.loadFacts(true); },
   methods: {
     start(id) { this.tour.start(id); },
     deptLabel(id) { return deptById(id)?.label || ''; },

@@ -43,6 +43,10 @@ export const DEPARTMENTS = [
 
 export const LEVELS = { beginner: 'Beginner', intermediate: 'Intermediate', advanced: 'Advanced' };
 
+// Between 601 and 860px there is no Search button to point at (AppShell.vue hides the top bar's, and the phone tab bar
+// starts at 600px): the step is left out. KEEP IN STEP with those two widths.
+const hasSearchButton = () => typeof window === 'undefined' || !window.matchMedia('(min-width: 601px) and (max-width: 860px)').matches;
+
 const CORE = [
   {
     id: 'dashboard-tour', version: 2, dept: 'start', route: '/Dashboard', minutes: 4, level: 'beginner',
@@ -53,7 +57,7 @@ const CORE = [
       { target: 'main.content .page-head', title: 'Your numbers at a glance', body: 'The heading shows whose dashboard this is. Some dashboards let you pick a property and a month on the right.', placement: 'bottom' },
       { target: 'aside.sidebar nav, aside.sidebar', title: 'The sidebar', body: 'Every page you can open, grouped by department (Self Service, Sales, Site Ops, Accounting…). Click a group to open or close it. You only see the pages your role has.', placement: 'right',
         more: ['Missing a page you need? Ask your manager or HR to add it to your account.', 'Collapse sidebar at the bottom gives more room.'] },
-      { target: '.topbar .search-btn, .tabbar button.tab-it', title: 'Find any page fast', body: 'Search (Ctrl K) opens a list of every page you can use. Type a few letters and press Enter.', placement: 'bottom' },
+      { need: hasSearchButton, target: '.topbar .search-btn, .tabbar button.tab-it', title: 'Find any page fast', body: 'Search (Ctrl K) opens a list of every page you can use. Type a few letters and press Enter.', placement: 'bottom' },
       { target: '.topbar .notification-bell', title: 'Notifications', body: 'The bell shows new notifications: a ticket tagged to you, a claim approved, a new announcement. Click one to open what it is about.', placement: 'bottom' },
       { target: '.topbar .user-id', title: 'Your account', body: 'Profile & Appearance (your photo, light or dark mode), Refresh saved data (if something looks out of date) and Log out are in this menu.', placement: 'bottom' },
       { target: 'nav:Tutorial Guide', title: 'Come back any time', body: 'Tutorial Guide is in Staff Center. Your progress is saved, so you can stop and continue later. Start with the tutorials for your department.' }
@@ -64,9 +68,9 @@ const CORE = [
     title: 'Submit a claim',
     description: 'Claim back money you spent for the company: your payment details, one card per expense, the receipt and e-Invoice, and how it gets paid.',
     steps: [
-      { target: 'nav:My Claims', title: 'Open My Claims', body: 'My Claims is in Self Service in your sidebar. Every claim you send is listed here with its status, from Submitted to Paid.' },
-      { target: 'main.content .table-wrap thead, main.content .card', title: 'Your claims and their status', body: 'Each row is one claim: its reference, the date you spent it, what it was for, the amount and where it is now. Click Open on a row to see its full history.', placement: 'bottom',
-        more: ['Submitted: Finance has it but hasn’t checked it yet. You can still Withdraw it.', 'Approved by Director: it will be paid.', 'Paid: the money has been sent. Open it to see the proof of payment.', 'Rejected: open it to read why. Fix the problem and send a new claim.'] },
+      { target: 'nav:My Claims', title: 'Open My Claims', body: 'My Claims is in Self Service in your sidebar. Every claim you send is listed here with its status, from Sent to Paid.' },
+      { target: 'main.content .table-wrap thead, main.content .card', title: 'Your claims and their status', body: 'Each row is one claim: its reference, the date you spent it, what it was for, the amount and where it is now. Click Open on a row to see its progress.', placement: 'bottom',
+        more: ['Sent: Finance has it but has not opened it yet.', 'Pending: Finance has opened it and will pay it or turn it down.', 'Paid: the money has been sent. Open it to see the proof of payment.', 'Not approved: open it to read why. Fix the problem and send a new claim.', 'Waiting for Director: shown first when Director approval is switched on.', 'In a payment group: Finance will pay it together with your other claims.'] },
       { target: '[data-tour="claims-new"]', title: 'Click New claim', body: 'This opens the claim form. Next opens it for you.', placement: 'bottom', clickOnNext: true },
       { target: 'form[aria-label="New claim"] .claim-steps, form[aria-label="New claim"] .payrow', title: 'Your payment details', body: 'Your first claim has two stages: 1. Payment details, then 2. Expenses. After that your details are remembered and shown as one line at the top; click Edit there to change them.', closeOnBack: true, placement: 'right',
         more: ['Got a draft saved? “Continue draft” at the top brings it back; Discard clears it.'] },
@@ -81,12 +85,12 @@ const CORE = [
         more: ['An e-Invoice is the official LHDN invoice the supplier sends. Ask for it under the company name when you can.', 'Photos and PDFs both work, and you can add several files.'],
         example: { title: 'A receipt Finance can accept (made-up example)', image: 'tutorials/examples/receipt-EXAMPLE.svg',
           notes: [['Must show', 'the date, the total paid, who was paid and what it was for'], ['Not enough', 'a bank statement line on its own, or a blurry photo']] } },
-      { target: 'form[aria-label="New claim"] .total', title: 'More receipts? + Add expense', body: 'Several receipts for one trip go in the same claim: click + Add expense for each one. Click a card’s title to open or close it. The total of all expenses is shown here.', placement: 'right' },
+      { target: ['text:form[aria-label="New claim"] button::+ Add expense', 'form[aria-label="New claim"] .total'], title: 'More receipts? + Add expense', body: 'Several receipts for one trip go in the same claim: click + Add expense for each one. Click a card’s title to open or close it. The total of all expenses is shown here.', placement: 'right' },
       { target: 'form[aria-label="New claim"] .modal-foot', title: 'Send claim', body: 'When every expense card is complete and each receipt is attached, click Send claim. Finance sees it under Accounting › Staff Claims.', placement: 'top',
-        more: ['Finance checks the receipt, a Director approves, then Finance pays and adds the proof of payment.', 'Changed your mind before Finance checks it? Open the claim and click Withdraw.'],
-        next: [{ sys: 'drive', text: 'The receipts are saved in the company Google Drive, in the claim’s folder.', mock: ['Widebed Drive', 'Claims', 'Dec 2026', 'CLM-0412'] },
+        more: ['Finance checks the receipt, pays and adds the proof of payment. A Director approves first when that is switched on.', 'Changed your mind? Open the claim and click Withdraw. Not possible once it is paid or in a payment group.'],
+        next: [{ sys: 'drive', text: 'The receipts are saved in the company Google Drive, in the claim’s folder.', mock: ['Widebed Drive', 'Claims', 'CL-0412', 'Receipt'] },
           { sys: 'notify', text: 'Finance (everyone who can edit claims) is told about the new claim.', mock: ['New claim', 'RM 45.50'] },
-          { sys: 'notify', text: 'You are told when it is approved, rejected or paid.', mock: ['Claim paid', 'CLM-0412 · RM 45.50'] }] }
+          { sys: 'notify', text: 'You are told when it is approved, rejected or paid.', mock: ['Claim paid', 'CL-0412 · RM 45.50'] }] }
     ]
   },
   {
@@ -98,7 +102,7 @@ const CORE = [
       { target: 'input[aria-label="Search booking"]', title: 'Check it isn’t booked already', body: 'Search the tenant’s name, phone or the unit first, so the same booking isn’t entered twice.', placement: 'bottom',
         more: ['Bookings from Booking.com, Airbnb and other OTAs come in through the eZee upload. Enter only bookings that are not in eZee, such as walk-ins, direct WhatsApp bookings and returning tenants.'] },
       { target: '[data-tour="bookings-new"]', title: 'Click New booking', body: 'This opens the Reservation Lodgment Form on its own page. Next opens it for you.', placement: 'bottom', clickOnNext: true },
-      { target: '.step-strip', route: '/Portfolio/bookings/new', title: 'Seven steps, in order', body: 'Tenant → Stay → Rent & deposit → Invoice → Payment → Handover → Review & save. Each step shows a tick when it is complete, and you can jump back to any step.', placement: 'bottom',
+      { target: '.step-strip', route: '/Portfolio/bookings/new', title: 'The steps, in order', body: 'Tenant → Stay → Rent & deposit → Review & save. The rental status you pick adds more: Unpaid adds Invoice; Paid adds Payment and Handover. Each step shows a tick when it is complete, and you can jump back to any step.', placement: 'bottom',
         more: ['The form saves a draft as you go. If you leave, your answers are still here next time; “Discard draft” clears them.', 'A red mark on a step tells you what is missing there.'] },
       { target: '.rf-body', route: '/Portfolio/bookings/new', title: '1. Tenant', body: 'Name, phone and IC or passport are required; add email, nationality and gender too. More than one tenant? Add co-tenants, each with their name, phone and IC.', placement: 'right',
         more: ['Type names exactly as on the IC or passport. They are printed on the invoice and agreement.', 'A tenant who stayed before is found as you type. Pick them to fill everything in.'] },
@@ -106,12 +110,12 @@ const CORE = [
         more: ['Several units for one group? Add more units, even in another property, in the same booking.', 'Check-out can’t be before check-in. Nights are worked out for you.'] },
       { target: '.rf-body', route: '/Portfolio/bookings/new', title: '3. Rent & deposit', body: 'Booking source (walk-in, agent…), the sales person, the rental status and, for long stays, the monthly rent. Booked through an agent? Pick the agent and type their commission.', placement: 'right',
         more: ['The agent must be in the Agent Database first (Sales & Leasing › Agent Database).', 'The deposit and fees set for the property are filled in; change them only if this tenant agreed different terms.'] },
-      { target: '.rf-body', route: '/Portfolio/bookings/new', title: '4. Invoice, 5. Payment', body: 'Invoice shows what the tenant will be billed. Payment: if they have paid, enter the amount, how they paid, what it was for, and attach the receipt or bank slip.', placement: 'right',
-        more: ['Not paid yet? Leave Payment as unpaid and record it later in Offline Payments.', 'OTA bookings don’t need a receipt.'],
+      { target: '.rf-body', route: '/Portfolio/bookings/new', title: 'Invoice or Payment', body: 'Unpaid: Invoice shows what the tenant will be billed, and the booking is saved as awaiting payment. Paid: in Payment, enter the amount, how they paid, what it was for, and attach the receipt or bank slip.', placement: 'right',
+        more: ['Paid later? Open the booking in Bookings and click Continue to payment.', 'OTA bookings don’t need a receipt.'],
         example: { title: 'Proof of payment (made-up example)', image: 'tutorials/examples/transfer-slip-EXAMPLE.svg',
           files: [{ href: 'templates/rental-submission.pdf', name: 'rental-submission.pdf', label: 'Rental submission form (PDF)' }] } },
-      { target: '.rf-body', route: '/Portfolio/bookings/new', title: '6. Handover', body: 'The door passcodes for the stay. If you enter a main or next door passcode, give it an expiry date too, so it stops working when the stay ends.', placement: 'right' },
-      { target: '.bottom-actions', route: '/Portfolio/bookings/new', title: '7. Review & save', body: 'Next moves through the steps. The last step lists everything; read it once, then click Save booking.', placement: 'top',
+      { target: '.rf-body', route: '/Portfolio/bookings/new', title: 'Handover (paid bookings)', body: 'The door passcodes for the stay. If you enter a main or next door passcode, give it an expiry date too, so it stops working when the stay ends.', placement: 'right' },
+      { target: '.bottom-actions', route: '/Portfolio/bookings/new', title: 'Review & save', body: 'Next moves through the steps. The last step lists everything; read it once, then click Save booking (Save & download invoice when unpaid).', placement: 'top',
         next: [{ sys: 'pms', text: 'The booking appears in Bookings, marked “Not in eZee yet” until its eZee reservation number is added.', mock: ['Bookings', 'DM 21-08 · Not in eZee yet'] },
           { sys: 'drive', text: 'Files you attach are saved in the company Google Drive, in the booking’s folder.', mock: ['Widebed Drive', 'Offline Payments', 'Nov 2026', 'DM 21-08'] },
           { sys: 'notify', text: 'Finance and Directors are told about the new offline booking.', mock: ['New offline booking', 'DM 21-08 · 1 Nov – 1 Dec 2026'] },
@@ -119,22 +123,24 @@ const CORE = [
     ]
   },
   {
-    id: 'tenant-lead', version: 2, dept: 'sales', route: '/Operations/offline-inquiries', minutes: 6, level: 'beginner',
+    id: 'tenant-lead', need: me => me.role === 'director' || me.role === 'branchDirector', version: 2, dept: 'sales', route: '/Operations/offline-inquiries', minutes: 6, level: 'beginner',
     title: 'Log and follow up a tenant lead',
     description: 'Log a walk-in or phone inquiry, assign it, follow it up, and turn it into a booking when they pay.',
     steps: [
       { target: 'nav:Tenant Leads', title: 'Open Tenant Leads', body: 'Tenant Leads is in Sales & Leasing in your sidebar. Every offline inquiry (walk-in, phone, WhatsApp) is tracked here until it becomes a booking or is dropped.' },
       { target: 'input[aria-label="Search tenant leads"]', title: 'Search first', body: 'Search the name, phone or what they are looking for, in case the inquiry is already logged.', placement: 'bottom' },
-      { target: 'main.content .table-wrap thead, main.content .table-wrap', title: 'The list', body: 'Each inquiry with its number, what they want, the source, who it is assigned to and its status.', placement: 'bottom',
-        more: ['New: just logged, not followed up yet.', 'Considering: interested but hasn’t decided.', 'Interested (Pending payment): agreed, waiting for payment.', 'Paid · Booked: paid and turned into a booking.', 'Uninterested: not going ahead (kept for the record).'] },
+      { target: '[data-tour="leads-list"]', title: 'The list', body: 'Each inquiry with its number, what they want, the source, who it is assigned to, its status, when it came in and when we reached out.', placement: 'bottom',
+        more: ['New: just logged, not followed up yet.', 'Considering: interested but hasn’t decided.', 'Interested (Pending payment): agreed, waiting for payment.', 'Booked: paid and turned into a booking.', 'Uninterested: not going ahead (kept for the record).'] },
       { target: '[data-tour="leads-new"]', title: 'Click Log inquiry', body: 'This opens the inquiry form. Next opens it for you.', placement: 'bottom', clickOnNext: true },
-      { target: '#lLooking', title: 'Inquiry', body: 'What they are looking for (for example “Monthly rental, 2 bedrooms, Ampang”), the property if they named one, their budget, when they want to view, and the source (walk-in, phone, Facebook…).', closeOnBack: true, placement: 'left' },
-      { target: ['#lName', '#lPhone', '#lEmail'], title: 'Customer', body: 'Their name and phone (needed to follow up), and email if they gave it. A returning tenant is found as you type.', placement: 'left',
+      { target: ['#lName', '#lPhone', '#lEmail'], title: 'Customer', body: 'Step 1 of 3. Their name and phone (needed to follow up), and email if they gave it. A returning tenant is found as you type.', closeOnBack: true, placement: 'left',
         more: ['Contact details are hidden from roles that don’t need them; Directors, Branch Directors and Finance see all.'] },
-      { target: 'text:aside[aria-label="Log inquiry"] h2::Assign to', title: 'Assign, status and note', body: 'Pick the Operations member who will follow it up, set the status, and add a note such as “Walked in, wants to view this weekend”.', placement: 'left' },
-      { target: 'aside[aria-label="Log inquiry"] .drawer-foot', title: 'Save', body: 'Click Save. The assigned person sees it in their list.', placement: 'top',
+      { target: 'aside[aria-label="Log inquiry"] .drawer-foot .btn-primary', title: 'Next step', body: 'Next moves to the enquiry step. Next clicks it for you.', placement: 'top', clickOnNext: true },
+      { target: '#lLooking', title: 'Inquiry', body: 'Step 2 of 3. What they are looking for (for example “Monthly rental, 2 bedrooms, Ampang”), the property if they named one, their budget, when they want to view, and the source (walk-in, phone, Facebook…).', placement: 'left' },
+      { target: 'aside[aria-label="Log inquiry"] .drawer-foot .btn-primary', title: 'Next step', body: 'Next moves to the follow-up step. Next clicks it for you.', placement: 'top', clickOnNext: true },
+      { target: 'text:aside[aria-label="Log inquiry"] h2::Status', title: 'Assign, status and note', body: 'Step 3 of 3. Pick the Operations member who will follow it up, set the status, and add a note such as “Walked in, wants to view this weekend”.', placement: 'left' },
+      { target: 'aside[aria-label="Log inquiry"] .drawer-foot', title: 'Save', body: 'Click Save and assign. The assigned person sees it in their list.', placement: 'top',
         more: ['Follow up: open the inquiry, change its status and write a follow-up note after every call or viewing (for example “Viewing booked for Saturday”). The history keeps every update.', 'When they pay: open it and click Create booking. It saves them as a tenant and opens the booking form already filled in.', 'Once keyed into eZee, add the eZee reservation number on the inquiry.'],
-        next: [{ sys: 'notify', text: 'The assigned Operations member is told about the new lead.', mock: ['New tenant lead', 'Monthly rental, 2 bedrooms, Ampang'] }, { sys: 'pms', text: 'Create booking turns it into a booking in Portfolio › Bookings and marks it Paid · Booked.' }] }
+        next: [{ sys: 'notify', text: 'The assigned Operations member is told about the new lead.', mock: ['New tenant lead', 'Monthly rental, 2 bedrooms, Ampang'] }, { sys: 'pms', text: 'Create booking turns it into a booking in Portfolio › Bookings and marks it Booked.' }] }
     ]
   },
   {
@@ -197,7 +203,7 @@ const CORE = [
       { target: 'nav:My Performance', title: 'Open My Performance', body: 'My Performance is the first page in Performance. Everyone has it.' },
       { target: 'main.content .page-head .head-tools select, main.content .page-head', title: 'Pick a quarter', body: 'Choose the quarter you want to see. The latest one opens first. Results show once the quarter is finalized.', placement: 'bottom' },
       { target: 'main.content .kpis, main.content > .card', title: 'Your score', body: 'Overall is out of 100: your COH, KPI and TMS scores added up, using the quarter’s weights (usually COH 30, KPI 40, TMS 30). If you are not in this quarter, a note here says so.', placement: 'bottom',
-        more: ['COH (Code of Honour): the average rating your colleagues gave you, out of 5, scaled to the COH weight. Too few ratings shows “insufficient data”.', 'KPI: each KPI’s approved rating (1–5) times its weight.', 'TMS: tasks completed on time in the task system, out of the tasks counted for you.'] },
+        more: ['COH (Code of Honour): the average rating your colleagues gave you, out of 5, scaled to the COH weight. Too few ratings shows “Not enough evaluations yet”.', 'KPI: each KPI’s approved rating (1–5) times its weight.', 'TMS: tasks completed on time in the task system, out of the tasks counted for you.'] },
       { target: null, title: 'What you need to do each quarter', body: '1 Rate your colleagues in COH Reviews. 2 Rate yourself on each KPI in KPI Management, with the date you finished it. 3 Keep your TMS tasks up to date and close them on time.',
         more: ['Your supervisor reviews your KPI self-rating and approves, re-rates or sends it back with a message.', 'A Director or HR has a one-to-one with you during the quarter.'] }
     ]
