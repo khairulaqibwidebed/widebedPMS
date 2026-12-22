@@ -32,7 +32,7 @@
           </template>
         </div>
         <div class="dr-foot">
-          <span class="dr-hint">{{ !a ? 'Pick check-in' : start || !to ? 'Pick check-out' : shortText }}</span>
+          <span class="dr-hint">{{ !a ? (plain ? 'Pick the first date' : 'Pick check-in') : start || !to ? (plain ? 'Pick the last date' : 'Pick check-out') : shortText }}</span>
           <button type="button" class="dr-link" v-if="start || from" @click="clear">Clear</button>
         </div>
       </div>
@@ -43,13 +43,14 @@
 <script>
 // 22 Dec 2026 (Khairul): one box for a stay, looking like DateInput. The first click is check-in, the second check-out.
 //   <DateRange v-model:from="from" v-model:to="to" :min="today" />
+// plain = a date filter rather than a stay: one day may be both ends, and no nights are counted.
 // Both values are 'YYYY-MM-DD' or ''. They are only sent once both are picked, so a half-picked range changes nothing.
 const WD = ['Sun', 'Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat'];
 const MON = ['January', 'February', 'March', 'April', 'May', 'June', 'July', 'August', 'September', 'October', 'November', 'December'];
 const pad = n => String(n).padStart(2, '0');
 const keyOf = dt => `${dt.getFullYear()}-${pad(dt.getMonth() + 1)}-${pad(dt.getDate())}`;
 export default {
-  props: { from: { type: String, default: '' }, to: { type: String, default: '' }, min: { type: String, default: '' }, placeholder: { type: String, default: 'Check availability' } },
+  props: { from: { type: String, default: '' }, to: { type: String, default: '' }, min: { type: String, default: '' }, placeholder: { type: String, default: 'Check availability' }, plain: { type: Boolean, default: false } },
   emits: ['update:from', 'update:to'],
   data() { return { WD, MON, open: false, view: 'day', y: 0, m: 0, start: '', over: '', popStyle: {}, todayKey: keyOf(new Date()) }; },
   computed: {
@@ -64,6 +65,10 @@ export default {
     shortText() {
       if (!this.from || !this.to) return '';
       const day = k => `${+k.slice(8, 10)} ${MON[+k.slice(5, 7) - 1].slice(0, 3)}`, yr = this.to.slice(0, 4);
+      if (this.plain) {
+        const y = k => (k.slice(0, 4) === this.todayKey.slice(0, 4) ? '' : ' ' + k.slice(0, 4));
+        return this.from === this.to ? day(this.from) + y(this.from) : `${day(this.from)}${y(this.from) === y(this.to) ? '' : y(this.from)} → ${day(this.to)}${y(this.to)}`;
+      }
       const nights = Math.round((Date.parse(this.to) - Date.parse(this.from)) / 864e5);
       return `${day(this.from)} → ${day(this.to)}${yr === this.todayKey.slice(0, 4) ? '' : ' ' + yr} · ${nights} night${nights === 1 ? '' : 's'}`;
     }
@@ -82,7 +87,7 @@ export default {
     clear() { this.$emit('update:from', ''); this.$emit('update:to', ''); this.close(); },
     // A second click on or before the first one starts again from there
     pick(k) {
-      if (!this.start || k <= this.start) { this.start = k; this.over = ''; return; }
+      if (!this.start || k < this.start || (k === this.start && !this.plain)) { this.start = k; this.over = ''; return; }
       this.$emit('update:from', this.start); this.$emit('update:to', k); this.close();
     },
     step(n) { const d = new Date(this.y, this.m + n, 1); this.y = d.getFullYear(); this.m = d.getMonth(); },
