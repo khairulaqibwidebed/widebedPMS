@@ -16,11 +16,12 @@
 // claimPayees/{uid} { company, ic, holder, bank, account, updatedAt }   the person's saved payment details, theirs only (Draft 1.61)
 // config/claims { directorApproval, limits? }   limits is left for later (a per-type cap); not used yet.
 import { db } from '@/lib/firebase.js';
-import { collection, doc, getDoc, setDoc, updateDoc, deleteDoc, query, where, writeBatch, runTransaction, serverTimestamp, Timestamp } from 'firebase/firestore';
+import { collection, doc, getDoc, setDoc, updateDoc, deleteDoc, query, where, writeBatch, runTransaction, serverTimestamp, Timestamp, orderBy, limit } from 'firebase/firestore';
 import { audit } from '@/lib/finance-data.js';
 import { listen } from '@/lib/use-live.js';
 import { rememberSuppliers } from '@/lib/claim-suppliers.js';
 import { notifyGroup, notifyUser } from '@/services/notificationService';
+import { watchMerged } from '@/lib/merged-live.js';
 
 export const TYPES = { transport: 'Transport / parking', medical: 'Medical', meals: 'Meals', entertainment: 'Client entertainment', supplies: 'Office supplies', other: 'Other' };
 export const PAY_METHODS = { bank: 'Bank transfer', tng: "Touch 'n Go", cash: 'Cash' };
@@ -66,7 +67,12 @@ const tellStaff = (c, title, message = 'Open My claims for the details.') =>
 // ---- Live lists. Returns stop().
 export const watchMyClaims = (uid, onRows, onError) =>
   listen(query(collection(db, 'claims'), where('uid', '==', uid)), r => onRows([...r].sort(byNewest)), { onError });
-export const watchAllClaims = (onRows, onError) => listen(collection(db, 'claims'), r => onRows([...r].sort(byNewest)), { onError });
+// Finance (22 Dec 2026, Firestore reads): the newest n claims, plus every one still open however old. onRows(rows, hasOlder).
+export const watchAllClaims = (onRows, onError, n = 100) => watchMerged([
+  [query(collection(db, 'claims'), orderBy('createdAt', 'desc'), limit(n))],
+  [query(collection(db, 'claims'), where('status', 'in', ['submitted', 'checking']))]
+], (rows, parts) => onRows(rows.sort(byNewest), parts[0].length >= n), onError,
+  id => doc(db, 'claims', id));
 
 // ---- Settings
 export async function getClaimSettings() {

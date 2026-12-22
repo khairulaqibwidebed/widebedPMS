@@ -92,7 +92,17 @@ export async function buildPropertyPdf(f) {
   // The agreement, the four signing boxes and the foot stay together
   if (y + 320 > H - 30) newPage();
   y += 24;
-  wrap(AGREE, full, 10).forEach(s => { text(s, L, y); y += 13; });
+  // Justified, so both edges line up with the table (the last line stays as it is)
+  wrap(AGREE, full, 10).forEach((s, i, all) => {
+    const words = s.split(' ');
+    if (i === all.length - 1 || words.length < 2) text(s, L, y);
+    else {
+      const gap = (full - words.reduce((n, word) => n + width(word, 10), 0)) / (words.length - 1);
+      let x = L;
+      words.forEach(word => { text(word, x, y); x += width(word, 10) + gap; });
+    }
+    y += 13;
+  });
   y += 20;
   const bw = 135, bh = 88;
   ['Employee Signature:', 'Supervisor Signature:'].forEach(who => {
@@ -104,7 +114,7 @@ export async function buildPropertyPdf(f) {
     y += bh + 30;
   });
   y = Math.max(y + 20, H - 80);
-  text('DISTRIBUTION: Company Property', L, y);
+  text('DISTRIBUTION: Company Property/Asset', L, y);
   text('CC: HR Department', L, y + 30);
   return pdf.save();
 }

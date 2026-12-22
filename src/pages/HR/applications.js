@@ -6,8 +6,8 @@ import { DEFAULT_FORM, cleanForm } from '@/lib/application-form.js';
 import { listen } from '@/lib/use-live.js';
 import { audit } from '@/lib/finance-data.js';
 
-export const watchApplications = (onRows, onError) =>
-  listen(query(collection(db, 'applications'), orderBy('receivedAt', 'desc'), limit(2000)), onRows, { onError });
+export const watchApplications = (onRows, onError, n = 200) =>
+  listen(query(collection(db, 'applications'), orderBy('receivedAt', 'desc'), limit(n)), onRows, { onError });
 
 const stamp = me => ({ updatedAt: serverTimestamp(), updatedBy: me.user.uid, updatedByName: me.name || '' });
 

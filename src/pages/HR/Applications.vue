@@ -55,6 +55,7 @@
           </table>
         </div>
       </Paged>
+      <LoadOlder v-if="hasOlder" :busy="olderBusy" :text="`Newest ${list.length} applications loaded. Search and filters cover only these.`" :buttons="[{ key: 'more', label: 'Load older' }, { key: 'all', label: 'Load all' }]" @pick="loadOlder" />
     </section>
 
     <!-- One application: stage stepper on top, the person and files on the left, the answers (folded) on the right -->
@@ -140,7 +141,7 @@
                   <div class="kv" v-for="(h, i) in [...(sel.history || [])].reverse()" :key="i"><span>{{ when(h.at) }}</span><span>{{ `${(statuses[h.status] || [h.status])[0]} by ${h.byName || 'someone'}` + (h.reason ? ` · ${h.reason}${h.reasonNote ? ': ' + h.reasonNote : ''}` : '') }}</span></div>
                 </template>
                 <template v-else>
-                  <div class="kv" v-for="r in g.rows" :key="r.id"><span>{{ r.label }}</span><span class="ap-val">{{ r.value || '-' }}</span></div>
+                  <div class="kv" v-for="r in g.rows" :key="r.id"><span>{{ r.label }}</span><span class="ap-val" :class="{ short: r.type === 'yesno' || r.type === 'check' }">{{ r.value || '-' }}</span></div>
                   <template v-for="t in g.tables" :key="t.id">
                     <h4 v-if="g.tables.length > 1 || g.rows.length">{{ t.label }}</h4>
                     <div class="ap-scroll" v-if="t.rows.length">
@@ -264,6 +265,9 @@ import { friendlyError } from '@/lib/finance-data.js';
 import { askConfirm } from '@/lib/confirm.js';
 import { toast } from '@/lib/toast.js';
 import { useSession } from '@/stores/session.js';
+import { collection, doc, query, where } from 'firebase/firestore';
+import { db } from '@/lib/firebase.js';
+import LoadOlder from '@/components/LoadOlder.vue';
 
 const me = useSession();
 const toDate = t => (t?.toDate ? t.toDate() : null);
@@ -271,13 +275,18 @@ const monthKey = t => { const d = toDate(t); return d ? `${d.getFullYear()}-${St
 
 export default {
   mixins: [liveMixin],
-  components: { OptionPicker, Paged, SkeletonRows, FileViewer },
+  components: { LoadOlder, OptionPicker, Paged, SkeletonRows, FileViewer },
   data() {
     return { list: [], loading: true, loadErr: '', q: '', status: 'all', position: 'all', month: 'all', selId: '', notes: '', busy: false, actErr: '',
-      settings: false, forms: {}, openSec: {}, emailSettings: null, rej: null, rejReasons: ['Not suitable for the role', 'Does not meet the requirements', 'Salary expectation too high', 'Cannot start in time', 'No answer from the applicant', 'The applicant withdrew', 'The position is filled', 'Other'].map(v => ({ value: v, label: v })), imp: null, prn: null, statuses: STATUSES, kinds: FILE_KINDS, form: DEFAULT_FORM };
+      settings: false, forms: {}, openSec: {}, emailSettings: null, rej: null, rejReasons: ['Not suitable for the role', 'Does not meet the requirements', 'Salary expectation too high', 'Cannot start in time', 'No answer from the applicant', 'The applicant withdrew', 'The position is filled', 'Other'].map(v => ({ value: v, label: v })), recentN: 200, hasOlder: false, olderBusy: false, older: {}, imp: null, prn: null, statuses: STATUSES, kinds: FILE_KINDS, form: DEFAULT_FORM };
   },
   computed: {
-    sel() { return this.list.find(a => a.id === this.selId) || null; },
+    // The loaded applications, plus older ones read for "Applied before" or a notification
+    pool() {
+      const have = new Set(this.list.map(a => a.id));
+      return [...this.list, ...Object.values(this.older).filter(a => !have.has(a.id))];
+    },
+    sel() { return this.pool.find(a => a.id === this.selId) || null; },
     shown() {
       const q = this.q.trim().toLowerCase(), digits = q.replace(/[^a-z0-9]/g, '');
       return this.list.filter(a => (this.status === 'all' || a.status === this.status)
@@ -287,7 +296,7 @@ export default {
           // phone and IC also match without spaces and dashes
           || (/\d/.test(digits) && [a.phone, a.ic].some(v => String(v || '').toLowerCase().replace(/[^a-z0-9]/g, '').includes(digits)))));
     },
-    statusOptions() { return [{ value: 'all', label: `All stages (${this.list.length})` }, ...Object.entries(STATUSES).map(([k, v]) => ({ value: k, label: `${v[0]} (${this.list.filter(a => a.status === k).length})` }))]; },
+    statusOptions() { return [{ value: 'all', label: `All stages (${this.list.length}${this.hasOlder ? '+' : ''})` }, ...Object.entries(STATUSES).map(([k, v]) => ({ value: k, label: `${v[0]} (${this.list.filter(a => a.status === k).length}${this.hasOlder ? '+' : ''})` }))]; },
     // The steps in order as a pipeline; Rejected stands apart at the bottom, in red
     setOptions() { return Object.entries(STATUSES).map(([k, v]) => ({ value: k, label: v[0], heading: k === 'new' ? 'Stages' : k === 'rejected' ? 'Closed' : '', divider: k === 'rejected', danger: k === 'rejected' })); },
     positionOptions() {
@@ -342,12 +351,12 @@ export default {
       const types = ['ic', 'phone', 'email'], words = { ic: 'IC number', phone: 'phone number', email: 'email' };
       const keyOf = a => ({ ic: a.icKey || '', phone: phoneKey(a.phone), email: emailKey(a.email) });
       const by = { ic: new Map(), phone: new Map(), email: new Map() }, keys = new Map();
-      for (const a of this.list) {
+      for (const a of this.pool) {
         const k = keyOf(a); keys.set(a.id, k);
         for (const t of types) if (k[t]) { if (!by[t].has(k[t])) by[t].set(k[t], []); by[t].get(k[t]).push(a); }
       }
       const out = new Map();
-      for (const a of this.list) {
+      for (const a of this.pool) {
         const k = keys.get(a.id), found = new Map();
         for (const t of types) for (const o of (k[t] && by[t].get(k[t])) || []) {
           if (o.id === a.id) continue;
@@ -363,16 +372,29 @@ export default {
   },
   mounted() {
     loadEmailSettings().then(v => { this.emailSettings = v; }).catch(() => {});   // only used for the preview; the server reads it itself
-    let first = true;
-    this.liveUse('list', watchApplications(rows => {
-      this.list = rows; this.loading = false; this.loadForms(rows);
-      if (!first) return;
-      first = false;
-      this.openFromQuery();
-    }, e => { this.loadErr = friendlyError(e, 'load the applications'); this.loading = false; }));
+    this.watchList();
   },
   watch: { '$route.query.id'() { this.openFromQuery(); } },   // a notification clicked while already on this page
   methods: {
+    watchList() {
+      const n = this.recentN;
+      this.liveUse('list', watchApplications(rows => {
+        this.list = rows; this.hasOlder = rows.length >= n; this.olderBusy = false; this.loading = false; this.loadForms(rows);
+        if (this.firstDone) return;
+        this.firstDone = true;
+        this.openFromQuery();
+      }, e => { this.loadErr = friendlyError(e, 'load the applications'); this.loading = false; this.olderBusy = false; }, n));
+    },
+    loadOlder(to) { this.recentN = to === 'all' ? 2000 : this.recentN + 200; this.olderBusy = true; this.stopLive('list'); this.watchList(); },
+    keepOlder(rows) { for (const r of rows) if (r) this.older[r.id] = r; this.loadForms(rows.filter(Boolean)); },
+    // Only part of the list is loaded: look up this person's earlier applications by IC, email and phone as typed
+    findEarlier(a) {
+      if (!this.hasOlder) return;
+      for (const field of ['icKey', 'email', 'phone']) {
+        const key = `m_${field}_${a[field]}`;
+        if (a[field] && !this.liveStops[key]) this.live(key, query(collection(db, 'applications'), where(field, '==', a[field])), rows => this.keepOlder(rows));
+      }
+    },
     // The questions of every version in the list, so a required file that never arrived can be flagged
     loadForms(rows) {
       for (const v of new Set(rows.filter(a => a.source === 'form').map(a => a.formVersion || 0))) {
@@ -386,7 +408,13 @@ export default {
       const have = new Set((a.files || []).map(x => x.kind));
       return questions(f).filter(q => q.type === 'file' && q.required && isShown(f, q, a) && !have.has(q.id)).map(q => q.label);
     },
-    openFromQuery() { const a = this.list.find(x => x.id === this.$route.query.id); if (a) this.open(a); },
+    openFromQuery() {
+      const id = this.$route.query.id, a = id && this.pool.find(x => x.id === id);
+      if (a) { this.open(a); return; }
+      if (!id || !this.hasOlder || this.liveStops['m_id_' + id]) return;
+      let done = false;   // open it once; later changes only update it
+      this.live('m_id_' + id, doc(db, 'applications', id), r => { if (!r) return; this.keepOlder([r]); if (!done) { done = true; this.open(r); } });
+    },
     positionKey(a) { return String(a.position || '').trim().toLowerCase(); },
     st(a) { return STATUSES[a.status] || STATUSES.new; },
     // Why an earlier application was rejected, for the notice on a new one ('' when it was not rejected)
@@ -406,6 +434,7 @@ export default {
     toggleAll() { const on = !this.allOpen; this.openSec = Object.fromEntries(this.allSections.map(g => [g.id, on])); },
     open(a) {
       this.prn = null;
+      this.findEarlier(a);
       this.openSec = {};
       this.selId = a.id; this.notes = a.notes || ''; this.actErr = '';
       this.form = DEFAULT_FORM;
@@ -478,16 +507,23 @@ export default {
       try {
         // strict: with the wrong questions, answers could be missing from the page without anyone noticing
         const form = await loadForm(a.formVersion, true);
-        const files = [];
-        for (const [i, f] of (a.files || []).entries()) {
-          if (gone()) return;
-          prn.step = `Getting file ${i + 1} of ${a.files.length}…`;
-          const item = { label: questions(form).find(q => q.id === f.kind)?.label || FILE_KINDS[f.kind] || f.kind, name: f.name, bytes: null, problem: '' };
-          if (!f.id) item.problem = 'It has not been copied from Fillout yet.';
-          else try { item.bytes = new Uint8Array(await (await fetchFile('applications', f.id)).arrayBuffer()); }
-          catch (e) { item.problem = `It could not be fetched (${e.message}).`; }
-          files.push(item);
-        }
+        // Three files at a time; files[] keeps the order they were sent in
+        const all = a.files || [], files = new Array(all.length);
+        let next = 0, got = 0;
+        const count = () => { prn.step = `Getting files: ${got} of ${all.length}…`; };
+        const worker = async () => {
+          while (next < all.length && !gone()) {
+            const i = next++, f = all[i];
+            const item = { label: questions(form).find(q => q.id === f.kind)?.label || FILE_KINDS[f.kind] || f.kind, name: f.name, bytes: null, problem: '' };
+            if (!f.id) item.problem = 'It has not been copied from Fillout yet.';
+            else try { item.bytes = new Uint8Array(await (await fetchFile('applications', f.id)).arrayBuffer()); }
+            catch (e) { item.problem = `It could not be fetched (${e.message}).`; }
+            files[i] = item;
+            got++; count();
+          }
+        };
+        if (all.length) count();
+        await Promise.all([worker(), worker(), worker()]);
         if (gone()) return;
         prn.step = 'Making the PDF…';
         const { bytes, skipped } = await buildApplicationPdf(this.printData(a, form, files, prn.hr));
@@ -665,6 +701,7 @@ export default {
 .ap-card h3 { margin: 0 0 0.5rem; font-size: 0.9375rem; }
 .ap-card h4 { margin: 0.75rem 0 0.375rem; font-size: 0.8125rem; color: var(--text-2); }
 .ap-val { overflow-wrap: anywhere; white-space: pre-wrap; }
+.ap-val.short { flex: none; white-space: nowrap; }   /* or a long question squeezes Yes / No onto two lines */
 .ap-scroll { overflow-x: auto; border: 1px solid var(--border); border-radius: 0.625rem; }
 .ap-table { width: 100%; min-width: 34rem; border-collapse: collapse; font-size: 0.8125rem; }
 .ap-table th, .ap-table td { text-align: left; padding: 0.375rem 0.5rem; border-bottom: 1px solid var(--line); vertical-align: top; }

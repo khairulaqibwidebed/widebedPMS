@@ -15,7 +15,7 @@ import { createSign, createHash } from 'node:crypto';
 import { audienceOf } from './_audience.js';
 import { applicationDrive } from './drive.js';
 import { FILE_KINDS, FILE_MAX, FILE_MB, FILE_EXT } from '../src/lib/application-fields.js';
-import { cleanAnswers, problems, cleanForm, fileKinds, DEFAULT_FORM } from '../src/lib/application-form.js';
+import { cleanAnswers, capsAnswers, problems, cleanForm, fileKinds, DEFAULT_FORM } from '../src/lib/application-form.js';
 import { rejectMail, validEmail, mailHtml, signatureParts } from '../src/lib/application-email.js';
 
 class HttpError extends Error { constructor(status, message) { super(message); this.status = status; } }
@@ -298,7 +298,7 @@ async function submit(req, b) {
   for (const m of Object.values(answers.medical)) m.raw = '';
   await limitSender(db, req);
   const id = newId(), now = new Date();
-  const record = await createApplication(db, id, { ...answers, status: 'new', source: 'form', formVersion: at.version, files: [], uploadStarts: 0,
+  const record = await createApplication(db, id, { ...capsAnswers(at.form, answers), status: 'new', source: 'form', formVersion: at.version, files: [], uploadStarts: 0,
     notes: '', history: [], receivedAt: now, updatedAt: now });
   await tellHr(db, id, record).catch(e => console.error('[apply] notification', e.message));
   await mailHr(id, record).catch(e => console.error('[apply] email', e.message));   // a failed email never fails the application
@@ -389,7 +389,7 @@ async function importOld(req, b) {
         .map(f => ({ kind: f.kind, name: String(f.name || 'file').replace(/[\\/]/g, '_').slice(-150), id: '', sourceUrl: oldUrl(f.url) }));
       // The id comes from the Fillout Submission ID, so the same file imported twice changes nothing
       // Imported answers always use the original Fillout questions (version 0), whatever the form is now
-      const record = await createApplication(db, `fo_${filloutId}`, { ...cleanAnswers(DEFAULT_FORM, row.answers, { all: true }), filloutId, status: 'new', source: 'fillout', formVersion: 0,
+      const record = await createApplication(db, `fo_${filloutId}`, { ...capsAnswers(DEFAULT_FORM, cleanAnswers(DEFAULT_FORM, row.answers, { all: true })), filloutId, status: 'new', source: 'fillout', formVersion: 0,
         files, notes: '', history: [], receivedAt: Number.isNaN(received.getTime()) ? new Date() : received, updatedAt: new Date() });
       items.push(item(`fo_${filloutId}`, record));
     }

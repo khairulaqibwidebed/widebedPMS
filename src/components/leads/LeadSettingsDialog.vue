@@ -19,9 +19,9 @@
               </template>
               <template v-else>
                 <b class="src-name">{{ x }}<span class="src-tag" v-if="locked(x)">Locked</span></b>
-                <span class="src-lock" v-if="locked(x)" title="The website chat adds leads with this source" aria-label="Used by the website chat">🔒</span>
+                <span class="src-lock" v-if="locked(x)" title="The website chat adds leads with this source" aria-label="Used by the website chat"><Icon name="lock" /></span>
                 <span class="src-tools" v-else>
-                  <button type="button" class="src-btn" :aria-label="`Rename ${x}`" title="Rename" @click="startEdit(i)">✎</button>
+                  <button type="button" class="src-btn" :aria-label="`Rename ${x}`" title="Rename" @click="startEdit(i)"><Icon name="pencil" /></button>
                   <button type="button" class="src-btn rm" :aria-label="`Remove ${x}`" title="Remove" @click="removeSource(i)">✕</button>
                 </span>
               </template>
@@ -41,6 +41,7 @@
 </template>
 
 <script>
+import Icon from '@/components/Icon.vue';
 import LeadTemplatesDialog from '@/components/leads/LeadTemplatesDialog.vue';
 import { askConfirm } from '@/lib/confirm.js';
 import { loadSources, saveSources, LOCKED_SOURCES } from '@/lib/lead-contact.js';
@@ -48,7 +49,7 @@ import { friendlyError } from '@/lib/finance-data.js';
 
 // Settings popup for the Tenant Leads page (21 Dec 2026, Khairul): Sources and Templates as tabs (Directors and Branch Directors; the page shows the button only to them)
 export default {
-  components: { LeadTemplatesDialog },
+  components: { Icon, LeadTemplatesDialog },
   props: { myName: { type: String, default: '' } },
   emits: ['close', 'sources'],
   data() { return { tab: 'sources', sources: [], loading: true, saving: false, err: '', newSource: '', editIdx: -1, editText: '', dragFrom: -1, dragOver: -1 }; },
@@ -105,7 +106,7 @@ export default {
 .src-name { flex: 1; font-weight: 600; min-width: 0; }
 .src-tag { display: inline-block; background: #e3effd; color: #1f4f99; border-radius: 999px; padding: 1px 9px; font-size: 12px; font-weight: 700; margin-left: 8px; }
 .src-edit { flex: 1; padding: 5px 10px; }
-.src-lock { font-size: 13px; padding-right: 6px; }
+.src-lock { color: var(--muted); font-size: 15px; width: 28px; display: grid; place-items: center; }
 .src-tools { display: inline-flex; gap: 2px; }
 .src-btn { border: 0; background: none; color: var(--muted); cursor: pointer; font-size: 14px; width: 28px; height: 28px; border-radius: 8px; }
 .src-btn:hover { background: var(--accent-soft); color: var(--accent); }

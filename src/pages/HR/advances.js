@@ -19,11 +19,12 @@
 // signatureUses/{advanceId}  one line per form that carries the signature.
 // Nothing is deleted. Audit entries and notifications hold the ref and status only, never amounts, salary or IC.
 import { db, ROLE_LABEL } from '@/lib/firebase.js';
-import { collection, doc, getDoc, getDocs, query, where, orderBy, writeBatch, runTransaction, serverTimestamp, Timestamp } from 'firebase/firestore';
+import { collection, doc, getDoc, getDocs, query, where, orderBy, writeBatch, runTransaction, serverTimestamp, Timestamp, limit } from 'firebase/firestore';
 import { audit } from '@/lib/finance-data.js';
 import { listen } from '@/lib/use-live.js';
 import { notifyRole, notifyUser } from '@/services/notificationService';
 import { staffSnap } from '@/lib/staff-list.js';
+import { watchMerged } from '@/lib/merged-live.js';
 
 export const LIMIT_SHARE = 0.5;   // 50% of the monthly salary, per request
 export const DEFAULT_SIGNER = 'Miss Chloe';
@@ -126,7 +127,12 @@ export async function getMyLimit(uid) {
 const rows = snap => snap.docs.map(d => ({ id: d.id, ...d.data() })).sort((a, b) => ms(b.createdAt) - ms(a.createdAt) || String(b.ref).localeCompare(String(a.ref)));
 export async function loadAdvances() { return rows(await getDocs(collection(db, 'advances'))); }
 // Live list (6 Nov 2026, lib/use-live.js): new requests and status changes show without a refresh. Returns stop().
-export const watchAdvances = (onRows, onError) => listen(collection(db, 'advances'), r => onRows([...r].sort(byNewest)), { onError });
+// HR (22 Dec 2026, Firestore reads): the newest n requests, plus every one still open however old. onRows(rows, hasOlder).
+export const watchAdvances = (onRows, onError, n = 100) => watchMerged([
+  [query(collection(db, 'advances'), orderBy('createdAt', 'desc'), limit(n))],
+  [query(collection(db, 'advances'), where('status', 'in', ['submitted', 'reviewed', 'signed', 'approved']))]
+], (rows, parts) => onRows(rows.sort(byNewest), parts[0].length >= n), onError,
+  id => doc(db, 'advances', id));
 const byNewest = (a, b) => ms(b.createdAt) - ms(a.createdAt) || String(b.ref).localeCompare(String(a.ref));
 export async function loadMyAdvances(uid) { return rows(await getDocs(query(collection(db, 'advances'), where('uid', '==', uid)))); }
 // Staff's own list, live (11 Nov 2026): HR's review, approval and payment show without a refresh. Returns stop().

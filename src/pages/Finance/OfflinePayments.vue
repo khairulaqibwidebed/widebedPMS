@@ -26,12 +26,12 @@
 
     <section class="kpis">
       <!-- 19 Nov 2026: each card filters the list below by its status (the Status filter follows); Total shows them all -->
-      <button type="button" class="card kpi kpi-link" :class="{ on: !status }" :aria-pressed="!status" @click="status = ''"><div class="label">Total submissions</div><div class="value">{{ listRows.length }}</div></button>
-      <button type="button" class="card kpi kpi-link" :class="{ on: status === 'Checked' }" :aria-pressed="status === 'Checked'" @click="pickStatus('Checked')"><div class="label">Checked</div><div class="value">{{ count('Checked') }}</div></button>
+      <button type="button" class="card kpi kpi-link" :class="{ on: !status }" :aria-pressed="!status" @click="status = ''"><div class="label">Total submissions</div><div class="value">{{ listRows.length }}{{ hasOlder ? '+' : '' }}</div></button>
+      <button type="button" class="card kpi kpi-link" :class="{ on: status === 'Checked' }" :aria-pressed="status === 'Checked'" @click="pickStatus('Checked')"><div class="label">Checked</div><div class="value">{{ count('Checked') }}{{ hasOlder ? '+' : '' }}</div></button>
       <button type="button" class="card kpi kpi-link" :class="{ on: status === 'Pending' }" :aria-pressed="status === 'Pending'" @click="pickStatus('Pending')"><div class="label">Pending</div><div class="value">{{ count('Pending') }}</div></button>
       <button type="button" class="card kpi kpi-link" :class="{ on: status === 'Unknown' }" :aria-pressed="status === 'Unknown'" @click="pickStatus('Unknown')"><div class="label">Unknown</div><div class="value" :class="{ alert: count('Unknown') }">{{ count('Unknown') }}</div></button>
       <button type="button" class="card kpi kpi-link" :class="{ on: status === 'Edited' }" :aria-pressed="status === 'Edited'" @click="pickStatus('Edited')"><div class="label">Edited</div><div class="value">{{ count('Edited') }}</div></button>
-      <button type="button" class="card kpi kpi-link" :class="{ on: status === 'Rejected' }" :aria-pressed="status === 'Rejected'" @click="pickStatus('Rejected')"><div class="label">Rejected</div><div class="value">{{ count('Rejected') }}</div></button>
+      <button type="button" class="card kpi kpi-link" :class="{ on: status === 'Rejected' }" :aria-pressed="status === 'Rejected'" @click="pickStatus('Rejected')"><div class="label">Rejected</div><div class="value">{{ count('Rejected') }}{{ hasOlder ? '+' : '' }}</div></button>
     </section>
 
     <section class="card">
@@ -53,7 +53,8 @@
           <button type="button" role="radio" :aria-checked="layout === 'cards'" :class="{ on: layout === 'cards' }" @click="setLayout('cards')">Cards</button>
         </div>
       </div>
-      <Paged :items="shown" :size="15" v-slot="{ pageRows }">
+      <LoadOlder v-if="hasOlder && q.trim()" :busy="olderBusy" :text="`${shown.length} found in what is loaded. Older payments are not searched.`" :buttons="[{ key: 1000, label: 'Search older payments' }]" @pick="loadOlder" />
+      <Paged :items="shown" :size="15" keep-page v-slot="{ pageRows }" :key="q + status + type + from + to">
         <div class="pay-list" v-if="shownView === 'cards'">
           <div class="pay-card" v-for="r in pageRows" :key="r.id" role="button" tabindex="0" :aria-label="`View payment ${r.bookingNo || r.guest || ''}`"
             @click="openRow(r)" @keydown.enter.prevent="openRow(r)" @keydown.space.prevent="openRow(r)">
@@ -98,6 +99,7 @@
           </tbody>
         </table></div>
       </Paged>
+      <LoadOlder v-if="hasOlder && !q.trim()" :busy="olderBusy" :text="`Newest ${recentN} payments loaded, plus every Pending, Unknown and Edited one. Older ones are not in this list.`" :buttons="[{ key: 200, label: 'Load older' }]" @pick="loadOlder" />
     </section>
 
     <template v-if="view">
@@ -607,7 +609,7 @@ import { unitIdOf } from '@/lib/engine.js';
 import { db } from '@/lib/firebase.js';
 import { useSession } from '@/stores/session.js';
 import { stateFor } from '@/lib/states.js';
-import { scopedOrBlank, getScoped } from '@/lib/property-scope.js';
+import { scopedOrBlank, getScoped, sortMerged } from '@/lib/property-scope.js';
 import { can } from '@/lib/access.js';
 import { toast } from '@/lib/toast.js';
 import { askConfirm } from '@/lib/confirm.js';
@@ -641,6 +643,8 @@ import { newReceipt, savedReceipt, loadReceipts, buildReceiptPdf, canReceipt, au
 import { staffSnap } from '@/lib/staff-list.js';
 import PayMethodsDialog from '@/components/PayMethodsDialog.vue';
 import { cleanMethods, loadPayMethods, methodOptions } from '@/lib/pay-methods.js';
+import LoadOlder from '@/components/LoadOlder.vue';
+import { watchMerged } from '@/lib/merged-live.js';
 
 // 25 Nov 2026: OTA (paid through the booking site), as on the booking form
 const STATUSES = ['Checked', 'Pending', 'Unknown', 'Edited', 'Rejected'];   // Edited is set by saving an Unknown payment, never picked; Rejected (7 Dec 2026) asks for a reason
@@ -670,7 +674,7 @@ const blank = () => ({ ownerId: '', ownerName: '', oPropertyId: '', oUnits: [], 
 export default {
   popups: { ok: 'done' },   // 16 Nov 2026: its messages show as corner popups (lib/page-popups.js)
   mixins: [liveMixin],
-  components: { PayMethodsDialog, FileViewer, DateInput, PropertyPicker, FormField, OptionPicker, Paged, DriveFiles, MonthPicker, LiveStatus, ComboInput, UtilityPart, PaymentLines, BookedDateField },
+  components: { LoadOlder, PayMethodsDialog, FileViewer, DateInput, PropertyPicker, FormField, OptionPicker, Paged, DriveFiles, MonthPicker, LiveStatus, ComboInput, UtilityPart, PaymentLines, BookedDateField },
   // 4 Dec 2026 (lib/drafts.js): after a reload or update these come back: the search and filters, a half-typed New payment
   // (same newId, so receipts already in Drive show again; bills are read again, not kept), and an open payment with its
   // edit form. If that payment was changed by someone else since, the draft is dropped with a warning.
@@ -720,7 +724,7 @@ export default {
     },
     discard() { this.open = false; this.editing = false; this.view = null; this.f = blank(); }
   },
-  data() { return { owners: [], ownerUnitDocs: [], ownerNote: '', type: '', TYPE_OPTS, KIND_TAG, HQ, KINDS, methods: cleanMethods(), settings: false, methodsOpen: false, STATUSES, STATUS_OPTS, rows: [], hist: [], showHist: false, loading: true, q: '', from: '', to: '', month: '', rep: null, imp: null, pendingLink: '', status: '', open: false, tab: 'single', newId: '', view: null, gKey: '', chk: null, rej: null, editing: false, ed: {}, f: blank(), activeBookings: [], names: guestNames, viewBills: {}, fSnap: '', bkNote: '', layout: savedLayout(), properties: [], units: [], busy: false, receiptBusy: false, receipts: [], error: '', formError: '', done: '' }; },
+  data() { return { owners: [], ownerUnitDocs: [], ownerNote: '', type: '', TYPE_OPTS, KIND_TAG, HQ, KINDS, recentN: 200, hasOlder: false, olderBusy: false, baseRows: [], groupRows: {}, methods: cleanMethods(), settings: false, methodsOpen: false, STATUSES, STATUS_OPTS, rows: [], hist: [], showHist: false, loading: true, q: '', from: '', to: '', month: '', rep: null, imp: null, pendingLink: '', status: '', open: false, tab: 'single', newId: '', view: null, gKey: '', chk: null, rej: null, editing: false, ed: {}, f: blank(), activeBookings: [], names: guestNames, viewBills: {}, fSnap: '', bkNote: '', layout: savedLayout(), properties: [], units: [], busy: false, receiptBusy: false, receipts: [], error: '', formError: '', done: '' }; },
   watch: {
     'f.ownerId'(id) { this.loadOwnerUnits(id); },
     view(r) { this.loadHistory(r); this.loadViewBills(r); this.loadReceiptList(r ? [r] : []); },
@@ -966,14 +970,40 @@ export default {
       try { await notifyGroup({ perm: 'offlinePayments.edit', propertyId: p.propertyId || null, type: 'payment', refId: p.id, link: '/Finance/offline-payments', title: 'Offline payment changed from Unknown to Edited',
         message: `${who} filled in the details. Status changed from Unknown to Edited. RM ${Number(p.amount || 0).toFixed(2)} payment from ${p.guest}${p.unitCode ? ' (' + p.unitCode + ')' : ''}. Please check it.` }); } catch (e) { console.error('Accounting notification failed', e); }
     },
-    // Live (6 Nov 2026): new payments and status changes show without a refresh (newest 500, as before).
+    // Live (6 Nov 2026): new payments and status changes show without a refresh. 22 Dec 2026 (Firestore reads): the newest
+    // recentN, plus every Pending, Unknown and Edited one however old; "Load older" raises recentN.
     // Calling it again does nothing while the listener runs.
     load() {
       if (this.liveStops.list) return;
       // Only my properties' payments, plus Unknown ones not given a property yet (lib/property-scope.js)
-      this.live('list', scopedOrBlank(query(collection(db, 'offlinePayments'), orderBy('createdAt', 'desc'), limit(1000))), rows => {
-        this.rows = rows; this.loading = false; this.fillUnits();
-      }, { order: ['createdAt', 'desc'], limit: 1000, onError: e => { this.error = e.friendly || friendlyError(e, 'load the offline payments'); this.loading = false; } });
+      const col = collection(db, 'offlinePayments'), n = this.recentN;
+      this.liveUse('list', watchMerged([
+        [scopedOrBlank(query(col, orderBy('createdAt', 'desc'), limit(n))), { order: ['createdAt', 'desc'], limit: n }],
+        ...['Pending', 'Unknown', 'Edited'].map(x => [scopedOrBlank(query(col, where('status', '==', x)))])
+      ], (rows, parts) => {
+        this.baseRows = rows; this.hasOlder = parts[0].length >= n; this.olderBusy = false; this.loading = false;
+        if (this.hasOlder) this.wholeGroups(rows, parts[0]);
+        this.mergeRows();
+      }, e => { this.error = e.friendly || friendlyError(e, 'load the offline payments'); this.loading = false; this.olderBusy = false; }, id => doc(db, 'offlinePayments', id)));
+    },
+    // A group paid together is one row with a total, so a group reaching past what is loaded is read whole
+    wholeGroups(rows, recent) {
+      const ms = r => r.createdAt?.toMillis?.() ?? Date.now(), oldest = Math.min(...recent.map(ms));
+      for (const r of rows) {
+        const field = r.groupPayId ? 'groupPayId' : r.groupId && r.docsLink ? 'groupId' : '';
+        const key = field && `grp_${r[field]}`;
+        if (!key || ms(r) > oldest || this.liveStops[key]) continue;
+        this.live(key, scopedOrBlank(query(collection(db, 'offlinePayments'), where(field, '==', r[field]))), found => { this.groupRows[key] = found; this.mergeRows(); });
+      }
+    },
+    mergeRows() {
+      const all = new Map([...this.baseRows, ...Object.values(this.groupRows).flat()].map(r => [r.id, r]));
+      this.rows = sortMerged([...all.values()], ['createdAt', 'desc']);
+      this.fillUnits();
+    },
+    loadOlder(more) {
+      this.recentN += Number(more); this.olderBusy = true;
+      this.stopLive('list'); this.load();
     },
     // Booking Form payments made before the unit was saved on them: read the unit from the booking
     // What was added or changed on this payment, from the audit log (Finance and Director can read it)
