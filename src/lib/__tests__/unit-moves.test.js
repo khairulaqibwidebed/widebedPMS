@@ -50,6 +50,9 @@ describe('availability', () => {
     expect(run([b('u', '2027-01-11', '2027-01-13', { status: 'pending' }), b('u', '2027-01-13', '2027-01-16')]).u)
       .toMatchObject({ free: false, start: '2027-01-11', end: '2027-01-16' });
   });
+  it('counts booked nights inside the range once, even when stays overlap', () => {
+    expect(run([b('u', '2027-01-01', '2027-01-07'), b('u', '2027-01-06', '2027-01-08'), b('u', '2027-01-10', '2027-01-20')]).u.booked).toBe(5);
+  });
   it('cancelled and removed bookings are left out', () => {
     expect(run([b('u', '2027-01-06', '2027-01-08', { status: 'cancelled' }), b('u', '2027-01-06', '2027-01-08', { removedByHand: true })]).u).toBeUndefined();
   });

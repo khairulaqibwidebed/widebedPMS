@@ -54,7 +54,8 @@ export const GROUPS = ['Today', 'Next 7 days', 'Later', 'No move booked'];
 export const groupOf = n => (n === null ? GROUPS[3] : n <= 0 ? GROUPS[0] : n <= SOON_DAYS ? GROUPS[1] : GROUPS[2]);
 
 // 22 Dec 2026 (Khairul): which units are free from check-in `from` to check-out `to`.
-// { unitId: { free, start, end, freeFrom, nextIn } }
+// { unitId: { free, booked, start, end, freeFrom, nextIn } }
+//   booked    how many of the range's nights are held
 //   free      no booking holds a night in the range (a guest leaving on `from` or arriving on `to` is fine; unpaid counts as taken)
 //   start/end when taken: the first booked stretch that overlaps, back-to-back stays joined
 //   freeFrom  when free: the last check-out on or before `from`
@@ -68,8 +69,11 @@ export function availability(bookings, from, to) {
   const out = {};
   for (const [id, stays] of Object.entries(by)) {
     stays.sort((x, y) => x[0].localeCompare(y[0]));
-    const o = { free: true, start: null, end: null, freeFrom: null, nextIn: null };
+    const o = { free: true, booked: 0, start: null, end: null, freeFrom: null, nextIn: null };
+    let counted = from;   // nights before this are counted already, so overlapping stays aren't counted twice
     for (const [a, d] of stays) {
+      const s = a > counted ? a : counted, e = d < to ? d : to;
+      if (e > s) { o.booked += dayNo(e) - dayNo(s); counted = e; }
       if (a < to && d > from) {
         if (o.free) Object.assign(o, { free: false, start: a, end: d });
         else if (a <= o.end && d > o.end) o.end = d;

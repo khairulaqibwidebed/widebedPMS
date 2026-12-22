@@ -15,15 +15,19 @@
       <div class="toolbar">
         <input class="input" type="search" placeholder="Search unit or owner" v-model="search" aria-label="Search unit">
         <!-- 16 Nov 2026 (Khairul): filter by the term of today's booking (Type of rent on the booking form), or vacant -->
-        <OptionPicker class="uf-pick" v-if="!acc.viewOnly && view === 'unit'" v-model="term" :options="termOptions" label="Filter units" />
+        <OptionPicker class="uf-pick" v-if="!acc.viewOnly && view === 'unit' && !ranged" v-model="term" :options="termOptions" label="Filter units" />
         <!-- 22 Dec 2026 (Khairul): pick the stay in one calendar and every unit is marked Free or Taken -->
         <DateRange class="um-range" v-if="!acc.viewOnly" v-model:from="from" v-model:to="to" :min="today" />
-        <div class="seg slide light inline um-view" role="group" aria-label="Order of units" v-if="!acc.viewOnly">
+        <!-- 22 Dec 2026 (Khairul, mockup A): with dates picked, the order switch gives way to All / Free / Taken -->
+        <div class="seg slide light inline um-view" role="group" aria-label="Show free or taken units" v-if="!acc.viewOnly && ranged">
+          <button type="button" v-for="o in availOptions" :key="o.key" :class="{ on: avail === o.key }" :aria-pressed="avail === o.key" @click="avail = o.key">{{ o.label }} <span class="um-n">{{ o.n }}</span></button>
+        </div>
+        <div class="seg slide light inline um-view" role="group" aria-label="Order of units" v-else-if="!acc.viewOnly">
           <button type="button" :class="{ on: view === 'unit' }" :aria-pressed="view === 'unit'" @click="view = 'unit'">Unit number</button>
           <button type="button" :class="{ on: view === 'soon' }" :aria-pressed="view === 'soon'" @click="view = 'soon'">Soonest move</button>
         </div>
       </div>
-      <p class="um-free" v-if="ranged && !acc.viewOnly" :class="{ wait: !occReady || occError }" aria-live="polite">{{ occError ? 'Some bookings could not be read, so availability is not shown.' : !occReady ? 'Reading the bookings…' : `${freeCount} of ${units.length} units free` }}</p>
+      <p class="um-free" v-if="ranged && !acc.viewOnly && (!occReady || occError)" aria-live="polite">{{ occError ? 'Some bookings could not be read, so availability is not shown.' : 'Reading the bookings…' }}</p>
       <Paged v-if="acc.viewOnly" :items="shown" v-slot="{ pageRows }">
       <div class="table-wrap">
         <table class="table uf-table">
@@ -44,28 +48,31 @@
       </div>
       </Paged>
       <!-- 22 Dec 2026: two views of the same units. Unit number = one table; Soonest move = a table per group. Phones get cards. -->
-      <Paged v-else-if="ranged" :key="'free' + view + show + term + from + to" :items="shown" v-slot="{ pageRows }">
+      <Paged v-else-if="ranged" :key="'free' + avail + show + from + to" :items="shown" v-slot="{ pageRows }">
       <div class="um-list">
-        <div class="table-wrap um-wide">
-          <table class="table uf-table um-table um-avail">
-            <colgroup><col style="width:24%"><col style="width:16%"><col style="width:34%"><col style="width:19%"><col style="width:7%"></colgroup>
-            <thead><tr><th>Unit</th><th>{{ rangeText }}</th><th>Details</th><th>Current rent</th><th></th></tr></thead>
-            <tbody>
-              <tr class="clickable" v-for="row in pageRows" :key="row.id" :class="{ taken: freeOf(row).free === false }" @click="$emit('open', row)">
-                <td class="strong">{{ row.unitCode }}<div class="owner-sub" v-if="labelOf(row.ownerId)">{{ labelOf(row.ownerId) }}</div></td>
-                <td><span class="pill" :class="freeOf(row).cls">{{ freeOf(row).label }}</span></td>
-                <td>{{ freeOf(row).text }}</td>
-                <td><template v-if="occReady && rentText(occOf(row).now)">{{ rentText(occOf(row).now) }}</template><span class="dash" v-else>—</span></td>
-                <td class="num nw"><button type="button" class="editlink" :aria-label="`Edit ${row.unitCode}`" @click.stop="$emit('open', row)">Edit ›</button></td>
-              </tr>
-            </tbody>
-          </table>
-        </div>
-        <div class="um-cards">
-          <div class="um-card" v-for="row in pageRows" :key="row.id" @click="$emit('open', row)">
-            <div class="um-chead"><button type="button" class="um-code" :aria-label="`Edit ${row.unitCode}`" @click.stop="$emit('open', row)">{{ row.unitCode }}</button>
-              <span class="pill" :class="freeOf(row).cls">{{ freeOf(row).label }}</span></div>
-            <small class="muted">{{ freeOf(row).text }}</small>
+        <div class="um-group" v-for="g in freeGroups(pageRows)" :key="g.name">
+          <h3 class="um-ghead">{{ g.name }} <span class="muted">· {{ g.count }}</span></h3>
+          <div class="table-wrap um-wide">
+            <table class="table uf-table um-table">
+              <colgroup><col style="width:26%"><col style="width:33%"><col style="width:16%"><col style="width:17%"><col style="width:8%"></colgroup>
+              <thead><tr><th class="um-gname"><b>{{ g.name }}</b> · {{ g.count }}</th><th>{{ g.head }}</th><th class="um-mid">Status</th><th>Current rent</th><th></th></tr></thead>
+              <tbody>
+                <tr class="clickable" v-for="row in g.rows" :key="row.id" @click="$emit('open', row)">
+                  <td class="strong">{{ row.unitCode }}<div class="owner-sub">{{ labelOf(row.ownerId) || 'No owner linked' }}</div></td>
+                  <td><b class="um-main">{{ freeOf(row).main }}</b><span class="um-tag" :class="freeOf(row).tagCls" v-if="freeOf(row).tag">{{ freeOf(row).tag }}</span></td>
+                  <td class="um-mid"><span class="pill" :class="freeOf(row).cls">{{ freeOf(row).label }}</span></td>
+                  <td><template v-if="occReady && rentText(occOf(row).now)">{{ rentText(occOf(row).now) }}</template><span class="dash" v-else>—</span></td>
+                  <td class="num nw"><button type="button" class="editlink" :aria-label="`Edit ${row.unitCode}`" @click.stop="$emit('open', row)">Edit</button></td>
+                </tr>
+              </tbody>
+            </table>
+          </div>
+          <div class="um-cards">
+            <div class="um-card" v-for="row in g.rows" :key="row.id" @click="$emit('open', row)">
+              <div class="um-chead"><button type="button" class="um-code" :aria-label="`Edit ${row.unitCode}`" @click.stop="$emit('open', row)">{{ row.unitCode }}</button>
+                <span class="pill" :class="freeOf(row).cls">{{ freeOf(row).label }}</span></div>
+              <b class="um-main">{{ freeOf(row).main }}</b><span class="um-tag" :class="freeOf(row).tagCls" v-if="freeOf(row).tag">{{ freeOf(row).tag }}</span>
+            </div>
           </div>
         </div>
         <p class="muted um-none" v-if="!shown.length">{{ loading ? 'Reading the units…' : 'No units match.' }}</p>
@@ -202,14 +209,19 @@ export default {
     show: 'all',    // the count box picked: all | out | in | tenanted | vacant
     from: '', to: '',   // 22 Dec 2026: the stay being checked for free units
     stays: [],         // every booking read for this property, confirmed owner bookings included
+    avail: 'all',      // with dates picked: all | free | taken
     move: null };   // the move date whose booking is open: { unitCode, head, b, from }
   },
-  watch: { 'property.id': { immediate: true, handler() { if (!this.acc.viewOnly) this.loadOcc(); } } },
+  watch: { ranged(v) { if (!v) this.avail = 'all'; }, 'property.id': { immediate: true, handler() { if (!this.acc.viewOnly) this.loadOcc(); } } },
   computed: {
     ranged() { return !!this.from && !!this.to && this.to > this.from; },
     free() { return this.ranged ? availability(this.stays, this.from, this.to) : {}; },
     freeCount() { return this.units.filter(x => this.free[x.id]?.free !== false).length; },
-    rangeText() { return `${dayShort(this.from, this.today)} to ${dayShort(this.to, this.today)}`; },
+    availOptions() {
+      const known = this.occReady && !this.occError, free = this.freeCount;
+      return [['all', 'All', this.units.length], ['free', 'Free', free], ['taken', 'Taken', this.units.length - free]].map(([key, label, n]) => ({ key, label, n: known || key === 'all' ? n : '…' }));
+    },
+    rangeNights() { return nightsOf({ arrival: this.from, departure: this.to }); },
     // All · Short / Mid / Long term (today's booking) · Vacant only, with counts once the bookings are read
     termOptions() {
       // Not set up (16 Nov 2026): units with no arrangement/fee yet; counted straight away (doesn't need the bookings)
@@ -226,7 +238,12 @@ export default {
     shown() {
       const q = this.search.trim().toLowerCase();
       const list = this.units.filter(x => (!q || x.unitCode.toLowerCase().includes(q) || this.labelOf(x.ownerId).toLowerCase().includes(q))
-        && (this.acc.viewOnly || (this.showMatch(x, this.show) && (this.view !== 'unit' || this.termMatch(x, this.term)))));
+        && (this.acc.viewOnly || (this.showMatch(x, this.show) && (this.ranged || this.view !== 'unit' || this.termMatch(x, this.term)))));
+      if (!this.acc.viewOnly && this.ranged) {
+        const taken = x => (this.free[x.id]?.free === false ? 1 : 0), end = x => (taken(x) ? this.free[x.id].end : '');
+        return list.filter(x => this.avail === 'all' || taken(x) === (this.avail === 'taken' ? 1 : 0))
+          .sort((a, b) => taken(a) - taken(b) || end(a).localeCompare(end(b)));
+      }
       if (this.acc.viewOnly || this.view === 'unit') return list;
       const n = x => soonestOf(this.occOf(x), this.today) ?? Infinity;
       return list.map((x, i) => [x, n(x), i]).sort((a, b) => (a[1] === b[1] ? a[2] - b[2] : a[1] - b[1])).map(r => r[0]);
@@ -260,14 +277,25 @@ export default {
       this.occ = occupancy([...ez, ...ezPast, ...off], this.today); this.occReady = true;
     },
     occOf(row) { return this.occ[row.id] || { now: null, next: null, last: null }; },
-    // The pill and the line beside it for one unit over the picked dates
+    // One unit over the picked dates: the pill, the bold line and the small tag under it
     freeOf(row) {
-      if (!this.occReady || this.occError) return { free: null, cls: 'grey', label: '…', text: '' };
-      const f = this.free[row.id], day = iso => dayShort(iso, this.today);
-      if (!f) return { free: true, cls: 'green', label: 'Free', text: 'No bookings around these dates' };
-      if (!f.free) return { free: false, cls: 'red', label: 'Taken', text: f.start > this.from ? `Booked ${day(f.start)} to ${day(f.end)}` : `Booked until ${day(f.end)}` };
-      const text = [f.freeFrom && f.freeFrom >= this.today && `Free from ${day(f.freeFrom)}`, f.nextIn && `next check-in ${day(f.nextIn)}`].filter(Boolean).join(' · ');
-      return { free: true, cls: 'green', label: 'Free', text: text || 'No bookings ahead' };
+      if (!this.occReady || this.occError) return { cls: 'grey', label: '…', main: '…', tag: '', tagCls: '' };
+      const f = this.free[row.id], day = iso => dayShort(iso, this.today), all = this.rangeNights;
+      const whole = `All ${all} night${all === 1 ? '' : 's'}`;
+      if (!f || f.free) {
+        const next = f?.nextIn ? `next check-in ${day(f.nextIn)}` : 'No bookings ahead';
+        return { cls: 'green', label: 'Free', main: whole, tag: f?.freeFrom && f.freeFrom >= this.today ? `Free from ${day(f.freeFrom)} · ${next}` : next, tagCls: 'free' };
+      }
+      const left = all - f.booked;
+      return { cls: 'amber', label: 'Taken', main: f.start > this.from ? `Booked ${day(f.start)} to ${day(f.end)}` : day(f.end),
+        tag: left ? `${left} of ${all} nights free` : 'No nights free', tagCls: 'out' };
+    },
+    // Free and Taken tables for the rows on this page, with the property-wide counts of what is listed
+    freeGroups(rows) {
+      const taken = x => this.free[x.id]?.free === false, count = list => `${list.length} unit${list.length === 1 ? '' : 's'}`;
+      if (!this.occReady || this.occError) return rows.length ? [{ name: 'Units', head: 'Availability', rows, count: count(this.shown) }] : [];
+      return [['Free', 'Free for your dates', x => !taken(x)], ['Taken', 'Free again', taken]]
+        .map(([name, head, is]) => ({ name, head, rows: rows.filter(is), count: count(this.shown.filter(is)) })).filter(g => g.rows.length);
     },
     soon(iso) { return daysTo(iso, this.today) <= SOON_DAYS; },
     showMatch(x, k) {
@@ -330,9 +358,10 @@ export default {
 .uf-vacant input { width: 16px; height: 16px; margin: 0; accent-color: var(--accent); cursor: pointer; }
 /* 22 Dec 2026: the free-unit date picker in the search row */
 .um-range { width: 280px; flex: none; }
-.um-free { margin: 0 0 8px; font-weight: 700; color: var(--green); }
-.um-free.wait { color: var(--muted); font-weight: 400; }
-.um-avail tr.taken td { color: var(--muted); }
+.um-free { margin: 0 0 8px; color: var(--muted); }
+.um-n { margin-left: 4px; color: var(--muted); }
+.um-main { display: block; font-size: 15px; font-weight: 700; }
+.um-tag.free { padding: 1px 7px; border-radius: 5px; background: var(--green-soft); color: var(--green); }
 /* 22 Dec 2026: the two unit views */
 .um-tiles { display: grid; grid-template-columns: repeat(5, minmax(0, 1fr)); gap: 10px; margin-bottom: 16px; }
 .um-tile { text-align: left; padding: 12px 16px; border: 1px solid var(--border); border-radius: 12px; background: var(--surface); color: var(--text); font: inherit; cursor: pointer; }
