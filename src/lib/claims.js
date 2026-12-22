@@ -4,7 +4,7 @@
 // claims/{id}  { ref CL-0001, uid, name, type, amount, date 'YYYY-MM-DD', description, receiptsLink (Drive folder, kind 'claims'),
 //                status, history [...], createdAt, updatedAt, + each step's fields }
 //   14 Dec 2026 (rules Draft 1.60): the Excel "Staff Claim Form". company, payee { ic, holder, bank, account } and
-//   items [{ date, supplier, origin, invoiceNo, description, unit (optional), cost (optional, the owner's or tenant's share), purpose, amount, einvoice,
+//   items [{ date, supplier, origin, invoiceNo, description, unit (optional), cost (optional: 'owner' | 'tenant' | '1wss' | ''; an amount on claims sent before 22 Dec 2026), purpose, amount, einvoice,
 //   einvoiceUnder, einvoiceDate, tin, receipts [file], einvoiceFiles [file] }], file = { id, name, url, mimeType } in the
 //   claim's Drive folder. amount = the items' total, type = 'other' (the form no longer asks), date = the latest, description = a summary,
 //   so older screens and claims without items keep working.
@@ -94,6 +94,9 @@ export const COMPANIES = ['1 World Short Stay Sdn. Bhd.', 'Widebed Sdn. Bhd.'];
 export const MAX_ITEMS = 30;
 export const ORIGINS = { local: 'Local', foreign: 'Foreign' };
 export const UNDER = { company: 'Company', staff: 'Staff' };
+// Who the expense is charged to (22 Dec 2026: a choice, was an amount). Older claims keep their number.
+export const COST_OF = { owner: 'Owner', tenant: 'Tenant', '1wss': '1WSS' };
+export const costText = (v, money) => COST_OF[v] || (Number(v) ? money(Number(v)) : '');
 export const blankItem = () => ({ key: Math.random().toString(36).slice(2, 10), date: '', supplier: '', origin: 'local', invoiceNo: '',
   description: '', unit: '', cost: '', purpose: '', amount: '', einvoice: false, einvoiceUnder: 'company', einvoiceDate: '',
   tin: '', receipts: [], einvoiceFiles: [] });
@@ -107,7 +110,7 @@ const short = (v, n) => String(v || '').trim().slice(0, n);
 const fileRef = f => ({ id: short(f.id, 200), name: short(f.name, 200), url: short(f.url, 500), mimeType: short(f.mimeType, 100) });
 // What is wrong with one expense line, '' when it is complete
 export function itemError(x) {
-  const a = money(x.amount), cost = money(x.cost), isDate = d => /^\d{4}-\d{2}-\d{2}$/.test(d || '');
+  const a = money(x.amount), isDate = d => /^\d{4}-\d{2}-\d{2}$/.test(d || '');
   if (!isDate(x.date)) return 'Pick the date you spent it.';
   if (x.date > todayIso()) return 'The date cannot be in the future.';
   if (!(a > 0)) return 'Enter the amount.';
@@ -115,7 +118,6 @@ export function itemError(x) {
   if (!ORIGINS[x.origin]) return 'Pick a local or foreign supplier.';
   if (!short(x.invoiceNo, 60)) return 'Enter the invoice or receipt no.';
   if (!short(x.description, 300)) return 'Describe what was bought.';
-  if (cost < 0 || cost > a) return 'Cost of owner / tenant cannot be more than the amount.';
   if (!short(x.purpose, 300)) return 'Enter the purpose or remark.';
   if (!x.receipts?.length) return 'Upload the receipt.';
   if (x.einvoice) {
@@ -126,7 +128,7 @@ export function itemError(x) {
   return '';
 }
 const cleanItem = x => ({ date: x.date, supplier: short(x.supplier, 120), origin: x.origin, invoiceNo: short(x.invoiceNo, 60),
-  description: short(x.description, 300), unit: short(x.unit, 40), cost: money(x.cost),
+  description: short(x.description, 300), unit: short(x.unit, 40), cost: COST_OF[x.cost] ? x.cost : '',
   purpose: short(x.purpose, 300), amount: money(x.amount), einvoice: !!x.einvoice, einvoiceUnder: x.einvoice ? x.einvoiceUnder : '',
   einvoiceDate: x.einvoice ? x.einvoiceDate : '', tin: x.einvoice ? short(x.tin, 40) : '', receipts: x.receipts.map(fileRef),
   einvoiceFiles: x.einvoice ? x.einvoiceFiles.map(fileRef) : [] });
