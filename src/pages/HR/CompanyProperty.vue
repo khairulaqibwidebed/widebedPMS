@@ -169,6 +169,7 @@ import { toast } from '@/lib/toast.js';
 import { dmy } from '@/lib/format.js';
 import { useSession } from '@/stores/session.js';
 import { liveMixin } from '@/lib/use-live.js';
+import { staffSnap } from '@/lib/staff-list.js';
 
 const me = useSession();
 const today = () => { const d = new Date(); return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`; };
@@ -240,7 +241,7 @@ export default {
     received(r) { return [...new Set((r.items || []).map(x => x.received).filter(Boolean))].sort().map(dmy).join(', '); },
     async loadStaff() {
       try {
-        const [snap, hr] = await Promise.all([getDocs(collection(db, 'users')), loadStaffHR()]);
+        const [snap, hr] = await Promise.all([staffSnap(), loadStaffHR()]);
         this.staff = snap.docs.map(d => ({ id: d.id, ...d.data() })).filter(u => u.active !== false && u.role && u.role !== 'ai')
           .map(u => ({ id: u.id, name: u.displayName || u.email || '', department: deptOf(u.role), ic: hr[u.id]?.ic || '', position: hr[u.id]?.position || '' }))
           .sort((a, b) => a.name.localeCompare(b.name));

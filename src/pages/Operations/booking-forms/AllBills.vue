@@ -84,7 +84,7 @@ import { collection, doc, getDoc, query, where } from 'firebase/firestore';
 import { db } from '@/lib/firebase.js';
 import { scoped, getScoped } from '@/lib/property-scope.js';
 import { billOf, kindLabel, partsOf } from '@/lib/utility-bills.js';
-import { guestNames } from '@/lib/booking-search.js';
+import { guestNames, guestPhones } from '@/lib/booking-search.js';
 import { loadGuestContact } from '@/lib/portfolio-data.js';
 import { can } from '@/lib/access.js';
 import { useSession } from '@/stores/session.js';
@@ -127,7 +127,8 @@ export default {
       return this.filtered.filter(b => this.inShow(b, this.show)).sort((a, b) => this.lodged(b).localeCompare(this.lodged(a)));
     }
   },
-  created() { this.load(); },
+  created() { this.asked = new Set(); this.queue = []; this.load(); },
+  watch: { search(v) { if (v.trim()) this.bills.forEach(this.wantName); } },
   methods: {
     kindLabel, dayText,
     amt: n => Number(n || 0).toLocaleString('en-MY', { minimumFractionDigits: 2, maximumFractionDigits: 2 }),
@@ -138,7 +139,7 @@ export default {
       } catch (e) { console.warn('All bills:', e.code || e.message); this.error = 'The bills could not be read.'; }
       await this.loadPending();
       this.loading = false;
-      this.loadNames();
+      if (this.search.trim()) this.bills.forEach(this.wantName);
     },
     // Portal receipts waiting to be checked, by bill
     async loadPending() {
@@ -151,10 +152,20 @@ export default {
         this.pending = out;
       } catch (e) { console.warn('All bills, pending receipts:', e.code || e.message); }
     },
-    // Tenant names are private records, read in the background 25 at a time
-    async loadNames() {
-      const need = [...new Map(this.bills.filter(b => b.bookingId && !(b.bookingId in guestNames)).map(b => [b.bookingId, { id: b.bookingId, tenantId: b.tenantId }])).values()];
-      for (let i = 0; i < need.length; i += 25) await Promise.all(need.slice(i, i + 25).map(async r => { guestNames[r.id] = (await loadGuestContact(r)).name; }));
+    // Tenant names are private records: read only for the rows on screen (and for every bill once someone searches)
+    wantName(b) {
+      const id = b.bookingId;
+      if (!id || id in guestNames || this.asked.has(id)) return;
+      this.asked.add(id);
+      this.queue.push({ id, tenantId: b.tenantId });
+      if (this.queue.length === 1) queueMicrotask(this.readNames);
+    },
+    async readNames() {
+      const need = this.queue.splice(0);
+      for (let i = 0; i < need.length; i += 25) await Promise.all(need.slice(i, i + 25).map(async r => {
+        const c = await loadGuestContact(r);
+        guestPhones[r.id] = c.phone; guestNames[r.id] = c.name;
+      }));
     },
     async toggle(b) {
       if (this.openId) this.closing[this.openId] = true;
@@ -181,7 +192,7 @@ export default {
       const n = Math.round((Date.parse(isoOf(new Date())) - Date.parse(at)) / 864e5);
       return n <= 0 ? 'today' : `${n} day${n === 1 ? '' : 's'}`;
     },
-    whoText(b) { return [guestNames[b.bookingId], b.bookingNo || b.bookingId].filter(Boolean).join(' · '); },
+    whoText(b) { this.wantName(b); return [guestNames[b.bookingId], b.bookingNo || b.bookingId].filter(Boolean).join(' · '); },
     kindsText(b) { return [...new Set(b.lines.map(l => kindLabel(l.kind)))].join(', ') || '—'; },
     range(from, to) { return from && to ? `${dayText(from)} to ${dayText(to)}` : 'no dates'; },
     periodText(b) {

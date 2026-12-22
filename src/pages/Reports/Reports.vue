@@ -185,7 +185,7 @@ export default {
         const propName = id => this.properties.find(p => p.id === id)?.name || id;
         rows.sort((a, b) => propName(a.propertyId).localeCompare(propName(b.propertyId)) || byUnit(a.unitCode || '', b.unitCode || ''));
         const setups = {};
-        for (const pid of new Set(rows.map(b => b.propertyId))) setups[pid] = await loadSetup(pid, this.exportDate.slice(0, 7));
+        for (const pid of new Set(rows.map(b => b.propertyId))) setups[pid] = await loadSetup(pid, this.exportDate.slice(0, 7), { savedTerms: true });
         const aoa = [['Property', 'Unit', 'Reservation No', 'Source', 'Arrival', 'Departure', 'Nights', 'Room charges (excl. SST)', 'SST', 'Cleaning fee',
           'Tourism tax', 'Total (eZee)', 'Method', 'PTO (before fees)']];
         for (const b of rows) {
@@ -203,7 +203,7 @@ export default {
       if (!this.propertyId) { this.loading = false; return; }
       this.loading = true; this.error = ''; this.cache = { bookings: {}, expenses: {} };
       try {
-        const [setup, rv] = await Promise.all([loadSetup(this.propertyId, '9999-12'), getDocs(collection(db, 'properties', this.propertyId, 'rateVersions'))]);
+        const [setup, rv] = await Promise.all([loadSetup(this.propertyId, '9999-12', { savedTerms: true }), getDocs(collection(db, 'properties', this.propertyId, 'rateVersions'))]);
         this.units = setup.units; this.rateVersions = await withShared(rv.docs.map(d => ({ id: d.id, ...d.data() })));   // with the shared Fees & Rates
         const want = params.get('unit');
         this.unitId = this.units.some(u => u.id === want) ? want : (this.units.some(u => u.id === this.unitId) ? this.unitId : this.units[0]?.id || '');

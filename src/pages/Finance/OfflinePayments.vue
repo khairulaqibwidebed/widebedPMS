@@ -7,13 +7,22 @@
         <LiveStatus class="live-line" :status="liveStatus.list?.status" :last-updated="liveStatus.list?.lastUpdated" />
       </div>
       <div class="head-actions">
-        <!-- ONE-TIME (18 Nov 2026): the old Offline Payment Check System Excel into the PMS. Remove after the import (with lib/offline-import.js). -->
-        <button type="button" class="btn" v-if="isDirector" @click="openImport">Import from Excel</button>
-        <button type="button" class="btn" v-if="canEdit" @click="openReport">Report</button>
         <button type="button" class="btn btn-primary" v-if="canEdit || canPayUtil || canAddOwner" @click="openForm()">+ New offline payment</button>
+        <button type="button" class="btn" v-if="canEdit || isDirector" @click="settings = true">⚙ Settings</button>
       </div>
     </div>
 
+    <!-- 22 Dec 2026 (Khairul): the payment methods, the Excel import and the report are behind one Settings popup -->
+    <div class="modal-back" v-if="settings" @click.self="settings = false" v-esc="() => { settings = false }">
+      <div class="modal op-set" role="dialog" aria-label="Offline payment settings">
+        <div class="op-set-head"><h2>Offline payment settings</h2><button type="button" class="op-set-x" aria-label="Close" @click="settings = false">×</button></div>
+        <button type="button" class="op-set-row" v-if="canMethods" @click="settings = false; methodsOpen = true"><span><b>Payment methods</b><small>Add, remove and reorder the methods in the list</small></span><span aria-hidden="true">›</span></button>
+        <!-- ONE-TIME (18 Nov 2026): the old Offline Payment Check System Excel into the PMS. Remove after the import (with lib/offline-import.js). -->
+        <button type="button" class="op-set-row" v-if="isDirector" @click="settings = false; openImport()"><span><b>Import from Excel</b><small>Bring in payments from the old Excel file</small></span><span aria-hidden="true">›</span></button>
+        <button type="button" class="op-set-row" v-if="canEdit" @click="settings = false; openReport()"><span><b>Report</b><small>Make a payment report for a date range</small></span><span aria-hidden="true">›</span></button>
+      </div>
+    </div>
+    <PayMethodsDialog v-if="methodsOpen" @close="methodsOpen = false" @saved="methods = $event" />
 
     <section class="kpis">
       <!-- 19 Nov 2026: each card filters the list below by its status (the Status filter follows); Total shows them all -->
@@ -147,7 +156,7 @@
             <FormField label="Payment Date" req type="date" v-model="ed.date" />
             <FormField v-if="!ed.bookingId" label="Amount (RM)" :req="view.kind !== 'personal'" type="number" min="0" step="0.01" v-model="ed.amount" />
             <div class="field"><label>Payment method</label>
-              <OptionPicker class="fld-pick" v-model="ed.mode" :options="MODES" label="Payment method" /></div>
+              <OptionPicker class="fld-pick" v-model="ed.mode" :options="edModes" label="Payment method" /></div>
             <FormField label="Bank reference" v-model="ed.bankRef" placeholder="Reference no. on the bank slip" />
             <div class="field"><label :class="{ req: view.kind !== 'personal' }">Property</label>
               <PropertyPicker block class="fld-pick" v-model="ed.propertyId" :properties="properties" :before="[{ value: '', label: view.kind === 'personal' ? 'None' : 'Choose property' }, ...(view.kind === 'personal' ? [{ value: HQ, label: 'HQ' }] : [])]" @change="editProperty" /></div>
@@ -629,9 +638,11 @@ import LiveStatus from '@/components/LiveStatus.vue';
 import DateInput from '@/components/DateInput.vue';
 import FileViewer from '@/components/FileViewer.vue';
 import { newReceipt, savedReceipt, loadReceipts, buildReceiptPdf, canReceipt, autoReceipt } from '@/lib/receipt-pdf.js';   // 11 Dec 2026: receipts
+import { staffSnap } from '@/lib/staff-list.js';
+import PayMethodsDialog from '@/components/PayMethodsDialog.vue';
+import { cleanMethods, loadPayMethods, methodOptions } from '@/lib/pay-methods.js';
 
 // 25 Nov 2026: OTA (paid through the booking site), as on the booking form
-const MODES = ['OTA', 'Bank transfer', 'Cash', 'Card', 'Online banking / QR', 'Cheque', 'Other'].map(x => ({ value: x, label: x })); MODES.unshift({ value: '', label: 'Choose method' });
 const STATUSES = ['Checked', 'Pending', 'Unknown', 'Edited', 'Rejected'];   // Edited is set by saving an Unknown payment, never picked; Rejected (7 Dec 2026) asks for a reason
 const STATUS_OPTS = [{ value: '', label: 'All' }, ...STATUSES.map(s => ({ value: s, label: s }))];
 const today = () => new Date().toISOString().slice(0, 10);
@@ -659,7 +670,7 @@ const blank = () => ({ ownerId: '', ownerName: '', oPropertyId: '', oUnits: [], 
 export default {
   popups: { ok: 'done' },   // 16 Nov 2026: its messages show as corner popups (lib/page-popups.js)
   mixins: [liveMixin],
-  components: { FileViewer, DateInput, PropertyPicker, FormField, OptionPicker, Paged, DriveFiles, MonthPicker, LiveStatus, ComboInput, UtilityPart, PaymentLines, BookedDateField },
+  components: { PayMethodsDialog, FileViewer, DateInput, PropertyPicker, FormField, OptionPicker, Paged, DriveFiles, MonthPicker, LiveStatus, ComboInput, UtilityPart, PaymentLines, BookedDateField },
   // 4 Dec 2026 (lib/drafts.js): after a reload or update these come back: the search and filters, a half-typed New payment
   // (same newId, so receipts already in Drive show again; bills are read again, not kept), and an open payment with its
   // edit form. If that payment was changed by someone else since, the draft is dropped with a warning.
@@ -709,7 +720,7 @@ export default {
     },
     discard() { this.open = false; this.editing = false; this.view = null; this.f = blank(); }
   },
-  data() { return { owners: [], ownerUnitDocs: [], ownerNote: '', type: '', TYPE_OPTS, KIND_TAG, HQ, KINDS, MODES, STATUSES, STATUS_OPTS, rows: [], hist: [], showHist: false, loading: true, q: '', from: '', to: '', month: '', rep: null, imp: null, pendingLink: '', status: '', open: false, tab: 'single', newId: '', view: null, gKey: '', chk: null, rej: null, editing: false, ed: {}, f: blank(), activeBookings: [], names: guestNames, viewBills: {}, fSnap: '', bkNote: '', layout: savedLayout(), properties: [], units: [], busy: false, receiptBusy: false, receipts: [], error: '', formError: '', done: '' }; },
+  data() { return { owners: [], ownerUnitDocs: [], ownerNote: '', type: '', TYPE_OPTS, KIND_TAG, HQ, KINDS, methods: cleanMethods(), settings: false, methodsOpen: false, STATUSES, STATUS_OPTS, rows: [], hist: [], showHist: false, loading: true, q: '', from: '', to: '', month: '', rep: null, imp: null, pendingLink: '', status: '', open: false, tab: 'single', newId: '', view: null, gKey: '', chk: null, rej: null, editing: false, ed: {}, f: blank(), activeBookings: [], names: guestNames, viewBills: {}, fSnap: '', bkNote: '', layout: savedLayout(), properties: [], units: [], busy: false, receiptBusy: false, receipts: [], error: '', formError: '', done: '' }; },
   watch: {
     'f.ownerId'(id) { this.loadOwnerUnits(id); },
     view(r) { this.loadHistory(r); this.loadViewBills(r); this.loadReceiptList(r ? [r] : []); },
@@ -782,6 +793,9 @@ export default {
       (this.ed.lines || []).forEach(x => { if (x.forMonth && !list.includes(x.forMonth)) list.push(x.forMonth); });
       return this.monthOptions(list.sort());
     },
+    canMethods() { return useSession().role === 'director'; },   // the rules let only a Director write config
+    MODES() { return methodOptions(this.methods, this.f?.mode); },
+    edModes() { return methodOptions(this.methods, this.ed?.mode); },
     isDirector() { return ['director', 'branchDirector'].includes(useSession().role); },
     // ---- ONE-TIME import (18 Nov 2026) ----
     impRows() { return this.imp?.list ? matchRows(this.imp.list, this.properties, this.imp.allUnits, this.imp.choice, this.imp.map) : []; },
@@ -855,6 +869,7 @@ export default {
   },
   unmounted() { window.removeEventListener('beforeunload', this.warnLeave); },
   async mounted() {
+    loadPayMethods().then(list => { this.methods = list; });
     window.addEventListener('beforeunload', this.warnLeave);
     await this.load();
     // 23 Nov 2026: a bill's "Record payment" on the booking opens the form on Utilities with that bill ticked
@@ -1751,7 +1766,7 @@ export default {
         // Every PMS unit (units are matched across all properties); staff names for Verified By; every payment already saved
         const [unitSnap, users, have] = await Promise.all([
           getDocs(collection(db, 'units')),
-          getDocs(collection(db, 'users')).catch(() => ({ docs: [] })),
+          staffSnap().catch(() => ({ docs: [] })),
           getDocs(collection(db, 'offlinePayments'))]);
         I.allUnits = unitSnap.docs.map(d => ({ id: d.id, ...d.data() })).filter(u => u.active !== false && u.unitCode);
         users.docs.forEach(d => { const u = d.data(); if (u.email) I.names[String(u.email).toLowerCase()] = u.displayName || ''; });
@@ -1929,6 +1944,14 @@ export default {
 .v-part { display: grid; grid-template-columns: 1fr auto; gap: 0.125rem 0.625rem; padding: 0.5rem 0.75rem; border: 1px solid var(--border); border-radius: 0.5rem; font-size: 0.875rem; }
 .v-bill { grid-column: 1 / -1; display: flex; justify-content: space-between; font-size: 0.8125rem; color: var(--muted); padding-left: 0.625rem; }
 .head-actions { display: flex; gap: 0.5rem; flex: none; margin-left: auto; }
+/* .modal.op-set: the page's wider .modal rules further down would win over a single class */
+.modal.op-set { max-width: 24rem; width: calc(100% - 2rem); padding: 1.25rem 1.25rem 1.5rem; }
+.op-set-head { display: flex; justify-content: space-between; align-items: center; margin-bottom: 12px; }
+.op-set-head h2 { margin: 0; }
+.op-set-x { border: 0; background: transparent; font-size: 1.625rem; line-height: 1; color: var(--muted); cursor: pointer; min-width: 2.25rem; min-height: 2.25rem; }
+.op-set-row { display: flex; justify-content: space-between; align-items: center; gap: 12px; width: 100%; text-align: left; border: 1px solid var(--border); background: var(--surface); color: var(--text); border-radius: 12px; padding: 14px; min-height: 5.25rem; margin-top: 10px; font: inherit; cursor: pointer; }
+.op-set-row b { display: block; font-weight: 600; } .op-set-row small { color: var(--muted); font-size: 0.8125rem; }
+.op-set-row:hover, .op-set-row:focus-visible { border-color: var(--accent); background: var(--accent-soft); outline: none; }
 .page-head > div:first-child { flex: 1 1 320px; min-width: 0; }
 .live-line { margin-top: 0.375rem; }
 .kpis { display: grid; grid-template-columns: repeat(6, minmax(0, 1fr)); gap: 0.75rem; }

@@ -14,6 +14,7 @@ import { db } from '@/lib/firebase.js';
 import { collection, doc, getDoc, getDocs, query, where, orderBy, limit, writeBatch, serverTimestamp, Timestamp, deleteDoc, deleteField } from 'firebase/firestore';
 import { audit } from '@/lib/finance-data.js';
 import { seesStaff } from '@/lib/property-scope.js';
+import { staffSnap } from '@/lib/staff-list.js';
 
 // ---------- Settings ----------
 // The same defaults as the app and the Firestore rules (agreed 11 Nov 2026).
@@ -204,7 +205,7 @@ export async function loadFirstDay() {
 }
 // Active staff with a role (the same people who can sign in to the app).
 export async function loadStaff() {
-  const snap = await getDocs(collection(db, 'users'));
+  const snap = await staffSnap();
   return snap.docs.map(d => ({ uid: d.id, ...d.data() }))
     .filter(u => u.active !== false && u.role && seesStaff(u))   // Branch Directors: staff in their branches only (24 Nov 2026)
     .map(u => ({ uid: u.uid, name: u.displayName || u.email || 'Unknown', email: u.email || '', role: u.role, intern: !!u.intern, joinDate: u.joinDate || '' }))

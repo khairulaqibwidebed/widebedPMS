@@ -16,6 +16,7 @@ import { collection, doc, getDoc, getDocs, setDoc, updateDoc, addDoc, deleteDoc,
 import { db } from '@/lib/firebase.js';
 import { useSession } from '@/stores/session.js';
 import { sendPush } from '@/lib/push.js';
+import { staffSnap } from '@/lib/staff-list.js';
 
 const me = () => useSession();
 function stamp(created) {
@@ -146,7 +147,7 @@ export async function addGenerated(data) {
 // ---- Renewals ----
 // Active staff for the "In charge" picker: [{ uid, name, role }].
 export async function listStaff() {
-  return rows(await getDocs(collection(db, 'users')))
+  return rows(await staffSnap())
     .filter(u => u.active !== false && u.role)
     .map(u => ({ uid: u.id, name: u.displayName || u.email || 'Staff', role: u.role, intern: u.intern === true }))   // intern: HR details tick (26 Nov 2026, Final Approval filter)
     .sort((a, b) => a.name.localeCompare(b.name));

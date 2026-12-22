@@ -148,10 +148,10 @@ import { askConfirm } from '@/lib/confirm.js';
 import { toast } from '@/lib/toast.js';
 import { monthName } from '@/lib/format.js';
 import { loadAllBookings, guestNames } from '@/lib/booking-search.js';
-import { kindLabel, KINDS, PILL, PAY_MODES, money, r2, datesText, statusPill, loadBills, newBill, linesProblem, linkBills, purposeText, billMailLink, billOf } from '@/lib/utility-bills.js';
+import { kindLabel, KINDS, PILL,  money, r2, datesText, statusPill, loadBills, newBill, linesProblem, linkBills, purposeText, billMailLink, billOf } from '@/lib/utility-bills.js';
 import DateInput from '@/components/DateInput.vue';
+import { cleanMethods, loadPayMethods, methodOptions } from '@/lib/pay-methods.js';
 
-const MODES = [{ value: '', label: 'Choose method' }, ...PAY_MODES.map(x => ({ value: x, label: x }))];
 // Each line has its own period (13 Nov 2026): <kind>, <kind>From, <kind>To for every kind in KINDS (Internet added 30 Nov 2026)
 const blank = (from = '', to = '') => ({ ...Object.fromEntries(KINDS.flatMap(k => [[k.key, ''], [k.key + 'From', from], [k.key + 'To', to]])), driveFolder: '' });
 const today = () => { const d = new Date(); return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`; };
@@ -162,10 +162,12 @@ export default {
   popups: { ok: 'done' },   // 16 Nov 2026: its messages show as corner popups (lib/page-popups.js)
   components: { DateInput, FormField, OptionPicker, DriveFiles, StepStrip, FormSaved },
   emits: ['dirty'],
-  data() { return { KINDS, PILL, MODES, f: blank(), start: JSON.stringify(blank()), bookings: [], names: guestNames, bookingId: '', loading: true, tenant: {}, tenantLoaded: false,
+  data() { return { KINDS, PILL, methods: cleanMethods(), f: blank(), start: JSON.stringify(blank()), bookings: [], names: guestNames, bookingId: '', loading: true, tenant: {}, tenantLoaded: false,
     earlier: null, ebOpen: '', billId: newId('utilityBills'), payId: newId('offlinePayments'), pay: blankPay(), savedBill: null,
     step: 0, saved: false, busy: false, error: '', done: '' }; },
   computed: {
+    // The Offline Payments list, without OTA (a bill is never paid through a booking site)
+    MODES() { return methodOptions(this.methods.filter(m => m !== 'OTA'), this.pay?.mode); },
     bookingOptions() {
       return this.bookings.map(b => {
         const cols = [this.names[b.id] || b.id, b.bookingNo || '—', b.propertyName || '—', b.unitCode || b.unitId || '—', `${b.arrival || ''} to ${b.departure || ''}`, b.stay];
@@ -215,6 +217,7 @@ export default {
     }
   },
   async mounted() {
+    loadPayMethods().then(list => { this.methods = list; });
     await this.load();
     const want = this.$route?.query?.booking;
     if (want && this.bookings.some(b => b.id === want)) this.bookingId = String(want);

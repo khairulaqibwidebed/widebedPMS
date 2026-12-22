@@ -56,14 +56,17 @@ export function loadUnits(propertyId) {
 }
 
 // Units with every terms version (so the settings panel can show history), plus the property rate version for the month.
-export async function loadSetup(propertyId, month) {
+// savedTerms: unit terms may be up to 10 minutes old (exports only). Anything that works out or saves money reads them fresh.
+// They are kept under units:<property>, so whatever forgets the units forgets these too.
+export async function loadSetup(propertyId, month, { savedTerms = false } = {}) {
+  const termsOf = async id => (await getDocs(collection(db, 'units', id, 'terms'))).docs.map(d => ({ id: d.id, ...d.data() }));
   const [units, rateSnap] = await Promise.all([
     loadUnits(propertyId).then(list => list.map(u => ({ ...u }))),   // copies: terms are added below, and the saved list is shared
     getDocs(collection(db, 'properties', propertyId, 'rateVersions'))
   ]);
-  const termSnaps = await Promise.all(units.map(u => getDocs(collection(db, 'units', u.id, 'terms'))));
+  const terms = await Promise.all(units.map(u => (savedTerms ? cached(`units:${propertyId}:terms:${u.id}`, TTL.mid, () => termsOf(u.id)) : termsOf(u.id))));
   units.forEach((u, i) => {
-    u.termHistory = termSnaps[i].docs.map(d => ({ id: d.id, ...d.data() }));
+    u.termHistory = terms[i];
     u.terms = latestVersion(u.termHistory, month);
   });
   // The property's rate versions with the shared Fees & Rates worked in (lib/shared-rates.js, 12 Nov 2026)

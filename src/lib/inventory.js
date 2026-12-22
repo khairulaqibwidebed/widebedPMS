@@ -23,6 +23,7 @@ import { collection, doc, getDoc, getDocs, query, where, runTransaction, serverT
 import { db } from '@/lib/firebase.js';
 import { can } from '@/lib/access.js';
 import { notifyGroup, notifyUser } from '@/services/notificationService.js';
+import { staffSnap } from '@/lib/staff-list.js';
 
 export const DEFAULT_STORES = [{ id: 'hq', name: 'HQ store' }];
 const KNOWN_PREFIX = { linen: 'LIN', amenities: 'AMN', cleaning: 'CLN', appliances: 'APL', tools: 'TLS', other: 'OTH', kitchen: 'KIT', furniture: 'FUR', electrical: 'ELC', stationery: 'STN' };
@@ -118,7 +119,7 @@ export async function loadSettings() {
 export const picStores = (me, settings) => (settings?.stores || []).filter(s => (s.pics || []).some(p => p.uid === me?.user?.uid));
 // Active staff for the PIC picker: [{ uid, name, role }]
 export async function loadStaffList() {
-  const snap = await getDocs(collection(db, 'users'));
+  const snap = await staffSnap();
   return snap.docs.map(d => ({ uid: d.id, ...d.data() })).filter(u => u.active !== false && u.role && u.role !== 'ai')
     .map(u => ({ uid: u.uid, name: String(u.displayName || u.name || u.email || u.uid).slice(0, 80), role: u.role }))
     .sort((a, b) => a.name.localeCompare(b.name));
