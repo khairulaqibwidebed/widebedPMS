@@ -306,6 +306,7 @@ import { loadBranches, loadTesting } from '@/lib/branches.js';
 import { guardCall } from '@/lib/login-guard.js';
 import { HK_ROLE, hkEmail, usernameOf, usernameOk, cleanUsername, passwordProblem } from '@/lib/housekeeping.js';
 import { PAGES, ACCESS_ROWS, GROUP_NOTES, PRESETS, permsOf, cleanPerms, samePerms, permLabel, levelsOf, rowLevel, setRowLevel, LEVEL_LABEL, levelLabel, AI_ROLE } from '@/lib/access.js';
+import { forgetStaff } from '@/lib/staff-list.js';
 
 const me = useSession();
 
@@ -629,6 +630,7 @@ export default {
           if (properties.length) changes.push({ field: 'properties', old: [], new: properties });
           audit(batch, 'staff.create', uid, changes, 'New staff account');
           await batch.commit();
+          forgetStaff();
           if (hk) this.okMsg = `${name} added as ${ROLE_LABEL[p.role]}. They sign in with the username "${username}" and the password you set.`;
           else {
             try { await sendPasswordResetEmail(auth, email); } catch (_) {}
@@ -652,6 +654,7 @@ export default {
           });
           audit(batch, 'staff.update', p.id, changes, p.reason.trim());
           await batch.commit();
+          forgetStaff();
           this.okMsg = `${name} updated. Changes apply the next time they open a page.`;
           // The person hears that their role or page access changed (3 Nov 2026). Not for switched-off accounts or yourself.
           const roleChanged = p.role !== o.role, accessChanged = changes.some(c => ['perms', 'properties', 'branches'].includes(c.field));

@@ -23,6 +23,7 @@ import { notifyUser } from '@/services/notificationService.js';
 import { listParticipants } from './quarters.js';
 import { cohScoreFromRatings } from './calc.js';
 import { canRate, cleanPairs, HK_ROLE } from '@/lib/housekeeping.js';
+import { staffSnap } from '@/lib/staff-list.js';
 
 const me = () => useSession();
 const rows = snap => snap.docs.map(d => ({ id: d.id, ...d.data() }));
@@ -114,7 +115,7 @@ export async function deleteQuestion(id, title = '') {
 // 19 Nov 2026: + general: [uid] (General group, Draft 0.92). Interns come from users/{uid}.intern (HR details tick).
 // Each person's current role and intern tick, from the staff list (the rules read the same users/{uid} fields).
 export async function loadStaffFlags() {
-  const snap = await getDocs(collection(db, 'users'));
+  const snap = await staffSnap();
   const roles = {}, interns = new Set(), names = {};
   for (const d of snap.docs) {
     roles[d.id] = d.data().role || ''; if (d.data().intern === true) interns.add(d.id);   // as the rules read it

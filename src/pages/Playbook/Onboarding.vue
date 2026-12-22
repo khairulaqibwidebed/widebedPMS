@@ -233,6 +233,7 @@ import { toast } from '@/lib/toast.js';
 import { askConfirm } from '@/lib/confirm.js';
 import { useSession } from '@/stores/session.js';
 import { STAGES, withIds } from './onboarding-stages.js';
+import { staffSnap } from '@/lib/staff-list.js';
 
 const me = useSession();
 
@@ -391,7 +392,7 @@ export default {
       this.askLeave = false; this.switchTab(this.goTab);
     },
     async loadNewcomers() {
-      const [prog, users] = await Promise.all([getDocs(collection(db, 'onboardingProgress')), getDocs(collection(db, 'users'))]);
+      const [prog, users] = await Promise.all([getDocs(collection(db, 'onboardingProgress')), staffSnap()]);
       const names = Object.fromEntries(users.docs.map(u => [u.id, u.data()]));
       this.newcomers = prog.docs.map(d => {
         const u = names[d.id] || {};

@@ -10,6 +10,7 @@ import { normState } from '@/lib/states.js';
 import { audit } from '@/lib/finance-data.js';
 import { can } from '@/lib/access.js';
 import { notifyUser } from '@/services/notificationService.js';
+import { forgetStaff } from '@/lib/staff-list.js';
 // 9 Dec 2026 (Khairul): the person is told when a branch change gives or takes properties (best effort)
 const tellAccess = (me, uid, title, ids) => notifyUser({ recipientUid: uid, type: 'access', link: '/', refId: uid, title,
   message: `${ids.join(', ')}`.slice(0, 400) + `. Changed by ${me.name || 'a Director'}. Reload a page to see it.` }).catch(e => console.warn('Notification not sent:', e));
@@ -93,6 +94,7 @@ export async function saveBranch(me, b, { all = [], isNew = false, hidden = [] }
   if (moved.length) changes.push({ field: 'moved', old: null, new: moved.join(', ').slice(0, 400) });
   audit(batch, me, { action: isNew ? 'branch.create' : 'branch.update', entity: `branches/${b.id}`, changes });
   await batch.commit();
+  forgetStaff();
   cache = null;
   // Properties that left a branch: removed here, or taken from another branch into this one
   const leaving = [...new Set([...(before?.propertyIds || []).filter(id => !ids.includes(id)),
@@ -124,6 +126,7 @@ export async function giveAccess(me, to) {
       batch.update(doc(db, 'users', d.id), { properties: next, updatedAt: serverTimestamp(), updatedBy: me.user.uid, updatedByName: me.name || '' });
       audit(batch, me, { action: 'staff.update', entity: `users/${d.id}`, changes: [{ field: 'properties', old: has, new: next }], reason: 'Branch gives every property' });
       await batch.commit();
+      forgetStaff();
       out.given++;
       if (d.id !== me.user.uid) tellAccess(me, d.id, add.length === 1 ? 'You were given a property' : `You were given ${add.length} properties`, add);
     } catch (e) { console.warn('Could not add properties to a staff account:', e.code || e.message); out.failed++; }
@@ -151,6 +154,7 @@ async function takeAccess(me, leaving, to) {
       batch.update(doc(db, 'users', d.id), { properties: left, updatedAt: serverTimestamp(), updatedBy: me.user.uid, updatedByName: me.name || '' });
       audit(batch, me, { action: 'staff.update', entity: `users/${d.id}`, changes: [{ field: 'properties', old: has, new: left }], reason: 'Property moved out of its branch' });
       await batch.commit();
+      forgetStaff();
       out.removed++;
       if (d.id !== me.user.uid) tellAccess(me, d.id, gone.length === 1 ? 'A property was taken off your access' : `${gone.length} properties were taken off your access`, gone);
     } catch (e) { console.warn('Could not remove a property from a staff account:', e.code || e.message); out.failed++; }
@@ -184,6 +188,7 @@ export async function branchNewProperties(me, list) {
       batch.update(doc(db, 'branches', bid), { propertyIds: arrayUnion(...ids), updatedAt: serverTimestamp(), updatedBy: me.user.uid, updatedByName: me.name || '' });
       audit(batch, me, { action: 'branch.update', entity: `branches/${bid}`, changes: [{ field: 'properties', old: b.propertyIds.length, new: b.propertyIds.length + ids.length }], reason: 'New property in the same state' });
       await batch.commit();
+      forgetStaff();
       placed.push(`${b.name}${ids.length > 1 ? ` (${ids.length})` : ''}`);
       if (b.active) { const g = await giveAccess(me, { id: bid, ids: [...b.propertyIds, ...ids], roles: b.autoRoles || [] }); given += g.given; giveFailed += g.failed; }
     } catch (e) {
@@ -222,6 +227,7 @@ export async function setTesting(me, branch, pid, on) {
       batch.update(doc(db, 'users', d.id), { properties: left, updatedAt: serverTimestamp(), updatedBy: me.user.uid, updatedByName: me.name || '' });
       audit(batch, me, { action: 'staff.update', entity: `users/${d.id}`, changes: [{ field: 'properties', old: has, new: left }], reason: 'Property marked as testing' });
       await batch.commit();
+      forgetStaff();
       out.removed++;
     } catch (e) { console.warn('Could not remove a testing property from a staff account:', e.code || e.message); out.failed++; }
   }
@@ -247,6 +253,7 @@ export async function deleteBranch(me, id) {
   batch.delete(doc(db, 'branches', id));
   audit(batch, me, { action: 'branch.delete', entity: `branches/${id}`, changes: [{ field: 'branch', old: b.name, new: null }] });
   await batch.commit();
+  forgetStaff();
   cache = null;
   return '';
 }
@@ -266,6 +273,7 @@ export async function branchesFromStates(me, { driveStates = {}, properties = []
   if (!made.length) return [];
   audit(batch, me, { action: 'branch.fromStates', entity: 'branches', changes: [{ field: 'branches', old: null, new: made.join(', ') }] });
   await batch.commit();
+  forgetStaff();
   cache = null;
   return made;
 }

@@ -8,6 +8,7 @@ import { collection, doc, getDoc, getDocs, query, where, orderBy, limit, getCoun
 import { dayOffset } from './format.js';
 import { scoped, scopedOrBlank, getScoped, mine } from './property-scope.js';
 import { STAGES, withIds } from '@/pages/Playbook/onboarding-stages.js';
+import { staffSnap } from '@/lib/staff-list.js';
 
 const ms = t => (t?.toMillis ? t.toMillis() : t?.toDate ? t.toDate().getTime() : 0);
 const rows = snap => snap.docs.map(d => ({ id: d.id, ...d.data() }));
@@ -91,7 +92,7 @@ function weekStart() {
 export async function loadIT(uid) {
   const [tickets, usersSnap, uploads, auditSnap] = await Promise.all([
     loadMyTickets('it', uid, { tagOnly: true }),
-    getDocs(collection(db, 'users')),
+    staffSnap(),
     loadUploads(5),
     // Index: auditLog role ASC, at DESC (fb/indexes_dash.json).
     getDocs(query(collection(db, 'auditLog'), where('role', '==', 'it'), orderBy('at', 'desc'), limit(10)))
@@ -123,7 +124,7 @@ export async function loadHR() {
     getDocs(query(cs, where('kind', '==', 'director'), where('fromId', '==', auth.currentUser?.uid || '-'))),
     Promise.all(SOP_KEYS.map(([k]) => getDoc(doc(db, 'sops', k)))),
     getDocs(collection(db, 'onboardingProgress')),
-    getDocs(collection(db, 'users')),
+    staffSnap(),
     getDoc(doc(db, 'playbook', 'onboarding'))
   ]);
   const byNewest = (a, b) => ms(b.createdAt) - ms(a.createdAt) || (b.ref || '').localeCompare(a.ref || '');

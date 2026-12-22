@@ -23,6 +23,7 @@ import { collection, doc, getDoc, getDocs, query, where, orderBy, writeBatch, ru
 import { audit } from '@/lib/finance-data.js';
 import { listen } from '@/lib/use-live.js';
 import { notifyRole, notifyUser } from '@/services/notificationService';
+import { staffSnap } from '@/lib/staff-list.js';
 
 export const LIMIT_SHARE = 0.5;   // 50% of the monthly salary, per request
 export const DEFAULT_SIGNER = 'Miss Chloe';
@@ -159,7 +160,7 @@ export async function createAdvance(me, limit, { amount, reason }) {
 // The staff member signs the paper copy (sent on WhatsApp); HR then marks it signed outside the PMS as usual.
 // Who can get one: active, not interns, not HR themselves, with IC and salary on HR details.
 export async function loadFormStaff(myUid) {
-  const [snap, hr] = await Promise.all([getDocs(collection(db, 'users')), loadStaffHR()]);
+  const [snap, hr] = await Promise.all([staffSnap(), loadStaffHR()]);
   return snap.docs.map(d => ({ id: d.id, ...d.data() }))
     .filter(u => u.active !== false && u.intern !== true && u.id !== myUid && hr[u.id]?.ic && hr[u.id]?.salary > 0)
     .map(u => ({ id: u.id, name: u.displayName || u.email || '', role: u.role, dept: deptOf(u.role), hr: hr[u.id] }))
