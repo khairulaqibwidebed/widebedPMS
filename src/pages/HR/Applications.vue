@@ -526,9 +526,11 @@ export default {
         await Promise.all([worker(), worker(), worker()]);
         if (gone()) return;
         prn.step = 'Making the PDF…';
-        const { bytes, skipped } = await buildApplicationPdf(this.printData(a, form, files, prn.hr));
+        const { bytes, skipped, locked } = await buildApplicationPdf(this.printData(a, form, files, prn.hr));
         if (gone()) return;
         this.prn = null;
+        if (locked.length) await askConfirm({ title: 'Password protected file', alertOnly: true, confirmText: 'OK', lines: locked,
+          message: `${locked.length === 1 ? 'This file is password protected and' : 'These files are password protected and'} won't be printed. Open ${locked.length === 1 ? 'it' : 'them'} from the application to print separately.` });
         this.$refs.viewer.openLocal(new Blob([bytes], { type: 'application/pdf' }), `Application ${a.ref} ${a.name || ''}`.replace(/[\\/:*?"<>|]/g, '').trim() + '.pdf');
         if (skipped.length) toast.info(`Not in the PDF, open separately: ${skipped.join(', ')}`);
       } catch (e) {

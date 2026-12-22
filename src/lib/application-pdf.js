@@ -1,5 +1,6 @@
 // One job application as an A4 PDF (22 Dec 2026): every answered section, the HR block when asked for, then the
-// attached files as extra pages. PDF, JPG and PNG are appended; anything else gets a page saying to open it separately.
+// attached files as extra pages. PDF, JPG and PNG are appended; a password protected PDF is left out (the file list says so);
+// anything else gets a page saying to open it separately.
 import { isShown } from './application-form.js';
 
 const W = 595.28, H = 841.89, L = 48, R = W - 48, FULL = R - L, BOTTOM = H - 52;
@@ -58,7 +59,7 @@ async function logoBytes() {
 /**
  * d: { title, ref, received, source, name, position, stage, stageDate, sections,
  *      files: [{ label, name, bytes, problem }], notUploaded: [label], hr: null | { history: [{date, stage, by, reason}], notes, before: [text] } }
- * kit: pdf-lib and fonts, only passed in by tests. Returns { bytes, skipped: [file name] }.
+ * kit: pdf-lib and fonts, only passed in by tests. Returns { bytes, skipped: [file name], locked: [file name] }.
  */
 export async function buildApplicationPdf(d, kit = null) {
   const { lib, fontkit, fonts } = kit || await (await import('./statement-pdf.js')).loadPdfKit();
@@ -237,7 +238,8 @@ export async function buildApplicationPdf(d, kit = null) {
         a.image = isPng(b) ? await pdf.embedPng(b) : await pdf.embedJpg(b);
       } else a.problem = 'This file type (for example Word) cannot be added to a PDF.';
     } catch (e) {
-      a.problem = /encrypt/i.test(e?.message || '') ? 'This PDF is password protected.' : 'The file could not be read. It may be damaged.';
+      a.locked = /encrypt/i.test(e?.message || '');   // no page for it (22 Dec 2026)
+      a.problem = a.locked ? 'This PDF is password protected.' : 'The file could not be read. It may be damaged.';
     }
   }
   let rows = [];
@@ -264,9 +266,13 @@ export async function buildApplicationPdf(d, kit = null) {
   // Where each attachment lands: after all the pages above, in order
   let next = own.length + 1;
   attached.forEach((f, i) => {
+    const c = rows[i];
+    if (f.locked) {
+      if (c) c.page.drawText('Not included', { x: c.x, y: H - c.top, size: c.size, font: reg, color: ink });
+      return;
+    }
     const count = f.pages ? f.pages.length : 1;
     const where = count > 1 ? `Pages ${next} to ${next + count - 1}` : `Page ${next}`;
-    const c = rows[i];
     if (c) c.page.drawText(f.problem ? `${where} (not added)` : where, { x: c.x, y: H - c.top, size: c.size, font: reg, color: ink });
     next += count;
   });
@@ -279,6 +285,7 @@ export async function buildApplicationPdf(d, kit = null) {
 
   const label = f => `${f.label}: ${f.name}`;
   for (const f of attached) {
+    if (f.locked) continue;
     if (f.pages) { f.pages.forEach(p => pdf.addPage(p)); continue; }
     page = pdf.addPage([W, H]); y = 40;
     wrap(label(f), FULL, 10, true).forEach(s => { y += 13; text(s, L, y, 10, true); });
@@ -295,5 +302,5 @@ export async function buildApplicationPdf(d, kit = null) {
     }
   }
 
-  return { bytes: await pdf.save(), skipped: attached.filter(f => f.problem).map(f => f.name) };
+  return { bytes: await pdf.save(), skipped: attached.filter(f => f.problem && !f.locked).map(f => f.name), locked: attached.filter(f => f.locked).map(f => f.name) };
 }
