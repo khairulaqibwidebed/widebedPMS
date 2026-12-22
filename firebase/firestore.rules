@@ -1,4 +1,6 @@
 rules_version = '2';
+// Draft 1.74, 22 Dec 2026 (Khairul): config/paymentMethods may also be written with the "Payment methods" tick plus Offline
+//   Payments Full (Branch Directors never: company-wide).
 // Draft 1.73, 22 Dec 2026 (Khairul): merged into one file: Tenant Leads (to 1.72), Crane's Visit In, and QC Site Inspection
 //   (qcInspections and its counter, HR's usual tick), which was only in the old root firestore.rules.
 // From Crane's copy (numbered 1.71 there), 22 Dec 2026: Visit In (checkins/checkinCount) finally merged in — it was added at the attendance app's own
@@ -105,7 +107,7 @@ service cloud.firestore {
     function isTopDirector() { return role() == 'director'; }
     function isBD()       { return role() == 'branchDirector'; }
     function myBranches() { return myRec().get('branches', []); }
-    function bdDenied()   { return ['bookingSettings.edit', 'agreementSetup.view', 'whatsNew.edit', 'playbook.edit', 'sops.edit']; }
+    function bdDenied()   { return ['bookingSettings.edit', 'agreementSetup.view', 'whatsNew.edit', 'playbook.edit', 'sops.edit', 'payMethods.view']; }
     function isIT()       { return role() == 'it'; }
     function isHR()       { return role() == 'hr'; }
     function opsRole()    { return role() == 'operations'; }
@@ -479,6 +481,14 @@ service cloud.firestore {
       allow write: if can('driveFolders.edit')
         && newKeysOnly(['props', 'updatedBy', 'updatedAt'])
         && request.resource.data.props is map && request.resource.data.updatedBy == request.auth.uid;
+    }
+
+    // Draft 1.74: the payment methods of Offline Payments. All staff read (config/{docId} above).
+    match /config/paymentMethods {
+      allow write: if (isTopDirector() || (can('payMethods.view') && can('offlinePayments.edit')))
+        && newKeysOnly(['list', 'updatedAt', 'updatedBy', 'updatedByName'])
+        && request.resource.data.list is list && request.resource.data.list.size() <= 30
+        && request.resource.data.updatedBy == request.auth.uid;
     }
 
     // Booking invoice defaults (Draft 0.71): read by whoever makes a booking; written by Directors only.
