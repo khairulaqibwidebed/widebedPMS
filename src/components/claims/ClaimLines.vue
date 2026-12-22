@@ -17,7 +17,7 @@
           <div><dt>Description</dt><dd>{{ x.description }}</dd></div>
           <div><dt>Purpose / remark</dt><dd>{{ x.purpose }}</dd></div>
           <div><dt>Unit no.</dt><dd :class="{ none: !x.unit }">{{ x.unit || 'N/A' }}</dd></div>
-          <div><dt>Cost of owner / tenant</dt><dd :class="{ none: !x.cost }">{{ x.cost ? rm(x.cost) : 'N/A' }}</dd></div>
+          <div><dt>Cost of owner / tenant</dt><dd :class="{ none: !x.cost }">{{ costText(x.cost, rm) || 'N/A' }}</dd></div>
         </dl>
         <h4>Supplier</h4>
         <dl>
@@ -41,7 +41,7 @@
 <script>
 // A sent claim's expense lines, read only (14 Dec 2026): a summary, then one card each, grouped as in the form. The first
 // starts open. Used by My Claims and Finance > Staff Claims.
-import { ORIGINS, UNDER } from '@/lib/claims.js';
+import { ORIGINS, UNDER, COST_OF, costText } from '@/lib/claims.js';
 import { rm, dmy } from '@/lib/format.js';
 import ClaimThumbs from '@/components/claims/ClaimThumbs.vue';
 
@@ -50,10 +50,12 @@ export default {
   props: { claim: { type: Object, required: true } },
   data() { return { ORIGINS, UNDER, open: 0 }; },
   computed: {
-    cost() { return this.claim.items.reduce((t, x) => t + (Number(x.cost) || 0), 0); },
+    // What the owner or tenant pays: the whole expense when one is picked; older claims typed an amount
+    cost() { return this.claim.items.reduce((t, x) => t + (Number(x.cost === '1wss' ? 0 : COST_OF[x.cost] ? x.amount : x.cost) || 0), 0); },
     fileCount() { return this.claim.items.reduce((n, x) => n + this.filesOf(x).length, 0); }
   },
   methods: {
+    costText,
     rm, dmy,
     filesOf(x) { return [...(x.receipts || []).map(f => ({ ...f, label: 'Receipt' })), ...(x.einvoiceFiles || []).map(f => ({ ...f, label: 'e-Invoice' }))]; }
   }

@@ -93,7 +93,7 @@
               <div class="field"><label :for="'p' + x.key" class="req">Purpose / remark</label><input class="input" :id="'p' + x.key" maxlength="300" v-model="x.purpose" placeholder="The business reason"></div>
               <div class="grid2">
                 <div class="field"><label :for="'u' + x.key">Unit no. <span class="muted">optional</span></label><input class="input" :id="'u' + x.key" list="cUnits" maxlength="40" v-model="x.unit"></div>
-                <div class="field"><label :for="'o' + x.key">Cost of owner / tenant (RM) <span class="muted">optional</span></label><input class="input" :id="'o' + x.key" type="number" min="0" step="0.01" v-model="x.cost" placeholder="0.00"></div>
+                <div class="field"><label :for="'o' + x.key">Cost of owner / tenant <span class="muted">optional</span></label><select class="select" :id="'o' + x.key" v-model="x.cost"><option value="">N/A</option><option v-for="(label, k) in COST_OF" :key="k" :value="k">{{ label }}</option></select></div>
               </div>
             </section>
 
@@ -178,7 +178,7 @@
 // Staff: send a claim with receipts, follow it to Paid. The Director approves, Finance checks and pays (Finance > Claims).
 // Data shape and flow: lib/claims.js.
 import { createClaim, newClaimId, watchMyClaims, withdrawClaim, blankItem, itemTotal, itemError, loadPayee, savePayee, loadClaimDraft, saveClaimDraft, deleteClaimDraft, typeLabel, statusOf, addedAt, TYPES, STATUS, PAY_METHODS,
-  COMPANIES, MAX_ITEMS, ORIGINS, UNDER, todayIso } from '@/lib/claims.js';
+  COMPANIES, MAX_ITEMS, ORIGINS, UNDER, COST_OF, todayIso } from '@/lib/claims.js';
 import ClaimFiles from '@/components/claims/ClaimFiles.vue';
 import SupplierPicker from '@/components/claims/SupplierPicker.vue';
 import { loadSuppliers, findSupplier } from '@/lib/claim-suppliers.js';
@@ -210,7 +210,7 @@ export default {
     when() { return this.newOpen && started(this.f); },
     save() { return { newOpen: true, newId: this.newId, f: this.f, openKey: this.openKey, payOpen: this.payOpen, setup: this.setup, step: this.step, draftClaim: this.draftClaim, savedJson: this.savedJson }; },
     ready() { return !this.loading; }, sending() { return this.busy || !!this.uploading; } },
-  data() { return { intern: !!me.intern, tab: !me.intern && this.$route.query.tab === 'advances' ? 'advances' : 'claims', TYPES, PAY_METHODS, COMPANIES, MAX_ITEMS, ORIGINS, UNDER,
+  data() { return { intern: !!me.intern, tab: !me.intern && this.$route.query.tab === 'advances' ? 'advances' : 'claims', TYPES, PAY_METHODS, COMPANIES, MAX_ITEMS, ORIGINS, UNDER, COST_OF,
     myName: me.name || '', list: [], loading: true, loadErr: '', okMsg: '', newOpen: false, newId: '', f: blank(), openKey: '', payOpen: false, setup: false, step: 0, savedPayee: null, uploading: 0, draft: null, draftClaim: '', savedJson: '', draftMsg: '', draftBusy: false, unitCodes: [], suppliers: [], err: '', busy: false, sel: null, sheetFor: null, actErr: '' }; },
   watch: { '$route.query.tab'(t) { if (this.$route.path === '/Claims') this.tab = !this.intern && t === 'advances' ? 'advances' : 'claims'; },
     newOpen(open) { if (open) { this.loadUnitCodes(); this.loadSupplierList(); } } },
