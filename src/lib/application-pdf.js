@@ -5,6 +5,11 @@ import { isShown } from './application-form.js';
 const W = 595.28, H = 841.89, L = 48, R = W - 48, FULL = R - L, BOTTOM = H - 52;
 
 export function answerText(q, a) {
+  const text = plainText(q, a);
+  // Yes / No and the ticks are stored as codes, so their words are put in capitals here, on old applications too
+  return a.caps || q.type === 'yesno' || q.type === 'check' ? text.toUpperCase() : text;
+}
+function plainText(q, a) {
   if (q.type === 'yesno') {
     const m = a.medical?.[q.id] || {}, word = { yes: 'Yes', no: 'No', unclear: 'Unclear' }[m.answer] || '';
     return m.raw && m.raw.toLowerCase() !== m.answer ? `${word} (typed: ${m.raw})` : word;

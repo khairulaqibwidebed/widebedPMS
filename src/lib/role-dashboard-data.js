@@ -118,7 +118,7 @@ const SOP_KEYS = [['attendance', 'Attendance SOP', '/HR/sops/attendance'], ['adv
   ['allowance', 'Allowance SOP', '/HR/sops/allowance'], ['socso', 'Claim SOCSO', '/HR/sops/socso']];
 export async function loadHR() {
   const cs = collection(db, 'complaints');
-  const [staffSnap, dirSnap, sopSnaps, progSnap, usersSnap, playbook] = await Promise.all([
+  const [complaintSnap, dirSnap, sopSnaps, progSnap, usersSnap, playbook] = await Promise.all([
     getDocs(query(cs, where('kind', '==', 'staff'))),
     // Only the Director complaints this HR person sent (Draft 0.38, 5 Nov 2026)
     getDocs(query(cs, where('kind', '==', 'director'), where('fromId', '==', auth.currentUser?.uid || '-'))),
@@ -128,7 +128,7 @@ export async function loadHR() {
     getDoc(doc(db, 'playbook', 'onboarding'))
   ]);
   const byNewest = (a, b) => ms(b.createdAt) - ms(a.createdAt) || (b.ref || '').localeCompare(a.ref || '');
-  const staff = rows(staffSnap).sort(byNewest), director = rows(dirSnap).sort(byNewest);
+  const staff = rows(complaintSnap).sort(byNewest), director = rows(dirSnap).sort(byNewest);
   // Subject only (private/main, HR and Directors). The sender's name is never read into the dashboard.
   const subjectOf = async c => { const p = await getDoc(doc(db, 'complaints', c.id, 'private', 'main')); return p.exists() ? p.data().subject || '' : ''; };
   const recentStaff = staff.slice(0, 5), recentDir = director.slice(0, 5);

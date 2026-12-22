@@ -98,6 +98,7 @@
           </table>
         </div>
       </Paged>
+      <LoadOlder v-if="hasOlder" :busy="olderBusy" :text="`Every open claim, plus the newest ${recentN}. Older closed ones are not in this list.`" :buttons="[{ key: 200, label: 'Load older closed' }]" @pick="loadOlder" />
       <!-- 18 Dec 2026: the ticked claims as one claim form, or their files in one zip -->
       <div class="bulk" v-if="pickedList.length">
         <div class="bulk-sum">
@@ -206,12 +207,15 @@ import { useSession } from '@/stores/session.js';
 import { askConfirm } from '@/lib/confirm.js';
 import { liveMixin } from '@/lib/use-live.js';
 import DateInput from '@/components/DateInput.vue';
+import { doc } from 'firebase/firestore';
+import { db } from '@/lib/firebase.js';
+import LoadOlder from '@/components/LoadOlder.vue';
 
 const me = useSession();
 const blankPay = () => ({ payDate: todayIso(), payMethod: '', payRef: '', paySlipLink: '' });
 
 export default {
-  components: { SupplierList, ClaimGroups, ClaimLines, ClaimSummary, ClaimSheetDialog, DateInput, DriveFiles, OptionPicker },
+  components: { LoadOlder, SupplierList, ClaimGroups, ClaimLines, ClaimSummary, ClaimSheetDialog, DateInput, DriveFiles, OptionPicker },
   mixins: [liveMixin],
   // 4 Dec 2026 (lib/drafts.js): after a reload or update the search, filters and the open claim come back, with a half-filled
   // pay or reject form. If the claim moved on since (paid, rejected, edited), the draft is dropped with a warning.
@@ -241,7 +245,7 @@ export default {
     const isDir = ['director', 'branchDirector'].includes(me.role);
     return { TYPES, PAY_METHODS, list: [], loading: true, loadErr: '', okMsg: '', sel: null, sheetFor: null, groups: [], groupsErr: '', openGroupId: '', openG: {}, closingG: {}, grouping: false, groupNote: '', groupErr: '', picked: [], selecting: false, lastPicked: '', zipping: '', zipNote: '', actErr: '', busy: false,
       isDir, isTop: me.role === 'director', canPay: can(me, 'claims.edit'), needDirector: true, pay: blankPay(), rejecting: false, reason: '',
-      search: '', fStatus: 'all', fType: 'all', fMonth: 'all', tab: this.$route.query.tab === 'suppliers' ? 'suppliers' : 'claims' };
+      recentN: 100, hasOlder: false, olderBusy: false, baseList: [], extra: {}, search: '', fStatus: 'all', fType: 'all', fMonth: 'all', tab: this.$route.query.tab === 'suppliers' ? 'suppliers' : 'claims' };
   },
   // The tab is kept in the address (?tab=suppliers) so a refresh lands on it
   watch: { '$route.query.tab'(t) { if (this.$route.path === '/Finance/claims') this.tab = t === 'suppliers' ? 'suppliers' : 'claims'; } },
@@ -294,15 +298,31 @@ export default {
   },
   mounted() {
     getClaimSettings().then(s => { this.needDirector = s.directorApproval; }).catch(() => {});
-    this.liveUse('groups', watchGroups(rows => { this.groups = rows; this.groupsErr = ''; }, e => { console.warn('Payment groups did not load:', e); this.groupsErr = e.friendly || friendlyError(e, 'load the payment groups'); }));
-    this.liveUse('all', watchAllClaims(rows => {
-      this.list = rows; this.loading = false;
-      if (this.sel) { const n = rows.find(r => r.id === this.sel.id); if (n) this.sel = n; else this.sel = null; }
-      const id = this.$route.query.id;
-      if (id && !this.sel) { const c = rows.find(r => r.id === id); if (c) this.open(c); }
-    }, e => { this.loadErr = e.friendly || friendlyError(e, 'load the claims'); this.loading = false; }));
+    this.liveUse('groups', watchGroups(rows => { this.groups = rows; this.groupsErr = ''; this.mergeClaims(); }, e => { console.warn('Payment groups did not load:', e); this.groupsErr = e.friendly || friendlyError(e, 'load the payment groups'); }));
+    this.watchList();
   },
   methods: {
+    watchList() {
+      this.liveUse('all', watchAllClaims((rows, hasOlder) => {
+        this.baseList = rows; this.hasOlder = hasOlder; this.olderBusy = false; this.loading = false;
+        this.mergeClaims();
+      }, e => { this.loadErr = e.friendly || friendlyError(e, 'load the claims'); this.loading = false; this.olderBusy = false; }, this.recentN));
+    },
+    loadOlder(more) { this.recentN += Number(more); this.olderBusy = true; this.stopLive('all'); this.watchList(); },
+    // The loaded claims, plus any older one that is needed: the rest of a payment group, or the one a notification opens
+    mergeClaims() {
+      if (this.loading) return;
+      const have = new Set(this.baseList.map(c => c.id)), want = new Set();
+      for (const g of this.groups) if (g.claimIds.some(id => have.has(id))) g.claimIds.forEach(id => want.add(id));
+      if (this.$route.query.id) want.add(this.$route.query.id);
+      for (const id of want) if (!have.has(id) && !this.liveStops['one_' + id])
+        this.live('one_' + id, doc(db, 'claims', id), c => { if (c) this.extra[id] = c; else delete this.extra[id]; this.mergeClaims(); });
+      const rows = [...this.baseList, ...Object.values(this.extra).filter(c => !have.has(c.id))];
+      this.list = rows;
+      if (this.sel) this.sel = rows.find(r => r.id === this.sel.id) || null;
+      const id = this.$route.query.id;
+      if (id && !this.sel && this.opened !== id) { const c = rows.find(r => r.id === id); if (c) { this.opened = id; this.open(c); } }
+    },
     rm, dmy, typeLabel, addedAt,
     go(t) { this.tab = t; this.$router.replace({ query: t === 'suppliers' ? { tab: t } : {} }); },
     count(s) { return this.list.filter(c => statusKey(c) === s).length; },
