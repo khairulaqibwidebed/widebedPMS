@@ -1,5 +1,5 @@
 import { describe, it, expect } from 'vitest';
-import { occupancy, soonestOf, groupOf, dayShort, dayName, weekText, leftText, agoText, daysTo, nightsOf } from '../unit-moves.js';
+import { occupancy, soonestOf, groupOf, dayShort, dayName, weekText, leftText, agoText, daysTo, nightsOf, availability } from '../unit-moves.js';
 
 const T = '2026-12-22';
 const b = (id, arrival, departure, more = {}) => ({ id, unitId: 'u', arrival, departure, ...more });
@@ -36,5 +36,21 @@ describe('groups and wording', () => {
     expect([0, 1, 6].map(leftText)).toEqual(['Today', 'Tomorrow', 'in 6 days']);
     expect([agoText('2026-12-21', T), agoText('2026-12-09', T)]).toEqual(['yesterday', '13 days ago']);
     expect([daysTo('2027-01-16', T), nightsOf(b('x', '2026-11-28', '2026-12-28'))]).toEqual([25, 30]);
+  });
+});
+
+describe('availability', () => {
+  const b = (unitId, arrival, departure, more = {}) => ({ unitId, arrival, departure, ...more });
+  const run = list => availability(list, '2027-01-05', '2027-01-12');
+  it('a stay leaving on the check-in day or arriving on the check-out day does not block', () => {
+    expect(run([b('u', '2026-12-28', '2027-01-05'), b('u', '2027-01-12', '2027-01-20')]).u)
+      .toMatchObject({ free: true, freeFrom: '2027-01-05', nextIn: '2027-01-12' });
+  });
+  it('one booked night takes the unit, and back-to-back stays are joined', () => {
+    expect(run([b('u', '2027-01-11', '2027-01-13', { status: 'pending' }), b('u', '2027-01-13', '2027-01-16')]).u)
+      .toMatchObject({ free: false, start: '2027-01-11', end: '2027-01-16' });
+  });
+  it('cancelled and removed bookings are left out', () => {
+    expect(run([b('u', '2027-01-06', '2027-01-08', { status: 'cancelled' }), b('u', '2027-01-06', '2027-01-08', { removedByHand: true })]).u).toBeUndefined();
   });
 });
