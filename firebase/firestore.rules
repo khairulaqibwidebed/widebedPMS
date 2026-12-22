@@ -1,4 +1,11 @@
 rules_version = '2';
+// Draft 1.73, 22 Dec 2026 (Khairul): merged into one file: Tenant Leads (to 1.72), Crane's Visit In, and QC Site Inspection
+//   (qcInspections and its counter, HR's usual tick), which was only in the old root firestore.rules.
+// From Crane's copy (numbered 1.71 there), 22 Dec 2026: Visit In (checkins/checkinCount) finally merged in — it was added at the attendance app's own
+//   Draft 1.36/1.56 but never carried into this file, so every Visit In has failed with permission-denied ever since.
+//   An off-site (unrecorded) check-in now also needs a short note saying what the visit is for. See the attendance
+//   app's firestore_rules/PATCH-pms-visit-in-checkins.md for the exact edits made here.
+// Draft 1.72, 22 Dec 2026 (Khairul): Tenant Leads email templates: leadTemplates/email { items: [{ id, name, subject, body }] } (Directors write, same readers as WhatsApp). Everything else = 1.71.
 // Draft 1.71, 21 Dec 2026 (Khairul): Tenant Leads sources list: leadTemplates/sources { items: [text] } (Directors write, same readers as the templates). Everything else = 1.70.
 // Draft 1.70, 21 Dec 2026 (Khairul): Tenant Leads. leadTemplates/whatsapp (Directors write; people with the Tenant Leads tick read). offlineInquiries: Operations may also write reachedOutAt and lastMessage (Confirm sent). Everything else = 1.69.
 // Draft 1.69, 21 Dec 2026 (Khairul): offlineInquiries (Tenant Leads): anyone with the Tenant Leads tick may read every lead, not only Operations and the assigned person. Contact details (private) unchanged.
@@ -121,7 +128,7 @@ service cloud.firestore {
           'bookingForms.view', 'newOwnerListings.view', 'newOwnerListings.edit', 'offlinePayments.view', 'driveFolders.view', 'driveFolders.edit',
           'bookingSettings.edit', 'tenantRequests.view', 'tenantRequests.edit', 'split.v2']   // Draft 1.01: bookingSettings.edit; 1.38
         : r == 'it' ? ['split.v2']
-        : r == 'hr' ? ['playbook.edit', 'sops.edit', 'split.v2']
+        : r == 'hr' ? ['playbook.edit', 'sops.edit', 'qcInspection.view', 'split.v2']   // qcInspection: 14 Dec 2026 (QC Site Inspection)
         : r == 'procurement' ? ['owners.view', 'portfolio.view', 'bookings.view', 'newOwnerListings.view', 'newOwnerListings.edit',
           'inventory.view', 'inventory.edit', 'split.v2']   // Draft 1.20: inventory
         : r == 'marketing' ? ['owners.view', 'portfolio.view', 'bookings.view', 'newOwnerListings.view', 'newOwnerListings.edit', 'agents.view', 'agents.edit', 'split.v2']   // Draft 0.94: agents
@@ -552,6 +559,10 @@ service cloud.firestore {
       // Draft 1.68: claim payment groups (CG-0001...)
       allow create: if name == 'claimGroups' && anyStaff() && can('claims.edit') && request.resource.data.next == 2;
       allow update: if name == 'claimGroups' && anyStaff() && can('claims.edit') && request.resource.data.next == resource.data.next + 1;
+      // 14 Dec 2026: QC Site Inspection refs (QC-0001), for anyone with the qcInspection tick
+      allow read: if name == 'qcInspections' && can('qcInspection.view');
+      allow create: if name == 'qcInspections' && can('qcInspection.view') && request.resource.data.next == 2;
+      allow update: if name == 'qcInspections' && can('qcInspection.view') && request.resource.data.next == resource.data.next + 1;
       // Draft 1.58: offline payment receipts (RC-0001...)
       allow read: if name == 'receipts' && (can('offlinePayments.view') || can('offlinePayments.edit'));
       allow create: if name == 'receipts' && (can('offlinePayments.view') || can('offlinePayments.edit')) && request.resource.data.next == 2;
@@ -951,7 +962,7 @@ service cloud.firestore {
     // Draft 1.70: WhatsApp templates for Tenant Leads (one document, items [{ id, name, body }]). Anyone with the Tenant Leads tick reads; Directors write.
     match /leadTemplates/{docId} {
       allow read: if finOrDir() || isIT() || isOps();
-      allow write: if isDirector() && (docId == 'whatsapp' || docId == 'sources');   // Draft 1.71: sources
+      allow write: if isDirector() && (docId == 'whatsapp' || docId == 'sources' || docId == 'email');   // Draft 1.71: sources; 1.72: email
     }
     match /offlineInquiries/{id} {
       allow read: if finOrDir() || isIT() || isOps();   // Draft 1.69: everyone with the Tenant Leads tick reads all leads (contact details stay private below)
@@ -1607,6 +1618,19 @@ service cloud.firestore {
       allow create, update: if anyStaff() && request.auth.uid == uid
         && newKeysOnly(['items', 'updatedAt']) && nd().items is map && nd().items.size() <= 200;
       allow delete: if false;
+    }
+
+    // 14 Dec 2026: Staff Center > QC Site Inspection. One record per PDF made (the PDF itself is in Google Drive,
+    // QC Site Inspections). Read and add: anyone with the qcInspection tick (Directors always). Never changed; Directors may delete.
+    match /qcInspections/{id} {
+      allow read: if can('qcInspection.view');
+      allow create: if can('qcInspection.view')
+        && request.resource.data.keys().hasOnly(['ref', 'property', 'date', 'visit', 'pic', 'picUid', 'pct', 'total', 'max', 'rating', 'photos',
+             'fileId', 'fileName', 'fileLink', 'folderLink', 'byUid', 'byName', 'createdAt'])
+        && request.resource.data.byUid == request.auth.uid
+        && request.resource.data.createdAt == request.time
+        && request.resource.data.ref is string && request.resource.data.fileId is string && request.resource.data.property is string;
+      allow delete: if isDirector();
     }
 
     // complaints/{id}, kind 'staff' (any staff -> HR) or 'director' (HR -> Directors).
@@ -2723,6 +2747,19 @@ service cloud.firestore {
       let p = docPath('attendance', attPrevId(n));
       return exists(p) && ('clockOut' in get(p).data);
     }
+    // Draft 1.71: Visit In. One new check-in c<n>, n = checkinCount + 1 (r = new data, o = old data). An off-site
+    //   (unrecorded) place needs a short note saying what the visit is for; a known place needs none.
+    function attCkOk(r, o) {
+      let n = r.get('checkinCount', 0);
+      let k = 'c' + string(n);
+      let c = r.checkins[k];
+      return n is int && n == o.get('checkinCount', 0) + 1 && n <= 20
+        && r.checkins.diff(o.get('checkins', {})).affectedKeys() == [k].toSet() && !(k in o.get('checkins', {}))
+        && c.keys().hasOnly(['at', 'lat', 'lng', 'accuracy', 'distance', 'inArea', 'placeIdx', 'place', 'note', 'mocked'])
+        && c.at == request.time && c.mocked == false
+        && (c.inArea == true || (c.get('note', '') is string && c.get('note', '').size() >= 3 && c.get('note', '').size() <= 300))
+        && attPlaceOk(c.lat, c.lng, c.inArea, c.get('placeIdx', -1), c.get('place', null));
+    }
 
     match /attendance/{id} {
       // Your own records (a list query must filter uid == you). resource == null: "has today's record been made yet?"
@@ -2778,6 +2815,13 @@ service cloud.firestore {
               && attPlaceOk(nd().clockOutLat, nd().clockOutLng, nd().clockOutInArea,
                    nd().get('clockOutPlaceIdx', -1), nd().get('clockOutPlace', null))
             ) || (
+              // Draft 1.71: Visit In (checkins.c<n> + checkinCount). See attCkOk above.
+              resource.data.date == attToday()
+              && !('clockOut' in resource.data)
+              && changed().hasOnly(['checkins', 'checkinCount', 'updatedAt'])
+              && nd().updatedAt == request.time
+              && attCkOk(nd(), resource.data)
+            ) || (
               'clockOut' in resource.data
               && !('workedMinutes' in resource.data)
               && changed().hasOnly(['workedMinutes'])
@@ -2796,7 +2840,7 @@ service cloud.firestore {
              'clockInAccuracy', 'clockInDistance', 'clockInInArea', 'clockInMocked', 'late', 'lateReason', 'offDay', 'status',
              'platform', 'createdAt', 'updatedAt', 'clockOut', 'clockOutLat', 'clockOutLng', 'clockOutAccuracy', 'clockOutDistance',
              'clockOutInArea', 'clockOutMocked', 'workedMinutes', 'editedBy', 'editedByName', 'editedAt', 'editNote',
-             'clockInPlace', 'clockInPlaceIdx', 'clockOutPlace', 'clockOutPlaceIdx'])
+             'clockInPlace', 'clockInPlaceIdx', 'clockOutPlace', 'clockOutPlaceIdx', 'checkins', 'checkinCount'])
         && nd().clockIn is timestamp
         && (!('clockOut' in nd())
             || (nd().clockOut is timestamp && nd().clockOut > nd().clockIn))

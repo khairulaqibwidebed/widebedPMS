@@ -3,20 +3,10 @@
     <div class="modal lsd" role="dialog" aria-label="Tenant leads settings">
       <div class="lsd-head"><h2>Tenant leads settings</h2><button type="button" class="lsd-x" aria-label="Close" @click="$emit('close')">✕</button></div>
       <div class="tabs lsd-tabs" role="tablist">
-        <button type="button" role="tab" v-if="!phone" :class="{ on: tab === 'display' }" :aria-selected="tab === 'display'" @click="tab = 'display'">Display</button>
-        <button type="button" role="tab" v-if="canTemplates" :class="{ on: tab === 'sources' }" :aria-selected="tab === 'sources'" @click="tab = 'sources'">Sources</button>
-        <button type="button" role="tab" v-if="canTemplates" :class="{ on: tab === 'templates' }" :aria-selected="tab === 'templates'" @click="tab = 'templates'">Templates</button>
+        <button type="button" role="tab" :class="{ on: tab === 'sources' }" :aria-selected="tab === 'sources'" @click="tab = 'sources'">Sources</button>
+        <button type="button" role="tab" :class="{ on: tab === 'templates' }" :aria-selected="tab === 'templates'" @click="tab = 'templates'">Templates</button>
       </div>
-      <div v-if="tab === 'display'" class="lsd-body">
-        <div class="lsd-lab">Show inquiries as</div>
-        <div class="lsd-opts" role="radiogroup" aria-label="Show inquiries as">
-          <button type="button" role="radio" class="lsd-opt" :class="{ on: view === 'table' }" :aria-checked="view === 'table'" @click="$emit('view', 'table')"><b>Table</b><small>One row per inquiry, every column</small></button>
-          <button type="button" role="radio" class="lsd-opt" :class="{ on: view === 'cards' }" :aria-checked="view === 'cards'" @click="$emit('view', 'cards')"><b>Cards</b><small>A card per inquiry, with dates and status</small></button>
-        </div>
-        <p class="lsd-help">Remembered on this browser. Phones always show the table's phone cards.</p>
-        <div class="modal-foot"><span class="grow"></span><button class="btn btn-primary" @click="$emit('close')">Done</button></div>
-      </div>
-      <div v-else-if="tab === 'sources' && canTemplates" class="lsd-body">
+      <div v-if="tab === 'sources'" class="lsd-body">
         <p class="lsd-help" style="margin-top:0">The choices in the Source box, in this order. Drag a row to move it. Renaming or removing one doesn't change leads that already have it.</p>
         <p class="muted" v-if="loading">Loading…</p>
         <template v-else>
@@ -45,7 +35,7 @@
         <div class="notice error" v-show="err">{{ err }}</div>
         <div class="modal-foot"><span class="grow"></span><button class="btn" @click="$emit('close')">Cancel</button><button class="btn btn-primary" @click="saveSourceList()" :disabled="saving || loading">Save sources</button></div>
       </div>
-      <LeadTemplatesDialog v-else-if="tab === 'templates' && canTemplates" embedded :my-name="myName" @close="$emit('close')" />
+      <LeadTemplatesDialog v-else embedded :my-name="myName" @close="$emit('close')" />
     </div>
   </div>
 </template>
@@ -56,12 +46,12 @@ import { askConfirm } from '@/lib/confirm.js';
 import { loadSources, saveSources, LOCKED_SOURCES } from '@/lib/lead-contact.js';
 import { friendlyError } from '@/lib/finance-data.js';
 
-// Settings popup for the Tenant Leads page (21 Dec 2026, Khairul): the Table | Cards switch and the WhatsApp templates as tabs
+// Settings popup for the Tenant Leads page (21 Dec 2026, Khairul): Sources and Templates as tabs (Directors and Branch Directors; the page shows the button only to them)
 export default {
   components: { LeadTemplatesDialog },
-  props: { view: { type: String, default: 'table' }, phone: Boolean, canTemplates: Boolean, myName: { type: String, default: '' } },
-  emits: ['close', 'view', 'sources'],
-  data() { return { tab: this.phone ? (this.canTemplates ? 'sources' : 'display') : 'display', sources: [], loading: true, saving: false, err: '', newSource: '', editIdx: -1, editText: '', dragFrom: -1, dragOver: -1 }; },
+  props: { myName: { type: String, default: '' } },
+  emits: ['close', 'sources'],
+  data() { return { tab: 'sources', sources: [], loading: true, saving: false, err: '', newSource: '', editIdx: -1, editText: '', dragFrom: -1, dragOver: -1 }; },
   async mounted() { this.sources = await loadSources(); this.loading = false; },
   methods: {
     locked(x) { return LOCKED_SOURCES.some(l => l.toLowerCase() === String(x).toLowerCase()); },
@@ -105,12 +95,6 @@ export default {
 .lsd-head h2 { margin: 0; }
 .lsd-x { border: 0; background: none; color: var(--muted); font-size: 20px; cursor: pointer; line-height: 1; padding: 2px 6px; }
 .lsd-tabs { margin-top: 10px; }
-.lsd-lab { font-size: 12px; font-weight: 700; letter-spacing: .06em; text-transform: uppercase; color: var(--muted); margin-bottom: 8px; }
-.lsd-opts { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; max-width: 520px; }
-.lsd-opt { text-align: left; border: 1px solid var(--border); background: var(--surface); color: var(--text); border-radius: 12px; padding: 12px 14px; font: inherit; cursor: pointer; }
-.lsd-opt b { display: block; } .lsd-opt small { color: var(--muted); font-size: 12.5px; }
-.lsd-opt:hover { border-color: var(--accent); }
-.lsd-opt.on { border-color: var(--accent); background: var(--accent-soft); box-shadow: 0 0 0 3px var(--accent-soft); }
 .lsd-help { color: var(--muted); font-size: 13px; margin: 10px 0 0; }
 .grow { flex: 1; }
 .src-list { list-style: none; margin: 0 0 12px; padding: 0; max-width: 560px; }

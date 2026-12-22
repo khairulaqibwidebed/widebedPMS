@@ -1,8 +1,11 @@
 <template>
   <div :class="{ 'modal-back': !embedded }" @click.self="!embedded && $emit('close')" v-esc="() => !embedded && $emit('close')">
-    <div :class="embedded ? 'ltd-embed' : 'modal ltd'" role="dialog" aria-label="WhatsApp templates">
-      <h2 v-if="!embedded">WhatsApp templates</h2>
+    <div :class="embedded ? 'ltd-embed' : 'modal ltd'" role="dialog" aria-label="Message templates">
+      <h2 v-if="!embedded">Message templates</h2>
       <p class="ltd-sub">Messages staff can send to a lead. Fields in curly brackets are filled in from the lead.</p>
+      <div class="ltd-ch" role="radiogroup" aria-label="Channel">
+        <button type="button" role="radio" v-for="c in channels" :key="c.k" :class="{ on: channel === c.k }" :aria-checked="channel === c.k" @click="setChannel(c.k)">{{ c.label }}</button>
+      </div>
       <p class="muted" v-if="loading">Loading…</p>
       <div class="ltd-two" v-else>
         <div class="ltd-side" role="tablist" aria-label="Templates">
@@ -14,12 +17,16 @@
         <div class="ltd-main" v-if="draft[cur]">
           <label for="ltdName">Template name</label>
           <input id="ltdName" class="input" v-model="draft[cur].name" placeholder="e.g. First contact" maxlength="60">
+          <template v-if="channel === 'email'">
+            <label for="ltdSubject">Subject</label>
+            <input id="ltdSubject" class="input" v-model="draft[cur].subject" placeholder="e.g. Your enquiry {leadNo}" maxlength="150">
+          </template>
           <label for="ltdBody">Message</label>
           <textarea id="ltdBody" ref="body" class="input ltd-body" v-model="draft[cur].body" rows="4" placeholder="Write the message" maxlength="1500" @input="grow()"></textarea>
           <div class="ltd-meta"><span>Click a field to put it in the message</span><span>{{ `${draft[cur].body.length} / 1500` }}</span></div>
           <div class="ltd-chips"><button type="button" v-for="f in fieldList" :key="f" class="ltd-chip" @click="insert(f)">{{ f }}</button></div>
           <label>Preview with a sample lead</label>
-          <div class="ltd-pv"><div class="ltd-bub">{{ preview || 'Nothing to show yet.' }}</div></div>
+          <div class="ltd-pv" :class="{ mail: channel === 'email' }"><div class="ltd-bub"><b class="ltd-subj" v-if="channel === 'email' && previewSubject">{{ previewSubject }}</b>{{ preview || 'Nothing to show yet.' }}</div></div>
         </div>
       </div>
       <div class="notice error" v-show="err">{{ err }}</div>
@@ -38,11 +45,24 @@ const SAMPLE = { contactName: 'Ilya Eremenko', lookingFor: 'Bukit Bintang · 2 g
 export default {
   props: { myName: { type: String, default: '' }, embedded: { type: Boolean, default: false } },   // embedded = shown inside the Settings popup (no popup of its own)
   emits: ['close'],
-  data() { return { draft: [], cur: 0, loading: true, saving: false, err: '', fieldList: TEMPLATE_FIELDS }; },
-  async mounted() { try { this.draft = (await loadTemplates()).map(t => ({ ...t })); } catch (e) { this.err = friendlyError(e, 'load the templates'); } this.loading = false; },
-  computed: { preview() { const t = this.draft[this.cur]; return t ? fillTemplate(t.body, { lead: SAMPLE, myName: this.myName || 'Your name' }).trim() : ''; } },
+  data() {
+    return { channels: [{ k: 'whatsapp', label: 'WhatsApp' }, { k: 'email', label: 'Email' }], channel: 'whatsapp', drafts: { whatsapp: [], email: [] }, loaded: {},
+      cur: 0, loading: true, saving: false, err: '', fieldList: TEMPLATE_FIELDS };
+  },
+  async mounted() {
+    try { for (const c of this.channels) { this.drafts[c.k] = (await loadTemplates(c.k)).map(t => ({ ...t })); this.loaded[c.k] = JSON.stringify(this.drafts[c.k]); } }
+    catch (e) { this.err = friendlyError(e, 'load the templates'); }
+    this.loading = false;
+  },
+  computed: {
+    draft() { return this.drafts[this.channel]; },
+    preview() { return this.fill(this.draft[this.cur]?.body); },
+    previewSubject() { return this.fill(this.draft[this.cur]?.subject); }
+  },
   watch: { cur() { this.$nextTick(() => this.grow()); }, loading() { this.$nextTick(() => this.grow()); } },
   methods: {
+    fill(text) { return fillTemplate(text, { lead: SAMPLE, myName: this.myName || 'Your name' }).trim(); },
+    setChannel(k) { this.channel = k; this.cur = 0; this.err = ''; this.$nextTick(() => this.grow()); },
     grow() { const el = this.$refs.body; if (el) { el.style.height = 'auto'; el.style.height = Math.max(el.scrollHeight, 100) + 'px'; } },
     insert(f) {
       const el = this.$refs.body, t = this.draft[this.cur]; if (!t) return;
@@ -56,10 +76,16 @@ export default {
       if (!await askConfirm({ title: 'Remove this template?', message: `"${t.name.trim() || 'New template'}" will be removed when you press Save templates.`, confirmText: 'Remove', danger: true })) return;
       this.draft.splice(this.cur, 1); this.cur = Math.max(0, Math.min(this.cur, this.draft.length - 1));
     },
+    // Only the list that was changed is written
     async save() {
-      if (!this.draft.some(t => t.name.trim() && t.body.trim())) { this.err = 'Keep at least one template with a name and a message.'; return; }
+      const changed = this.channels.filter(c => JSON.stringify(this.drafts[c.k]) !== this.loaded[c.k]);
+      const empty = changed.find(c => !this.drafts[c.k].some(t => t.name.trim() && t.body.trim()));
+      if (empty) { this.setChannel(empty.k); this.err = 'Keep at least one template with a name and a message.'; return; }
       this.saving = true; this.err = '';
-      try { await saveTemplates(this.draft, this.myName); this.$emit('close'); }
+      try {
+        for (const c of changed) { await saveTemplates(this.drafts[c.k], this.myName, c.k); this.loaded[c.k] = JSON.stringify(this.drafts[c.k]); }
+        this.$emit('close');
+      }
       catch (e) { this.err = friendlyError(e, 'save the templates'); }
       this.saving = false;
     }
@@ -71,6 +97,12 @@ export default {
 .ltd { max-width: 820px; width: calc(100% - 32px); max-height: 92vh; overflow-y: auto; }
 .ltd-embed .modal-foot { margin-top: 14px; }
 .ltd-sub { margin: 2px 0 14px; color: var(--muted); font-size: 13.5px; }
+.ltd-ch { display: inline-flex; gap: 4px; background: var(--surface-2, #f5f6f8); border-radius: 10px; padding: 3px; margin-bottom: 12px; }
+.ltd-ch button { border: 0; background: none; color: var(--muted); font: inherit; font-weight: 600; font-size: 13.5px; padding: 6px 14px; border-radius: 8px; cursor: pointer; }
+.ltd-ch button.on { background: var(--surface); color: var(--accent); box-shadow: 0 1px 3px rgba(0,0,0,.14); }
+.ltd-pv.mail { background: var(--surface-2, #f5f6f8); }
+.ltd-pv.mail .ltd-bub { background: var(--surface); color: var(--text); max-width: 100%; }
+.ltd-subj { display: block; margin-bottom: 8px; }
 .ltd-two { display: grid; grid-template-columns: 220px minmax(0, 1fr); border: 1px solid var(--border); border-radius: 14px; overflow: hidden; }
 .ltd-side { background: var(--surface-2, #f7f8fa); border-right: 1px solid var(--border); padding: 10px; display: flex; flex-direction: column; gap: 4px; }
 .ltd-it { display: block; width: 100%; text-align: left; border: 0; background: none; color: var(--text); font: inherit; padding: 10px 12px; border-radius: 10px; cursor: pointer; min-width: 0; }

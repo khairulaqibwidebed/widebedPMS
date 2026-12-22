@@ -17,8 +17,12 @@
         <input class="input lead-search" type="search" v-model="search" placeholder="Search inquiry, name, looking for, source or assigned to" aria-label="Search tenant leads">
         <OptionPicker v-model="filter" :options="FILTERS.map(f => ({ value: f.key, label: `${f.label} · ${count(f.key)}` }))" label="Status" />
         </div>
-        <!-- 21 Dec 2026 (Khairul): the Table | Cards switch and the WhatsApp templates live in one Settings popup (tabs) -->
-        <button class="btn gear-btn" v-if="!isPhone || canAssign" type="button" title="Tenant leads settings" aria-label="Tenant leads settings" @click="tplOpen = true">⚙ Settings</button>
+        <!-- 22 Dec 2026 (Khairul): Table | Cards is back on the toolbar; Settings holds Sources and Templates (those who can change them) -->
+        <div class="view-seg" :class="{ cards: view2 === 'cards' }" role="radiogroup" aria-label="Show inquiries as" v-if="!isPhone">
+          <button type="button" role="radio" :class="{ on: view2 === 'table' }" :aria-checked="view2 === 'table'" @click="setView('table')">Table</button>
+          <button type="button" role="radio" :class="{ on: view2 === 'cards' }" :aria-checked="view2 === 'cards'" @click="setView('cards')">Cards</button>
+        </div>
+        <button class="btn gear-btn" v-if="canAssign" type="button" title="Tenant leads settings" aria-label="Tenant leads settings" @click="tplOpen = true">⚙ Settings</button>
         <button class="btn btn-primary" v-if="canLog" data-tour="leads-new" @click="openNew()">+ Log inquiry</button>
         </div>
         <section class="card">
@@ -51,19 +55,21 @@
             <p class="muted lead-empty" v-show="!shown().length">{{ loading ? 'Loading…' : search.trim() ? 'No inquiries match this search.' : 'No inquiries here.' }}</p>
           </div>
           <div class="table-wrap" v-else>
-            <table class="table" data-tour="leads-list">
-              <thead><tr><th style="width:21%">Lead</th><th>Looking for</th><th style="width:16%">Assigned to</th><th style="width:12%">Status</th><th style="width:8%">Came in</th><th style="width:9%">Reached out</th><th style="width:8%">Updated</th><th style="width:3%"></th></tr></thead>
+            <table class="table ld-table" data-tour="leads-list">
+              <thead><tr><th style="width:8%">Inquiry</th><th style="width:13%">Name</th><th>Looking for</th><th style="width:11%">Source</th><th style="width:11%">Assigned to</th><th style="width:10%">Status</th><th style="width:7%">Came in</th><th style="width:8%">Reached out</th><th style="width:7%">Updated</th><th style="width:3%"></th></tr></thead>
               <tbody>
                 <template v-for="(ld, i) in pageRows" :key="ld.id">
                   <!-- 21 Dec 2026 (Khairul): table A: Lead = name + number, Assigned to = avatar + name with the source under it, "Assigned to you" first -->
-                  <tr class="sec-row" v-if="groupHead(pageRows, i)"><td colspan="8" :class="{ g: !isMine(ld) }"><span class="ld-dot" v-if="isMine(ld)"></span>{{ groupHead(pageRows, i) }}</td></tr>
+                  <tr class="sec-row" v-if="groupHead(pageRows, i)"><td colspan="10" :class="{ g: !isMine(ld) }"><span class="ld-dot" v-if="isMine(ld)"></span>{{ groupHead(pageRows, i) }}</td></tr>
                   <!-- 25 Nov 2026 (Khairul): the whole row opens the inquiry; chevron instead of View / Assign (assigning stays in the drop-down) -->
                   <tr class="clickable m-row" :class="{ 'row-mine': isMine(ld) }" @click="go('lead', ld.id)">
+                    <td class="t-no">{{ ld.id }}</td>
                     <td>
-                      <span class="t-name">{{ ld.contactName || '—' }}</span><span class="t-no">{{ ld.id }}</span>
+                      <span class="t-name">{{ ld.contactName || '—' }}</span>
                       <div class="ten-id" v-if="ld.tenantId">{{ ld.tenantId }}</div>
                     </td>
                     <td><div class="t-look">{{ ld.lookingFor }}</div></td>
+                    <td>{{ ld.source }}</td>
                     <td>
                       <template v-if="!ld.assignedTo && canAssign">
                         <select class="select assign-sel" aria-label="Assign to" @click.stop @change="assign(ld, $event.target.value)" :disabled="busy">
@@ -71,9 +77,8 @@
                           <template v-for="s in staff" :key="s.uid"><option :value="s.uid">{{ s.name }}</option></template>
                         </select>
                       </template>
-                      <span class="t-who" v-if="ld.assignedTo"><span class="av">{{ ld.assignedTo.charAt(0).toUpperCase() }}</span>{{ ld.assignedTo }}</span>
+                      <span v-if="ld.assignedTo">{{ ld.assignedTo }}</span>
                       <span class="muted" v-show="!ld.assignedTo && !canAssign">Waiting for a Director</span>
-                      <div class="t-src">{{ ld.source }}</div>
                     </td>
                     <td><span class="pill lead-pill" :class="STATUS[ld.status][1]">{{ statusParts(ld.status)[0] }}<small v-if="statusParts(ld.status)[1]">{{ statusParts(ld.status)[1] }}</small></span></td>
                     <td>{{ short(ld.created) }}</td>
@@ -94,8 +99,8 @@
                     </div><ViewChevron :label="`Open inquiry ${ld.id}`" @click.stop="go('lead', ld.id)" /></div></td>
                   </tr>
                 </template>
-                <SkeletonRows v-if="loading && !shown().length" table :cols="8" />
-                <tr v-show="!loading && !shown().length"><td colspan="8" class="muted">{{ search.trim() ? 'No inquiries match this search.' : 'No inquiries here.' }}</td></tr>
+                <SkeletonRows v-if="loading && !shown().length" table :cols="10" />
+                <tr v-show="!loading && !shown().length"><td colspan="10" class="muted">{{ search.trim() ? 'No inquiries match this search.' : 'No inquiries here.' }}</td></tr>
               </tbody>
             </table>
           </div>
@@ -311,7 +316,7 @@
                 <div class="field"><label for="uAssign">Assigned to</label>
                   <OptionPicker class="fld-pick" searchable v-model="upd.assignedToUid" :disabled="!canAssign" :options="[{ value: '', label: canAssign && !staff.length ? 'No Operations staff yet' : 'Not assigned' }, ...(lead.assignedToUid && !staff.some(x => x.uid === lead.assignedToUid) ? [{ value: lead.assignedToUid, label: lead.assignedTo }] : []), ...staff.map(x => ({ value: x.uid, label: x.name }))]" label="Assigned to" /></div>
                 <div class="actions upd-actions" v-if="assignDirty"><button class="btn btn-primary" @click="saveUpdate()" :disabled="busy">Save assignment</button><button class="btn" @click="discardUpdate()" :disabled="busy">Cancel</button></div>
-                <hr class="comp-hr" v-if="canSeeContact(lead) && lead.phone && lead.status !== 'booked'"><button class="btn btn-primary wa-btn" v-if="canSeeContact(lead) && lead.phone && lead.status !== 'booked'" @click="openContact(lead)">Contact</button>
+                <hr class="comp-hr" v-if="canSeeContact(lead) && (lead.phone || lead.email) && lead.status !== 'booked'"><button class="btn btn-primary wa-btn" v-if="canSeeContact(lead) && (lead.phone || lead.email) && lead.status !== 'booked'" @click="openContact(lead)">Contact</button>
               </div>
             </section>
             <section class="card act-card">
@@ -349,13 +354,13 @@
       </div>
     </div>
 
-    <LeadContactDialog v-if="contactLead" :lead="contactLead" :my-name="myName" @close="contactLead = null" @sent="onSent" />
-    <LeadSettingsDialog v-if="tplOpen" :view="view2" :phone="isPhone" :can-templates="canAssign" :my-name="myName" @view="setView" @sources="sources = $event" @close="tplOpen = false" />
-    <!-- After Open WhatsApp: WhatsApp cannot tell us it was sent, so the person confirms (Khairul, 21 Dec 2026) -->
+    <LeadContactDialog v-if="contactLead" :lead="contactLead" :my-name="myName" :busy="busy" @close="contactLead = null" @sent="onSent" @call="saveCall" />
+    <LeadSettingsDialog v-if="tplOpen" :my-name="myName" @sources="sources = $event" @close="tplOpen = false" />
+    <!-- After Open WhatsApp / Open email: neither can tell us it was sent, so the person confirms (Khairul, 21 Dec 2026) -->
     <div class="modal-back" v-if="pendingSend">
       <div class="modal" role="dialog" aria-label="Did you send it?" style="max-width:440px;width:calc(100% - 32px)">
         <h2>Did you send it?</h2>
-        <p class="sent-sub">{{ `${pendingSend.template} · WhatsApp to ${pendingSend.lead.contactName || pendingSend.lead.id}` }}</p>
+        <p class="sent-sub">{{ `${pendingSend.template} · ${pendingSend.channel} to ${pendingSend.lead.contactName || pendingSend.lead.id}` }}</p>
         <p class="help">Confirm sent saves the Reached out date and adds a line to the lead's activity. Not sent changes nothing.</p>
         <div class="modal-foot"><button class="btn" @click="pendingSend = null" :disabled="busy">Not sent</button><button class="btn btn-primary" @click="confirmSent()" :disabled="busy">Confirm sent</button></div>
       </div>
@@ -631,7 +636,7 @@ export default {
       if (/^Logged/.test(t)) return { sys: this.evText(h) };
       const m = /^((?:(?:Assigned to|Unassigned|Status:)[^.]*\.\s*)+)([\s\S]*)$/.exec(t);
       if (m) return { sys: m[1].trim(), ...(m[2].trim() ? { note: m[2].trim() } : {}) };
-      if (/^(Assigned|Unassigned|Status:|Linked eZee|Updated tenant|Updated the customer|WhatsApp sent|Email sent|Moved the card|Booking)/.test(t)) return { sys: t };
+      if (/^(Assigned|Unassigned|Status:|Linked eZee|Updated tenant|Updated the customer|WhatsApp sent|Email sent|Phone call:|Moved the card|Booking)/.test(t)) return { sys: t };
       return { note: t };
     },
     avatarColor(name) { const c = ['#c4432a', '#2c5aa0', '#2fa36b', '#7c5cc4', '#b7791f', '#0e7490']; let n = 0; for (const ch of String(name || '')) n = (n + ch.charCodeAt(0)) % 997; return c[n % c.length]; },
@@ -642,22 +647,44 @@ export default {
       const w = /^(Logged by [^:]*? chat):\s/.exec(t); if (w) return w[1] + '.';
       const l = /^(Logged the inquiry[^.]*\.)\s+[\s\S]+$/.exec(t); return l ? l[1] : t;
     },
-    evClass(h) { const t = String(h.text || ''); return /^(WhatsApp|Email) sent/.test(t) ? 'w' : /^Assigned|^Unassigned|Assigned to/.test(t) ? 'a' : /^Logged/.test(t) ? 'm' : ''; },
+    evClass(h) { const t = String(h.text || ''); return /^(WhatsApp sent|Email sent|Phone call:)/.test(t) ? 'w' : /^Assigned|^Unassigned|Assigned to/.test(t) ? 'a' : /^Logged/.test(t) ? 'm' : ''; },
     setView(v) { this.view2 = v; try { localStorage.setItem(VIEW_KEY, v); } catch { /* not remembered */ } },
     openContact(ld) { this.contactLead = ld; },
-    // WhatsApp was opened: remember what, and ask "Did you send it?"
-    onSent({ template, text }) { this.pendingSend = { lead: this.contactLead, template, text }; this.contactLead = null; },
+    // WhatsApp or the email app was opened: remember what, and ask "Did you send it?"
+    onSent({ channel, template, text }) { this.pendingSend = { lead: this.contactLead, channel: channel === 'email' ? 'Email' : 'WhatsApp', template, text }; this.contactLead = null; },
+    // A phone call (22 Dec 2026): an activity line, the note as a note; only "Answered" sets Reached out. The popup stays open if saving fails.
+    async saveCall({ result, note }) {
+      const ld = this.contactLead; if (!ld || this.busy) return;
+      const answered = result === 'Answered', first = answered && !ld.reachedOut;
+      const h = this.entry(`Phone call: ${result}.`);
+      const lines = [h, ...(note ? [{ ...this.entry(note), kind: 'note' }] : [])];
+      const lastMessage = answered ? { template: 'Phone call', channel: 'Phone call', by: me.name, at: h.at } : null;
+      this.busy = true;
+      try {
+        const b = writeBatch(db);
+        b.update(doc(db, 'offlineInquiries', ld.id), { updatedAt: serverTimestamp(), history: arrayUnion(...lines), ...(lastMessage ? { lastMessage } : {}), ...(first ? { reachedOutAt: serverTimestamp() } : {}) });
+        audit(b, me, { action: 'offlineInquiry.contact', entity: `offlineInquiries/${ld.id}`, changes: [{ field: 'call', old: null, new: result }, ...(first ? [{ field: 'reachedOut', old: null, new: 'now' }] : [])] });
+        await b.commit();
+        this.toTms(ld.id);
+        Object.assign(ld, { updated: h.at, ...(lastMessage ? { lastMessage } : {}), ...(first ? { reachedOut: h.at } : {}) });
+        ld.history.push(...lines);
+        this.okMsg = first ? `${ld.id}: reached out, date saved.` : `${ld.id}: call recorded.`;
+        toast(this.okMsg);
+        this.contactLead = null;
+      } catch (e) { toast(friendlyError(e, 'record the call')); }
+      this.busy = false;
+    },
     // Confirm sent: the first confirmed message sets Reached out; every one adds a History line and Last message
     async confirmSent() {
       const ps = this.pendingSend; if (!ps || this.busy) return;
       const ld = ps.lead, first = !ld.reachedOut;
-      const h = this.entry(`WhatsApp sent: ${ps.template}.`);
-      const lastMessage = { template: ps.template, channel: 'WhatsApp', by: me.name, at: h.at };
+      const h = this.entry(`${ps.channel} sent: ${ps.template}.`);
+      const lastMessage = { template: ps.template, channel: ps.channel, by: me.name, at: h.at };
       this.busy = true;
       try {
         const b = writeBatch(db);
         b.update(doc(db, 'offlineInquiries', ld.id), { updatedAt: serverTimestamp(), history: arrayUnion(h), lastMessage, ...(first ? { reachedOutAt: serverTimestamp() } : {}) });
-        audit(b, me, { action: 'offlineInquiry.contact', entity: `offlineInquiries/${ld.id}`, changes: [{ field: 'message', old: null, new: `WhatsApp: ${ps.template}` }, ...(first ? [{ field: 'reachedOut', old: null, new: 'now' }] : [])] });
+        audit(b, me, { action: 'offlineInquiry.contact', entity: `offlineInquiries/${ld.id}`, changes: [{ field: 'message', old: null, new: `${ps.channel}: ${ps.template}` }, ...(first ? [{ field: 'reachedOut', old: null, new: 'now' }] : [])] });
         await b.commit();
         this.toTms(ld.id);
         Object.assign(ld, { updated: h.at, lastMessage, ...(first ? { reachedOut: h.at } : {}) });
@@ -1059,17 +1086,34 @@ export default {
     .upd-actions .unsaved-note { font-size: 11px; color: var(--muted); font-weight: 400; }
     /* Cards view (21 Dec 2026, Khairul): same pattern as Bookings cards */
     .gear-btn { white-space: nowrap; }
+    /* 22 Dec 2026 (Khairul's picture): grey track, the picked one a pale theme pill with theme-colour text */
+    .view-seg { position: relative; isolation: isolate; margin-left: auto; display: grid; grid-template-columns: 1fr 1fr; padding: 3px; background: var(--surface-2, #eef0f3); border: 1px solid var(--border); border-radius: 12px; }
+    .view-seg::before { content: ""; position: absolute; top: 3px; bottom: 3px; left: 3px; width: calc(50% - 3px); border-radius: 9px; background: var(--accent-soft); z-index: -1; transition: transform .28s var(--ease, ease); }
+    .view-seg.cards::before { transform: translateX(100%); }
+    .view-seg button { border: 0; background: none; color: var(--muted); font: inherit; font-size: 14px; font-weight: 600; height: 34px; padding: 0 17px; border-radius: 9px; cursor: pointer; transition: color .2s; }
+    .view-seg button:hover { color: var(--accent); }
+    .view-seg button.on { color: var(--accent); }
+    @media (prefers-reduced-motion: reduce) { .view-seg::before { transition: none; } }
     .gear-btn { margin-left: auto; }
+    .view-seg + .gear-btn { margin-left: 0; }
     .ld-list { display: flex; flex-direction: column; gap: 10px; margin-top: 4px; }
     .ld-sec { display: flex; align-items: center; gap: 8px; margin: 6px 2px 2px; font-size: 12px; font-weight: 700; letter-spacing: .06em; text-transform: uppercase; color: var(--accent); }
     .ld-sec::after { content: ''; flex: 1; height: 1px; background: color-mix(in srgb, var(--accent) 30%, transparent); }
     .ld-sec.g { color: var(--muted); margin-top: 14px; } .ld-sec.g::after { background: var(--border); }
     .ld-dot { width: 8px; height: 8px; border-radius: 50%; background: var(--accent); }
     .ld-card.mine { background: color-mix(in srgb, var(--accent) 6%, var(--surface)); border-color: color-mix(in srgb, var(--accent) 28%, transparent); }
-    .t-name { font-weight: 700; font-size: 14.5px; } .t-no { color: var(--muted); font-size: 12.5px; margin-left: 6px; }
+    .t-name { font-weight: 400; } .t-no { color: var(--muted); font-size: 13px; white-space: nowrap; }
+    /* 22 Dec 2026 (Khairul): the list table zoomed out. Phone cards keep their usual size */
+    @media (min-width: 601px) {
+      .ld-table { font-size: 11.5px; }
+      .ld-table th { font-size: 10.5px; padding: 7px 8px; }
+      .ld-table td { padding: 6px 8px; line-height: 1.3; }
+      .ld-table .pill { font-size: 10px; padding: 1px 7px; }
+      .ld-table .t-no { font-size: 11px; }
+      .ld-table .assign-sel { font-size: 11.5px; min-height: 28px; padding-top: 3px; padding-bottom: 3px; }
+      .ld-table tr.sec-row > td { font-size: 10px; padding: 9px 10px 3px; }
+    }
     .t-look { display: -webkit-box; -webkit-line-clamp: 2; line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; max-width: 380px; }
-    .t-who { display: inline-flex; align-items: center; gap: 6px; } .t-src { color: var(--muted); font-size: 12.5px; }
-    .table .av { width: 22px; height: 22px; font-size: 11px; }
     tr.sec-row > td { padding: 12px 12px 4px; font-size: 11px; font-weight: 700; letter-spacing: .06em; text-transform: uppercase; color: var(--accent); background: var(--surface); border-bottom: 0; }
     tr.sec-row > td.g { color: var(--muted); }
     @media (max-width: 600px) { tr.sec-row { display: none; } }
