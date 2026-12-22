@@ -793,7 +793,8 @@ export default {
       (this.ed.lines || []).forEach(x => { if (x.forMonth && !list.includes(x.forMonth)) list.push(x.forMonth); });
       return this.monthOptions(list.sort());
     },
-    canMethods() { return useSession().role === 'director'; },   // the rules let only a Director write config
+    // Directors, or the "Payment methods" tick plus Offline Payments Full (rules Draft 1.74)
+    canMethods() { const me = useSession(); return me.role === 'director' || (can(me, 'payMethods.view') && can(me, 'offlinePayments.edit')); },
     MODES() { return methodOptions(this.methods, this.f?.mode); },
     edModes() { return methodOptions(this.methods, this.ed?.mode); },
     isDirector() { return ['director', 'branchDirector'].includes(useSession().role); },

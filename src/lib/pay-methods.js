@@ -1,5 +1,5 @@
 // The payment methods of Offline Payments and Utility Forms (22 Dec 2026): config/paymentMethods { list }.
-// Staff read it; only a Director writes it (the config/{docId} rule), so no rules change. Payments keep the method as text,
+// Staff read it; a Director or the "Payment methods" tick writes it (rules Draft 1.74). Payments keep the method as text,
 // so removing one here changes nothing already saved.
 import { db } from '@/lib/firebase.js';
 import { doc, getDoc, writeBatch, serverTimestamp } from 'firebase/firestore';

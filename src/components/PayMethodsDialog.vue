@@ -26,7 +26,7 @@
 </template>
 
 <script>
-// Offline Payments > Settings > Payment methods (22 Dec 2026). Directors only.
+// Offline Payments > Settings > Payment methods (22 Dec 2026). Directors, or the "Payment methods" tick.
 import { LOCKED_METHODS, METHOD_MAX, METHOD_LEN, loadPayMethods, savePayMethods } from '@/lib/pay-methods.js';
 import { useSession } from '@/stores/session.js';
 import { friendlyError } from '@/lib/finance-data.js';
