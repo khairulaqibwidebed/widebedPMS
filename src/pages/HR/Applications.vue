@@ -82,6 +82,7 @@
                 <small class="sa-reason" v-if="s.reason">{{ s.reason }}</small>
                 <small v-if="s.mailed">Email sent to the applicant</small>
               </button>
+              <button type="button" class="ap-sentbtn" v-if="s.mailed && sel.rejectEmailSent" @click="sentOpen = true">View sent email</button>
             </li>
           </ol>
         </div>
@@ -162,13 +163,14 @@
     </div>
 
     <!-- Reject: why -->
-    <div class="modal-back ap-rj-back" v-if="rej" ref="rjBack" @click.self="rej = null" v-esc="() => (rej = null)">
-      <div class="modal ap-rej ap-rj" :class="{ wide: rej.step === 2 }" role="dialog" aria-label="Reject this application">
+    <div class="modal-back ap-rj-back" v-if="rej" ref="rjBack" @click.self="rejClose" v-esc="rejClose">
+      <div class="modal ap-rej ap-rj" :class="{ wide: rej.step > 1 }" role="dialog" aria-label="Reject this application">
         <div class="ap-rj-head">
-          <h2>{{ rej.step === 2 ? 'Email the applicant' : 'Reject this application?' }}</h2>
-          <p class="help" v-if="rej.step === 2">{{ `Step 2 of 2 · ${sel.name || sel.ref} · ${rej.reason}` }}</p>
+          <h2>{{ rej.step === 3 ? 'Email not sent' : rej.step === 2 ? 'Email the applicant' : 'Reject this application?' }}</h2>
+          <p class="help" v-if="rej.step === 3">{{ `${sel.ref} is rejected · ${sel.name || sel.ref}` }}</p>
+          <p class="help" v-else-if="rej.step === 2">{{ `Step 2 of 2 · ${sel.name || sel.ref} · ${rej.reason}` }}</p>
           <p class="help" v-else>{{ canEmail ? 'Step 1 of 2 · The rejection' : 'You can reopen it later.' }}</p>
-          <div class="ap-rj-steps" v-if="canEmail" aria-hidden="true"><i class="on"></i><i :class="{ on: rej.step === 2 }"></i></div>
+          <div class="ap-rj-steps" v-if="canEmail" aria-hidden="true"><i class="on"></i><i :class="{ on: rej.step > 1 }"></i></div>
         </div>
         <div class="ap-rj-form" v-if="rej.step === 1">
           <div class="ap-rj-who">
@@ -186,9 +188,24 @@
             <p class="help" v-else>This applicant gave no email address, so no email can be sent.</p>
           </template>
         </div>
-        <div class="ap-rj-mail" v-else>
-          <div class="ap-rj-bar"><router-link to="/HR/applications/email">Change the message</router-link></div>
-          <div class="ap-rj-letter">
+        <div class="notice error ap-rj-err" v-if="rej.step === 3" role="alert">{{ rej.err }}</div>
+        <div class="ap-rj-mail" v-if="rej.step > 1">
+          <div class="ap-rj-bar">
+            <button type="button" class="btn btn-sm" v-if="!rej.edit" :disabled="rej.busy" @click="rejEdit">Edit for this applicant</button>
+            <button type="button" class="btn btn-sm" v-else :disabled="rej.busy" @click="rejReset">Reset to template</button>
+            <span class="ap-rj-only" v-if="rej.edit">Only for this applicant</span>
+            <router-link v-else-if="rej.step === 2" to="/HR/applications/email">Edit the template</router-link>
+          </div>
+          <template v-if="rej.edit">
+            <div class="field"><label for="rj-subject">Subject</label>
+              <input id="rj-subject" class="input" v-model="rej.subject" :maxlength="limits.subject" :disabled="rej.busy" @input="rejTyped">
+            </div>
+            <div class="field"><label for="rj-body">Message</label>
+              <textarea id="rj-body" class="input ap-rj-text" v-model="rej.body" :maxlength="limits.body" :disabled="rej.busy" @input="rejTyped"></textarea>
+            </div>
+            <p class="help" v-if="emailSettings && emailSettings.signature">The signature card is added below the message.</p>
+          </template>
+          <div class="ap-rj-letter" v-else>
             <dl>
               <dt>From</dt><dd>hr@widebed.com</dd>
               <dt>To</dt><dd>{{ sel.email }}</dd>
@@ -200,17 +217,37 @@
             </div>
           </div>
         </div>
-        <div class="notice error ap-rj-err" v-if="rej.err" role="alert">{{ rej.err }}</div>
+        <div class="notice error ap-rj-err" v-if="rej.err && rej.step < 3" role="alert">{{ rej.err }}</div>
         <!-- Imported applications: not emailing is the main button, so old applicants don't get a surprise -->
         <div class="modal-foot" v-if="rej.step === 2">
-          <button type="button" class="btn ap-rj-backbtn" @click="rejStep(1)">Back</button>
-          <button type="button" class="btn" :class="{ 'btn-danger': sel.source !== 'form' }" @click="confirmReject(false)">Reject without email</button>
-          <button type="button" class="btn" :class="{ 'btn-danger': sel.source === 'form' }" @click="confirmReject(true)">Reject and send email</button>
+          <button type="button" class="btn ap-rj-backbtn" :disabled="rej.busy" @click="rejStep(1)">Back</button>
+          <button type="button" class="btn" :class="{ 'btn-danger': sel.source !== 'form' }" :disabled="rej.busy" @click="confirmReject(false)">Reject without email</button>
+          <button type="button" class="btn" :class="{ 'btn-danger': sel.source === 'form' }" :disabled="rej.busy" @click="confirmReject(true)">{{ rej.busy ? 'Sending…' : 'Reject and send email' }}</button>
+        </div>
+        <div class="modal-foot" v-else-if="rej.step === 3">
+          <button type="button" class="btn" :disabled="rej.busy" @click="rejClose">Close</button>
+          <button type="button" class="btn btn-danger" :disabled="rej.busy" @click="sendAgain">{{ rej.busy ? 'Sending…' : 'Try sending again' }}</button>
         </div>
         <div class="modal-foot" v-else>
-          <button type="button" class="btn" @click="rej = null">Cancel</button>
+          <button type="button" class="btn" @click="rejClose">Cancel</button>
           <button type="button" class="btn btn-danger" @click="canEmail ? rejStep(2) : confirmReject(false)">{{ canEmail ? 'Next: email' : 'Reject' }}</button>
         </div>
+      </div>
+    </div>
+
+    <!-- What the applicant was sent -->
+    <div class="modal-back" v-if="sentOpen && sel && sel.rejectEmailSent" @click.self="sentOpen = false" v-esc="() => (sentOpen = false)">
+      <div class="modal ap-sent" role="dialog" aria-label="Sent email">
+        <h2>Sent email</h2>
+        <div class="ap-rj-letter">
+          <dl>
+            <dt>From</dt><dd>hr@widebed.com</dd>
+            <dt>To</dt><dd>{{ sel.email }}</dd>
+            <dt>Subject</dt><dd><b>{{ sel.rejectEmailSent.subject }}</b></dd>
+          </dl>
+          <div class="ap-rj-body"><p>{{ sel.rejectEmailSent.text }}</p></div>
+        </div>
+        <div class="modal-foot"><button type="button" class="btn" @click="sentOpen = false">Close</button></div>
       </div>
     </div>
 
@@ -278,7 +315,7 @@ import Paged from '@/components/Paged.vue';
 import SkeletonRows from '@/components/SkeletonRows.vue';
 import FileViewer from '@/components/FileViewer.vue';
 import { watchApplications, setStatus, saveNotes, checkImported, runImport, loadForm, loadEmailSettings, sendRejectEmail } from './applications.js';
-import { rejectMail, validEmail } from '@/lib/application-email.js';
+import { MAIL_LIMITS, rejectMail, validEmail } from '@/lib/application-email.js';
 import { STATUSES, FILE_KINDS, phoneKey, emailKey } from '@/lib/application-fields.js';
 import { DEFAULT_FORM, questions, isShown } from '@/lib/application-form.js';
 import { buildApplicationPdf, sectionsOf } from '@/lib/application-pdf.js';
@@ -302,7 +339,7 @@ export default {
   components: { LoadOlder, OptionPicker, Paged, SkeletonRows, FileViewer },
   data() {
     return { list: [], loading: true, loadErr: '', q: '', status: 'all', position: 'all', month: 'all', selId: '', notes: '', busy: false, actErr: '',
-      settings: false, forms: {}, openSec: {}, emailSettings: null, rej: null, rejReasons: ['Not suitable for the role', 'Does not meet the requirements', 'Salary expectation too high', 'Cannot start in time', 'No answer from the applicant', 'The applicant withdrew', 'The position is filled', 'Other'].map(v => ({ value: v, label: v })), recentN: 200, hasOlder: false, olderBusy: false, older: {}, imp: null, prn: null, statuses: STATUSES, kinds: FILE_KINDS, form: DEFAULT_FORM };
+      settings: false, forms: {}, openSec: {}, emailSettings: null, rej: null, sentOpen: false, limits: MAIL_LIMITS, rejReasons: ['Not suitable for the role', 'Does not meet the requirements', 'Salary expectation too high', 'Cannot start in time', 'No answer from the applicant', 'The applicant withdrew', 'The position is filled', 'Other'].map(v => ({ value: v, label: v })), recentN: 200, hasOlder: false, olderBusy: false, older: {}, imp: null, prn: null, statuses: STATUSES, kinds: FILE_KINDS, form: DEFAULT_FORM };
   },
   computed: {
     // The loaded applications, plus older ones read for "Applied before" or a notification
@@ -460,6 +497,7 @@ export default {
       this.prn = null;
       this.findEarlier(a);
       this.openSec = {};
+      this.sentOpen = false;
       this.selId = a.id; this.notes = a.notes || ''; this.actErr = '';
       this.form = DEFAULT_FORM;
       loadForm(a.formVersion).then(f => { if (this.selId === a.id) this.form = f; }).catch(e => { this.actErr = friendlyError(e, 'load the questions of this application'); });
@@ -478,7 +516,7 @@ export default {
       return this.pickStatus(key);
     },
     // Reject is two steps (23 Dec 2026): the reason and note, then the email. Nothing is saved before the last button.
-    reject() { if (this.sel) this.rej = { step: 1, reason: '', note: '', err: '' }; },
+    reject() { if (this.sel) this.rej = { step: 1, reason: '', note: '', err: '', edit: false, subject: '', body: '', busy: false }; },
     rejProblem() {
       const r = this.rej;
       if (!r.reason) return 'Pick a reason.';
@@ -489,16 +527,48 @@ export default {
       this.rej.step = n;
       this.$nextTick(() => { if (this.$refs.rjBack) this.$refs.rjBack.scrollTop = 0; });
     },
+    // The email for this applicant only: starts as the filled template and is never saved back to it
+    rejEdit() { const m = this.mailPreview; Object.assign(this.rej, { edit: true, subject: m.subject, body: m.text }); },
+    rejChanged() { const r = this.rej, m = this.mailPreview; return !!r && r.edit && (r.subject !== m.subject || r.body !== m.text); },
+    rejTyped() { if (this.rej.step === 2) this.rej.err = ''; },
+    async rejReset() {
+      if (this.rejChanged() && !await askConfirm({ title: 'Go back to the template?', message: 'Your changes to this email are dropped.', confirmText: 'Reset', danger: true })) return;
+      if (this.rej) this.rej.edit = false;
+    },
+    async rejClose() {
+      const r = this.rej;
+      if (!r || r.busy) return;
+      if (this.rejChanged() && !await askConfirm({ title: 'Discard your changes?', message: 'The email you edited is not saved.', confirmText: 'Discard', danger: true })) return;
+      this.rej = null;
+    },
+    // The edited email, or nothing for the template
+    rejMail() { const r = this.rej; return r.edit ? { subject: r.subject.trim(), text: r.body.trim() } : undefined; },
+    rejMailProblem() { const m = this.rejMail(); return m && (!m.subject || !m.text) ? 'The email needs a subject and a message.' : ''; },
     async confirmReject(send) {
       const r = this.rej;
-      if (!r || (r.err = this.rejProblem())) return;
-      this.rej = null;
-      const a = this.sel;
-      const ok = await this.pickStatus('rejected', { reason: r.reason, reasonNote: r.note.trim() });
-      if (ok && send && a) {
-        try { await sendRejectEmail(a.id); toast.ok('Rejection email sent'); }
-        catch (e) { this.actErr = `${a.ref} is rejected. ${e.message}`; }
-      }
+      if (!r || r.busy || (r.err = this.rejProblem() || (send ? this.rejMailProblem() : ''))) return;
+      const a = this.sel, extra = { reason: r.reason, reasonNote: r.note.trim() };
+      if (!send) { this.rej = null; await this.pickStatus('rejected', extra); return; }
+      // the popup stays open until the email has gone, so an edited message is not lost
+      r.busy = true;
+      if (!await this.pickStatus('rejected', extra)) { this.rej = null; return; }
+      await this.sendMail(a);
+    },
+    sendAgain() {
+      const r = this.rej;
+      if (!r || r.busy) return;
+      const problem = this.rejMailProblem();
+      if (problem) { r.err = problem; return; }
+      r.busy = true;
+      return this.sendMail(this.sel);
+    },
+    async sendMail(a) {
+      const r = this.rej;
+      try {
+        const out = await sendRejectEmail(a.id, this.rejMail());
+        toast.ok(out?.already ? 'The email had already been sent' : 'Rejection email sent');
+        this.rej = null;
+      } catch (e) { Object.assign(r, { step: 3, busy: false, err: e.message }); }
     },
     // Back to the step it was at before it was rejected
     reopen() {
@@ -672,7 +742,14 @@ export default {
 .ap-rj-note label span { color: var(--muted); font-weight: 400; }
 .ap-rj-note textarea { width: 100%; height: 6rem; padding-top: 0.5rem; resize: vertical; }
 .ap-rj-mail { min-width: 0; margin-top: 1rem; padding: 0.875rem; border-radius: 0.75rem; background: var(--bg); }
-.ap-rj-bar { display: flex; justify-content: flex-end; font-size: 0.8125rem; font-weight: 600; }
+.ap-rj-bar { display: flex; justify-content: space-between; align-items: center; flex-wrap: wrap; gap: 0.5rem; font-size: 0.8125rem; font-weight: 600; }
+.ap-rj-only { color: var(--muted); font-weight: 400; }
+.ap-rj-mail .field { margin: 0.625rem 0 0; }
+.ap-rj-mail .field .input { width: 100%; }
+.ap-rj-mail .help { margin: 0.5rem 0 0; }
+.ap-rj-text { height: 20rem; padding-top: 0.5rem; line-height: 1.55; resize: vertical; }
+.ap-sent .ap-rj-letter { margin: 0; }
+.ap-sentbtn { display: block; margin: 0.25rem auto 0; padding: 0.125rem 0.25rem; border: 0; background: transparent; font: inherit; font-size: 0.75rem; font-weight: 600; color: var(--accent); text-decoration: underline; cursor: pointer; }
 .ap-rj-letter { margin-top: 0.625rem; background: var(--surface); border: 1px solid var(--border); border-radius: 0.75rem; overflow-wrap: anywhere; }
 .ap-rj-letter dl { display: grid; grid-template-columns: 4rem minmax(0, 1fr); gap: 0.25rem 0.5rem; margin: 0; padding: 0.75rem 1rem; border-bottom: 1px solid var(--border); font-size: 0.8125rem; }
 .ap-rj-letter dt { color: var(--muted); }
