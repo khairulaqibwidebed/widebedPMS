@@ -1,4 +1,6 @@
 rules_version = '2';
+// Draft 1.76, 23 Dec 2026 (Khairul): a switched-off account can no longer write its own KPI, performance discussion, claim
+//   withdrawal, salary advance, complaint message or property list.
 // Draft 1.75, 23 Dec 2026 (Khairul): adding an owner and changing an owner's contact details need Owners Full (or Bulk
 //   Upload Full). Operations, Marketing and Procurement no longer can by role: the owner's email opens the Owner Portal.
 //   Changing an existing owner's email or joint owners also needs Credentials.
@@ -359,7 +361,7 @@ service cloud.firestore {
       // Sign-in stamps lastLoginAt on your own record (Team activity).
       allow update: if signedIn() && !isAI() && request.auth.uid == uid && changed().hasOnly(['lastLoginAt']);
       // Draft 0.63 (lost in a later merge, put back in 0.76): whoever adds a property gets it on their own list.
-      allow update: if signedIn() && request.auth.uid == uid && changed().hasOnly(['properties'])
+      allow update: if anyStaff() && request.auth.uid == uid && changed().hasOnly(['properties'])
         && request.resource.data.properties is list
         && request.resource.data.properties.size() == resource.data.get('properties', []).size() + 1
         && request.resource.data.properties.hasAll(resource.data.get('properties', []))
@@ -1679,7 +1681,7 @@ service cloud.firestore {
         allow read: if (isHR() && complaintNow(id).kind == 'staff')
           || (signedIn() && complaintNow(id).kind == 'staff' && complaintNow(id).get('fromId', null) == request.auth.uid)
           || (anyStaff() && complaintNow(id).kind == 'staff' && complaintNow(id).get('anonymous', false) == true);
-        allow create: if !isAI() && complaintNow(id).kind == 'staff'
+        allow create: if anyStaff() && complaintNow(id).kind == 'staff'
           && newKeysOnly(['text', 'by', 'byName', 'byUid', 'closing', 'imageIds', 'createdAt'])
           && sMax(nd().text, 2000)
           && (nd().text.size() > 0
@@ -1712,7 +1714,7 @@ service cloud.firestore {
         allow read: if (isHR() && complaintNow(id).kind == 'staff')
           || (signedIn() && complaintNow(id).kind == 'staff' && complaintNow(id).get('fromId', null) == request.auth.uid)
           || (anyStaff() && complaintNow(id).kind == 'staff' && complaintNow(id).get('anonymous', false) == true);
-        allow create: if !isAI() && complaintNow(id).kind == 'staff'
+        allow create: if anyStaff() && complaintNow(id).kind == 'staff'
           && newKeysOnly(['data', 'w', 'h', 'size', 'scope', 'threadId', 'byUid', 'createdAt'])
           && sMax(nd().data, 700000)
           && ((nd().scope == 'complaint' && !('threadId' in nd())
@@ -1738,7 +1740,7 @@ service cloud.firestore {
         allow read: if (isHR() && complaintNow(id).kind == 'staff')
           || (signedIn() && complaintNow(id).kind == 'staff' && complaintNow(id).get('fromId', null) == request.auth.uid)
           || (anyStaff() && complaintNow(id).kind == 'staff' && complaintNow(id).get('anonymous', false) == true);
-        allow create: if !isAI() && complaintNow(id).kind == 'staff'
+        allow create: if anyStaff() && complaintNow(id).kind == 'staff'
           && newKeysOnly(['name', 'fileId', 'mimeType', 'by', 'byUid', 'threadId', 'createdAt'])
           && sReq(nd().name, 200)
           && nd().fileId is string && nd().fileId.matches('^[A-Za-z0-9_-]{10,64}$')
@@ -2242,7 +2244,7 @@ service cloud.firestore {
     match /kpiSubmissions/{id} {
       allow read: if (resource == null && anyStaff()) || isDirector() || resource.data.employeeId == request.auth.uid;
       // The employee submits or resubmits their own self-assessment, but never once it's already been done (matches the KPI.vue UI, which hides the submit…
-      allow create, update: if !isAI() && (resource == null || (resource.data.employeeId == request.auth.uid && resource.data.status != 'done'))
+      allow create, update: if anyStaff() && (resource == null || (resource.data.employeeId == request.auth.uid && resource.data.status != 'done'))
         && request.resource.data.employeeId == request.auth.uid
         && request.resource.data.status == 'submitted'
         && request.resource.data.get('finalApprovedRating', null) == null
@@ -2257,7 +2259,7 @@ service cloud.firestore {
         && request.resource.data.status == 'discussionRequested'
         && changed().hasOnly(['status', 'directorRating', 'directorComments', 'directorId', 'ratedAt', 'discussionStatus', 'history']);
       // The employee's own discussion-status flip, set alongside their replies.
-      allow update: if !isAI() && resource.data.employeeId == request.auth.uid && changed().hasOnly(['discussionStatus']);
+      allow update: if anyStaff() && resource.data.employeeId == request.auth.uid && changed().hasOnly(['discussionStatus']);
       allow delete: if false;
     }
 
@@ -2267,7 +2269,7 @@ service cloud.firestore {
       allow create: if isDirector() && request.resource.data.assignmentId is string
         && request.resource.data.employeeId is string && request.resource.data.directorId is string
         && request.resource.data.messages is list && request.resource.data.status == 'active';
-      allow update: if (isDirector() || resource.data.employeeId == request.auth.uid)
+      allow update: if (isDirector() || (anyStaff() && resource.data.employeeId == request.auth.uid))
         && request.resource.data.messages is list;
       allow delete: if false;
     }
@@ -2277,14 +2279,14 @@ service cloud.firestore {
       allow read: if (resource == null && anyStaff()) || isDirector() || resource.data.employeeId == request.auth.uid;
       allow create: if isDirector() && request.resource.data.submissionId is string && request.resource.data.employeeId is string
         && request.resource.data.directorId is string && request.resource.data.thread is list && request.resource.data.status == 'active';
-      allow update: if (isDirector() || resource.data.employeeId == request.auth.uid) && request.resource.data.thread is list;
+      allow update: if (isDirector() || (anyStaff() && resource.data.employeeId == request.auth.uid)) && request.resource.data.thread is list;
       allow delete: if false;
     }
 
     // Discussion requests: the employee who raised it, and HR/Director, read and resolve.
     match /performanceDiscussions/{id} {
       allow read: if (resource == null && anyStaff()) || isDirector() || can('performance.edit') || resource.data.employeeId == request.auth.uid;
-      allow create: if !isAI() && request.resource.data.employeeId == request.auth.uid && request.resource.data.status == 'requested';
+      allow create: if anyStaff() && request.resource.data.employeeId == request.auth.uid && request.resource.data.status == 'requested';
       allow update: if isDirector() || can('performance.edit');
       allow delete: if false;
     }
@@ -2501,7 +2503,7 @@ service cloud.firestore {
         && nd().receiptsLink is string && nd().receiptsLink.size() > 0
         && nd().history is list && nd().history.size() == 1;
       // Staff: withdraw their own claim before it is paid or rejected.
-      allow update: if mine() && (from('submitted', 'withdrawn') || from('checking', 'withdrawn')) && grows() && onlyKeys(['withdrawnAt']) && !('groupId' in resource.data);
+      allow update: if anyStaff() && mine() && (from('submitted', 'withdrawn') || from('checking', 'withdrawn')) && grows() && onlyKeys(['withdrawnAt']) && !('groupId' in resource.data);
       // Director: approve (submitted -> checking) or reject with a reason.
       allow update: if from('submitted', 'checking') && grows() && onlyKeys(['approvedAt', 'approvedBy', 'approvedByName'])
         && nd().approvedBy == request.auth.uid && isDirector();
@@ -2573,7 +2575,7 @@ service cloud.firestore {
         && existsAfter(sub('form', 'main'))
         && existsAfter(docPath('signatureUses', id));
       // Staff: withdraw while Submitted.
-      allow update: if mine() && from('submitted', 'withdrawn')
+      allow update: if anyStaff() && mine() && from('submitted', 'withdrawn')
         && onlyKeys(['withdrawnAt']) && grows();
       // HR: reject with a reason, at Submitted or Signed.
       allow update: if mover() && (from('submitted', 'rejected') || from('signed', 'rejected')) && grows()
@@ -2632,7 +2634,7 @@ service cloud.firestore {
       match /signed/{doc} {
         function isImage() { return nd().image is string && nd().image.size() < 700000; }
         allow read: if hrOrDir() || (signedIn() && get(advPath(id)).data.uid == request.auth.uid);
-        allow create: if doc == 'main' && nd().by == request.auth.uid
+        allow create: if anyStaff() && doc == 'main' && nd().by == request.auth.uid
           && get(advPath(id)).data.status == 'reviewed' && getAfter(advPath(id)).data.status == 'signed'
           && ((get(advPath(id)).data.uid == request.auth.uid && nd().method in ['drawn', 'upload'] && isImage())
             || (isHR() && get(advPath(id)).data.uid != request.auth.uid && nd().method == 'outside'));

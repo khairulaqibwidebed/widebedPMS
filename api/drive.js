@@ -439,6 +439,10 @@ async function checkComplaint(user, recordId, action, area) {
   return f;
 }
 
+// 23 Dec 2026: web pages, SVG and scripts are handed out as plain files, so opening one here can't run it
+const MAX_UPLOAD = 200 * 1024 * 1024;
+const safeType = t => (!t || /html|svg|xml|javascript|ecmascript/i.test(t) && !/officedocument/i.test(t) ? 'application/octet-stream' : t);
+
 // ---- For other server functions (2 Dec 2026). Was used by api/cleaning.js (the old tenant cleaning link, removed 2 Dec 2026); no caller now. ----
 // The caller checks who may upload (there: a valid tenant link). Company Drive only.
 // Opens an upload into <kind>/<month>/"<label> (<last 5 of recordId>)"; the browser PUTs the file to uploadUrl.
@@ -786,12 +790,12 @@ export default async function handler(req, res) {
         res.setHeader('Content-Type', 'application/octet-stream');
         res.setHeader('X-File-Size', String(size));
         res.setHeader('X-File-Parts', String(parts));
-        res.setHeader('X-File-Type', meta.mimeType || 'application/octet-stream');
+        res.setHeader('X-File-Type', safeType(meta.mimeType));
         return res.status(200).send(Buffer.from(await r.arrayBuffer()));
       }
       if (+meta.size > 4 * 1024 * 1024) throw new HttpError(413, 'Too large to preview here. Open it in Drive.');
       const data = Buffer.from(await (await g(`${API}/files/${b.fileId}?alt=media&supportsAllDrives=true`, tok)).arrayBuffer());
-      res.setHeader('Content-Type', meta.mimeType || 'application/octet-stream');
+      res.setHeader('Content-Type', safeType(meta.mimeType));
       return res.status(200).send(data);
     }
     if (b.action === 'setup') { // makes every page folder and this month's folder inside it
@@ -816,9 +820,10 @@ export default async function handler(req, res) {
     const folderLink = `https://drive.google.com/drive/folders/${folderId}`;
     if (b.action === 'issueFolder') return res.status(200).json({ folderId, folderLink, note });
     if (b.action === 'session') {
-      const name = String(b.name || 'file').replace(/[\\/]/g, '_').slice(0, 200);
+      const name = String(b.name || 'file').replace(/[\\/]/g, '_').slice(0, 200), size = Number(b.size);
+      if (!(size > 0 && size <= MAX_UPLOAD)) throw new HttpError(400, size === 0 ? 'That file is empty.' : size > MAX_UPLOAD ? 'That file is too big (200 MB at most).' : 'Refresh the page and try the upload again.');
       const r = await g(`${UPLOAD}/files?uploadType=resumable&supportsAllDrives=true&fields=id,name,mimeType,size,webViewLink`, tok, { method: 'POST',
-        headers: { 'Content-Type': 'application/json; charset=UTF-8', 'X-Upload-Content-Type': b.mimeType || 'application/octet-stream', ...(req.headers.origin ? { Origin: req.headers.origin } : {}) },
+        headers: { 'Content-Type': 'application/json; charset=UTF-8', 'X-Upload-Content-Type': b.mimeType || 'application/octet-stream', 'X-Upload-Content-Length': String(size), ...(req.headers.origin ? { Origin: req.headers.origin } : {}) },
         body: JSON.stringify({ name, parents: [folderId], appProperties: { pms: b.kind, by: user.uid } }) });
       return res.status(200).json({ uploadUrl: r.headers.get('location'), folderId, folderLink, note });
     }
