@@ -135,8 +135,10 @@ export function download(filename, data, type = 'text/csv') {
   document.body.appendChild(a); a.click(); a.remove();
   setTimeout(() => URL.revokeObjectURL(a.href), 4000);
 }
+// A cell starting like a formula is kept as text, so Excel never runs it (plain numbers and phone numbers are left alone)
+const noFormula = v => (typeof v === 'string' && /^[=+\-@\t\r]/.test(v) && !/^[+-]?[\d\s.,()-]*$/.test(v) ? "'" + v : v);
 export function toCSV(aoa) {
-  return '﻿' + aoa.map(r => r.map(v => { const s = v == null ? '' : String(v); return /[",\n\r]/.test(s) ? '"' + s.replace(/"/g, '""') + '"' : s; }).join(',')).join('\r\n');
+  return '﻿' + aoa.map(r => r.map(v => { const s = v == null ? '' : String(noFormula(v)); return /[",\n\r]/.test(s) ? '"' + s.replace(/"/g, '""') + '"' : s; }).join(',')).join('\r\n');
 }
 
 // SheetJS (with cell styles), loaded only when a page needs to read or write xlsx.

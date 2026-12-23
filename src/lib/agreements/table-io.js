@@ -2,8 +2,10 @@
 import { exportValue, parseInput } from './format.js';
 import { hasValue } from './fields.js';
 
+// A cell starting like a formula is kept as text, so Excel never runs it (plain numbers and phone numbers are left alone)
+const noFormula = v => (typeof v === 'string' && /^[=+\-@\t\r]/.test(v) && !/^[+-]?[\d\s.,()-]*$/.test(v) ? "'" + v : v);
 export function toCsv(rows) {
-  const cell = v => { const s = String(v ?? ''); return /[",\n\r]/.test(s) ? '"' + s.replace(/"/g, '""') + '"' : s; };
+  const cell = v => { const s = String(noFormula(v) ?? ''); return /[",\n\r]/.test(s) ? '"' + s.replace(/"/g, '""') + '"' : s; };
   return '﻿' + rows.map(r => r.map(cell).join(',')).join('\r\n');   // BOM so Excel reads RM and Chinese text
 }
 export function parseCsv(text) {
@@ -47,7 +49,7 @@ function save(blob, name) {
 
 // Reads a .csv or .xlsx file into rows of cells (the first row is the header).
 export async function readTableFile(file) {
-  if (/\.csv$/i.test(file.name)) return parseCsv(await file.text());
+  if (/\.csv$/i.test(file.name)) return parseCsv(await file.text()).map(r => r.map(c => c.replace(/^'(?=[=+\-@\t\r])/, '')));   // takes off the quote toCsv added
   const XLSX = await import('xlsx');
   const wb = XLSX.read(new Uint8Array(await file.arrayBuffer()), { type: 'array', cellDates: true });
   return XLSX.utils.sheet_to_json(wb.Sheets[wb.SheetNames[0]], { header: 1, raw: true, defval: '' });

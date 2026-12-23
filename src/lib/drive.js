@@ -24,7 +24,7 @@ export const ticketFolder = (recordId, label = '', extra = {}) => call({ ...extr
 const parse = t => { try { return JSON.parse(t); } catch { return {}; } };
 // extra (17 Nov 2026, Issues): { propertyId, unit, date } so the file goes to the unit's Maintenance folder in Owner Files
 export async function uploadFile(kind, recordId, file, onProgress = () => {}, label = '', extra = {}) {
-  const { uploadUrl, folderLink, note } = await call({ ...extra, action: 'session', kind, recordId, name: file.name, mimeType: file.type, label });
+  const { uploadUrl, folderLink, note } = await call({ ...extra, action: 'session', kind, recordId, name: file.name, mimeType: file.type, size: file.size, label });
   const file_ = await new Promise((resolve, reject) => {
     const x = new XMLHttpRequest();
     x.open('PUT', uploadUrl);
