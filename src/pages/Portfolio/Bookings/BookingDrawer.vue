@@ -45,6 +45,7 @@
         <div class="form-sec">Guest <span class="help" style="text-transform:none;letter-spacing:0;font-weight:400">· private, Bookings Full only</span></div>
         <div class="field"><label>Name</label><input class="input" v-model="bk.f.name" :disabled="!guestEditable"></div>
         <div class="field"><label>Phone</label><input class="input" v-model="bk.f.phone" :disabled="!guestEditable"></div>
+        <div class="field"><label>Company name</label><input class="input" v-model="bk.f.company" :disabled="!guestEditable" placeholder="Optional"></div>
         <div class="field"><label>Email</label><input class="input" id="bkEmail" v-model="bk.f.email" :disabled="!guestEditable"></div>
         <div class="field"><label>IC / Passport</label><input class="input" v-model="bk.f.icPassport" :disabled="!guestEditable"></div>
         </template>
@@ -346,8 +347,8 @@ import { audit } from '@/lib/finance-data.js';
 import DateInput from '@/components/DateInput.vue';
 
 const me = useSession();
-const PRIV = ['name', 'phone', 'email', 'icPassport', 'mainDoorPasscode', 'currentExpiryDate', 'nextDoorPasscode', 'nextExpiryDate'];
-const GUEST = ['name', 'phone', 'email', 'icPassport'];
+const PRIV = ['name', 'phone', 'email', 'company', 'icPassport', 'mainDoorPasscode', 'currentExpiryDate', 'nextDoorPasscode', 'nextExpiryDate'];
+const GUEST = ['name', 'phone', 'email', 'company', 'icPassport'];
 // Month charges as saved: months in order, empty months and zero amounts left out
 // Dates as YYYY-MM-DD (20 Nov 2026, early termination)
 const todayIso = () => { const d = new Date(); return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`; };
@@ -402,7 +403,7 @@ export default {
   },
   data() {
     const r = this.booking, rm = c => (c ? Number(c).toFixed(2) : '');
-    const f = { name: '', phone: '', email: '', icPassport: '', mainDoorPasscode: '', currentExpiryDate: '', nextDoorPasscode: '', nextExpiryDate: '',
+    const f = { name: '', phone: '', email: '', company: '', icPassport: '', mainDoorPasscode: '', currentExpiryDate: '', nextDoorPasscode: '', nextExpiryDate: '',
       arrival: r.arrival || '', departure: r.departure || '', rent: rm(r.longTerm ? r.monthlyRent : ''), extraNight: !!r.extraNight,
       bookingSource: r.bookingSource || '', rentalStatus: r.rentalStatus || '', ezeeReservationNo: r.ezeeReservationNo || '', remark: r.remark || '',
       monthCharges: cleanCharges(allMonthCharges(r)) };
@@ -817,7 +818,7 @@ export default {
       // 23 Nov 2026: the invoice follows Booking settings > Other fees (the copy read this visit, up to 10 minutes; saving the settings clears it on that browser)
       const fees = await feesForForms();
       this.invoice = invoiceOf({ ...b, arrival: f.arrival, departure: f.departure, extraNight: !!f.extraNight, monthlyRent: f.rent || b.monthlyRent, feesInPayments: true, monthCharges: cleanCharges(f.monthCharges) },
-        { name: f.name, email: f.email, phone: f.phone }, { propertyName: b.propertyName, unitCode: b.unitCode || b.unitId, unitType, propertyAddress, fees });
+        { name: f.name, email: f.email, phone: f.phone, company: f.company }, { propertyName: b.propertyName, unitCode: b.unitCode || b.unitId, unitType, propertyAddress, fees });
       this.invBusy = false;
     },
     nextDay(d) { return shiftDay(d, 1); },

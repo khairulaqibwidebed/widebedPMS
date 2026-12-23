@@ -213,8 +213,8 @@ export default {
     openPropertyEdit() { this.okMsg = ''; this.propDrawer = true; },
     openOwner(own) {
       this.okMsg = '';
-      // View-only roles open an owner only to add one (or Marketing, to edit)
-      if (!own && !this.acc.canAdd) return;
+      // Adding needs Owners Full
+      if (!own && !this.acc.canAddOwner) return;
       if (own && this.acc.ownerLevel === 'none') return;   // 16 Nov 2026: Owners Base open an owner read-only
       this.ownerDrawer = { owner: own };
     },

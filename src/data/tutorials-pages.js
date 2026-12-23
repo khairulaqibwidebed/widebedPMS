@@ -7,7 +7,8 @@ import { can, dirLike } from '../lib/access.js';
 import { portfolioAccess } from '../lib/portfolio-access.js';
 
 const acc = me => portfolioAccess(me.role, me);
-const canAdd = me => acc(me).canAdd;                                        // + Add owner / property / unit
+const canAdd = me => acc(me).canAdd;                                        // + Add property / unit
+const canAddOwner = me => acc(me).canAddOwner;                              // + Add owner (Owners Full)
 const canEditProperty = me => !acc(me).viewOnly || acc(me).canEdit;
 const seesFees = me => !acc(me).viewOnly;
 const canEditFees = me => dirLike(me) || me.role === 'finance' || can(me, 'portfolio.edit');
@@ -100,7 +101,7 @@ export const PAGE_TUTORIALS = [
 
   // ---------- Portfolio ----------
   {
-    id: 'add-owner', need: canAdd, version: 2, dept: 'portfolio', route: '/Portfolio/owners', minutes: 6, level: 'beginner',
+    id: 'add-owner', need: canAddOwner, version: 2, dept: 'portfolio', route: '/Portfolio/owners', minutes: 6, level: 'beginner',
     title: 'Add an owner',
     description: 'Add a unit owner with their contact, IC and bank details, and link them to their units.',
     steps: [

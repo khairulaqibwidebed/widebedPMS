@@ -18,7 +18,7 @@
         <div class="modal vwr" role="dialog" :aria-label="viewing.name">
           <div class="vwr-head"><b>{{ viewing.name }}</b><span><a class="btn" :href="viewing.link" target="_blank" rel="noopener">Open in Drive</a> <button type="button" class="btn" @click="close">Close</button></span></div>
           <div class="vwr-body">
-            <p class="help loading-line" v-if="vLoading">Loading…</p>
+            <p class="help loading-line" v-if="vLoading">Loading…{{ vPct ? ` ${vPct}%` : '' }}</p>
             <div class="notice error" v-else-if="vError">{{ vError }} <a :href="viewing.link" target="_blank" rel="noopener">Open in Drive</a></div>
             <img v-else-if="kindOf(viewing) === 'image'" :src="url" :alt="viewing.name">
             <video v-else-if="kindOf(viewing) === 'video'" :src="url" controls></video>
@@ -33,7 +33,7 @@
 </template>
 
 <script>
-import { ensureFolders, listFiles, uploadFile, fileBlob, removeFile } from '@/lib/drive.js';
+import { ensureFolders, listFiles, uploadFile, previewBlob, removeFile } from '@/lib/drive.js';
 import { askConfirm } from '@/lib/confirm.js';
 
 // Lists a record's Drive folder and uploads into it. The folder is created on the first upload.
@@ -41,16 +41,19 @@ export default {
   popups: true,   // 16 Nov 2026: its messages show as corner popups (lib/page-popups.js)
   props: { kind: { type: String, required: true }, recordId: { type: String, required: true }, label: { type: String, default: '' }, listOnLoad: { type: Boolean, default: true }, readonly: { type: Boolean, default: false } },
   emits: ['folder', 'removed', 'loaded'],   // loaded(count, folderLink): after each listing or removal
-  data() { return { drag: false, files: [], folderLink: '', loading: false, viewing: null, url: '', vLoading: false, vError: '', busy: false, pct: 0, error: '' }; },
+  data() { return { drag: false, files: [], folderLink: '', loading: false, viewing: null, url: '', vLoading: false, vError: '', vPct: 0, busy: false, pct: 0, error: '' }; },
   mounted() { ensureFolders(); if (this.listOnLoad) this.load(); },
   methods: {
     kindOf(f) { const m = f.mimeType || ''; return m.startsWith('image/') ? 'image' : m.startsWith('video/') ? 'video' : m === 'application/pdf' ? 'pdf' : 'other'; },
     async view(f) {
-      this.viewing = f; this.url = ''; this.vError = ''; this.vLoading = this.kindOf(f) !== 'other';
+      this.viewing = f; this.url = ''; this.vError = ''; this.vPct = 0; this.vLoading = this.kindOf(f) !== 'other';
+      const wanted = () => this.viewing === f;
       if (!this.vLoading) return;
-      try { const u = await fileBlob(this.kind, f.id, '', 1600); if (this.viewing === f) this.url = u; else URL.revokeObjectURL(u); }
-      catch (e) { this.vError = e.message; }
-      this.vLoading = false;
+      try {
+        const u = await previewBlob(this.kind, f.id, this.recordId, { wanted, onProgress: p => { if (wanted()) this.vPct = p; } });
+        if (wanted()) this.url = u; else URL.revokeObjectURL(u);
+      } catch (e) { if (wanted()) this.vError = e.message; }
+      if (wanted()) this.vLoading = false;
     },
     close() { if (this.url) URL.revokeObjectURL(this.url); this.viewing = null; this.url = ''; },
     icon(f) { return f.mimeType?.startsWith('image/') ? 'image' : f.mimeType?.startsWith('video/') ? 'video' : 'file'; },

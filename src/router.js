@@ -20,6 +20,8 @@ const ticked = (path, load, label, perm, extra = {}) => page(path, load, label, 
 
 const routes = [
   { path: '/', component: () => import('./pages/Login.vue'), meta: { public: true, title: 'Sign in' } },
+  // 23 Dec 2026: the link in a staff password email (api/password.js)
+  { path: '/set-password', component: () => import('./pages/SetPassword.vue'), meta: { public: true, title: 'Set your password' } },
 
   // Every role has a Dashboard: Director and Finance their own page, the others RoleDashboard (DashboardHome picks).
   page('/Dashboard', () => import('./pages/Dashboard/DashboardHome.vue'), 'Dashboard', ALL),

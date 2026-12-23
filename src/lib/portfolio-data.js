@@ -387,7 +387,7 @@ export async function loadBookingDetails(r) {
   // Bookings made from an inquiry or the Booking Form keep the guest's details on the tenant record; the passcodes stay on the booking
   if (r.tenantId) {
     const t = await getDoc(doc(db, 'tenants', r.tenantId, 'private', 'main')).catch(() => null);
-    if (t?.exists()) { const d = t.data(); out.guest = { name: d.name || '', phone: d.phone || '', email: d.email || '', icPassport: d.icPassport || '' }; out.guestOk = true; }
+    if (t?.exists()) { const d = t.data(); out.guest = { name: d.name || '', phone: d.phone || '', email: d.email || '', company: d.company || '', icPassport: d.icPassport || '' }; out.guestOk = true; }
   } else out.guestOk = !!p;
   return out;
 }
@@ -555,7 +555,11 @@ export async function saveOwner(me, { id, isNew, keepMain, active, bankLast4, pr
   b.set(doc(db, 'owners', id), main, { merge: true });
   const stamp = { updatedAt: serverTimestamp(), updatedBy: me.user.uid };
   if (full || isNew) b.set(doc(db, 'owners', id, 'private', 'main'), { ...priv, ...stamp }, { merge: true });
-  b.set(doc(db, 'owners', id, 'private', 'contact'), { ...contactOf(priv), ...stamp }, { merge: true });
+  const contact = contactOf(priv);
+  // 23 Dec 2026: without the Credentials tick an existing owner's email and joint owners are left as they are. The portal
+  // also accepts private/main, so both parts must change together.
+  if (!full && !isNew) { delete contact.email; delete contact.coOwners; }
+  b.set(doc(db, 'owners', id, 'private', 'contact'), { ...contact, ...stamp }, { merge: true });
   // Audit names the fields changed, never the personal values.
   audit(b, me, { action: isNew ? 'owner.create' : 'owner.update', entity: `owners/${id}`, propertyId,
     changes: changed.map(k => ({ field: k, old: null, new: '(changed)' })), reason });

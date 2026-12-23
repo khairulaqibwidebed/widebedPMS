@@ -76,6 +76,27 @@ function doPost(e) {
       MailApp.sendEmail(mail);
       props.setProperty('APPLICANT_MAIL', JSON.stringify({ day: day, n: used + 1 }));
       out = { ok: true };
+    } else if (body.action === 'portalMail') {
+      // One email to ONE owner: the Owner Portal's "set your password" email (its api/register.js, 23 Dec 2026)
+      var pTo = String(body.to || '').trim();
+      if (!/^[^\s@,;]+@[^\s@,;]+\.[^\s@,;]+$/.test(pTo)) throw new Error('That is not one email address.');
+      var pSubj = String(body.subject || '').replace(/[\r\n]+/g, ' ').slice(0, 150);
+      var pText = String(body.text || '').slice(0, 2000);
+      if (!pSubj || !pText) throw new Error('Nothing to send.');
+      var pDay = Utilities.formatDate(new Date(), 'Asia/Kuala_Lumpur', 'yyyyMMdd');
+      var pRec = JSON.parse(props.getProperty('PORTAL_MAIL') || '{}');
+      var pUsed = pRec.day === pDay ? Number(pRec.n) || 0 : 0;
+      if (pUsed >= 200) throw new Error('The limit of 200 portal emails a day is used up.');
+      var pMail = { to: pTo, subject: pSubj, body: pText, name: 'Widebed', replyTo: 'inquiry@widebed.com' };
+      var pHtml = String(body.html || '').slice(0, 20000);
+      if (pHtml) pMail.htmlBody = pHtml;
+      var pImg = body.image;
+      if (pHtml && pImg && pImg.type === 'image/png' && String(pImg.data || '').length <= 100000) {
+        pMail.inlineImages = { logo: Utilities.newBlob(Utilities.base64Decode(pImg.data), pImg.type, 'logo') };
+      }
+      MailApp.sendEmail(pMail);
+      props.setProperty('PORTAL_MAIL', JSON.stringify({ day: pDay, n: pUsed + 1 }));
+      out = { ok: true };
     } else if (body.action === 'token') {
       var root = props.getProperty('ROOT_FOLDER_ID') || '';
       if (!root) throw new Error('ROOT_FOLDER_ID is not set in the script properties.');

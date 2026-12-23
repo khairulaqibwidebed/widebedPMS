@@ -41,7 +41,7 @@
             <div class="create-menu lv-menu">
               <button @click="createOpen = false; $emit('to-portfolio', 'property')">Property</button>
               <button @click="createOpen = false; $emit('to-portfolio', 'unit')">Unit</button>
-              <button @click="createOpen = false; $emit('to-portfolio', 'owner')">Owner</button>
+              <button v-if="canAddOwner" @click="createOpen = false; $emit('to-portfolio', 'owner')">Owner</button>
             </div>
           </template>
         </div>
@@ -59,7 +59,7 @@ import { stamp, stageDoneOf, serviceFeeOf, mkReadyOf, paidOf, balanceDueOf, bala
 
 export default {
   props: { d: { type: Object, required: true }, portfolio: { type: Object, default: null }, canEdit: Boolean, busy: Boolean,
-    canAddPortfolio: Boolean, canSeeContact: Boolean, mkTask: { type: Object, default: null }, n: { type: Number, default: 6 } },
+    canAddPortfolio: Boolean, canAddOwner: Boolean, canSeeContact: Boolean, mkTask: { type: Object, default: null }, n: { type: Number, default: 6 } },
   emits: ['mark-live', 'to-portfolio'],
   data() { return { createOpen: false }; },
   computed: {
