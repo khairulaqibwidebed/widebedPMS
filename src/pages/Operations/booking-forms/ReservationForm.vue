@@ -72,6 +72,7 @@
             <div class="field"><label for="bGender">Gender</label>
               <OptionPicker class="fld-pick" v-model="bk.gender" :options="GENDERS" label="Gender" placeholder="Not set" /></div>
             <FormField v-if="bk.gender === 'Other'" id="bGenderOther" label="If other, type" req v-model="bk.genderOther" />
+            <FormField id="bCompany" label="Company name" placeholder="Optional" v-model="bk.company" />
           </div>
           <div class="sub-sec" v-for="(c, ci) in bk.coTenants" :key="c.key">
             <div class="card-head"><h3>{{ `Tenant ${ci + 2}` }}</h3><button type="button" class="btn" @click="bk.coTenants.splice(ci, 1)">Remove</button></div>
@@ -739,7 +740,7 @@ export default {
       const fees = this.feeSet.filter(f => +this.feeVal(f) > 0).map(f => [f.label, this.rm(this.feeVal(f))]);
       const pass = (code, exp) => (filled(code) ? `Set${exp ? `, expires ${this.full(exp)}` : ''}` : 'Not set');
       return [
-        { key: 'tenant', label: 'Tenant', rows: [['Name', d(b.name)], ['Phone', d(b.phone)], ['Email', d(b.email)], ['IC / Passport', d(b.icPassport)], ['Nationality', d(b.nationality)],
+        { key: 'tenant', label: 'Tenant', rows: [['Name', d(b.name)], ['Phone', d(b.phone)], ['Email', d(b.email)], ['IC / Passport', d(b.icPassport)], ['Nationality', d(b.nationality)], ...(filled(b.company) ? [['Company name', b.company]] : []),
           ...(b.existing ? [['Existing tenant', b.existing.id]] : []), ...(b.coTenants.length ? [['Other tenants', b.coTenants.map(c => c.name || '(no name)').join(', ')]] : [])] },
         { key: 'stay', label: 'Stay', rows: [...(this.multi ? this.allUnits.map((u, i) => [`Unit ${i + 1}`, `${this.unitLabel(u)} · ${this.properties.find(p => p.id === u.propertyId)?.name || '—'}`])
           : [['Property', prop?.name || '—'], ['Unit', this.units.find(u => u.id === b.unitId)?.unitCode || d(b.unitId)]]), ['Check-in', b.arrival ? this.full(b.arrival) : '—'], ['Check-out', b.departure ? this.full(b.departure) : '—'],
@@ -1058,7 +1059,7 @@ export default {
     },
     async startBooking() {
       const ld = this.lead || { contactName: '', phone: '', email: '' };
-      this.bk = { name: ld.contactName, phone: ld.phone, email: ld.email, icPassport: '', nationality: 'Malaysian', dob: '', gender: '', genderOther: '', coTenants: [], existing: null, matchUsed: false,
+      this.bk = { name: ld.contactName, phone: ld.phone, email: ld.email, icPassport: '', nationality: 'Malaysian', dob: '', gender: '', genderOther: '', company: '', coTenants: [], existing: null, matchUsed: false,
         rentType: '', years: '1', bookingSource: '', agentId: '', agentCommission: '', commIncluded: false, salesPersonUid: me.user?.uid || '',   // 16 Nov 2026: starts empty (placeholder)
         rentalStatus: '', mainPasscode: '', currentExpiry: '', nextPasscode: '', nextExpiry: '', rental: '', securityDeposit: '', utilityDeposit: '', internetFee: '', carparkFee: '', cleaningFee: '', taFee: '', taStampFee: '', gatewayFee: '', cardFee: '', othersFee: '', othersNote: '', customFees: {},
         payMode: '', payDate: today(), payId: doc(collection(db, 'offlinePayments')).id, docsLink: '',
@@ -1098,7 +1099,7 @@ export default {
       const t = d.tenantId ? await getDoc(doc(db, 'tenants', d.tenantId, 'private', 'main')).catch(() => null) : await getDoc(doc(db, 'offlineBookings', p.fillId, 'private', 'main')).catch(() => null);
       const g = t?.exists() ? t.data() : {}, b = this.bk, v = x => (x || x === 0 ? String(x) : ''), keep = (k, val) => { if (String(val ?? '').trim()) b[k] = String(val); };
       keep('name', g.name || g.fullName); keep('phone', g.phone); keep('email', g.email); keep('icPassport', g.icPassport); keep('nationality', g.nationality);
-      keep('dob', g.dob); keep('gender', g.gender); keep('genderOther', g.genderOther);
+      keep('dob', g.dob); keep('gender', g.gender); keep('genderOther', g.genderOther); keep('company', g.company);
       if (d.unitId && d.unitId !== b.unitId) { b.unitId = d.unitId; if (!this.units.some(u => u.id === d.unitId)) { try { this.units = await loadUnits(d.propertyId || b.propertyId); } catch { /* kept */ } } }
       keep('arrival', d.arrival); keep('departure', d.departure); keep('rentType', d.rentType); keep('bookingSource', d.bookingSource); keep('agentId', d.agentId); keep('agentCommission', v(d.agentCommission || ''));
       keep('salesPersonUid', d.salesPersonUid); keep('rentalStatus', d.rentalStatus || (d.status === 'pending' ? 'Unpaid' : ''));
@@ -1120,7 +1121,7 @@ export default {
           salesPersonUid: sp?.uid || o.salesPersonUid || '', salesPersonName: sp?.name || o.salesPersonName || '', rentalStatus: b.rentalStatus,
           rental: this.rentOf(b), monthlyRent: this.longTerm ? this.rentOf(b) : 0, ezeeReservationNo: b.ezeeNo.trim() };
         const details = { name: b.name.trim(), phone: b.phone.trim(), phoneKey: phoneKey(b.phone), email: b.email.trim(), icPassport: b.icPassport.trim(), nationality: b.nationality.trim(),
-          dob: b.dob || '', gender: b.gender || '', genderOther: b.gender === 'Other' ? b.genderOther.trim() : '' };
+          dob: b.dob || '', gender: b.gender || '', genderOther: b.gender === 'Other' ? b.genderOther.trim() : '', ...((b.company || '').trim() ? { company: b.company.trim() } : {}) };
         const changes = Object.keys(main).filter(k => String(o[k] ?? '') !== String(main[k] ?? '')).map(k => ({ field: k, old: o[k] ?? null, new: main[k] }));
         const batch = writeBatch(db), ref = doc(db, 'offlineBookings', o.id);
         batch.update(ref, { ...main, updatedAt: serverTimestamp(), updatedBy: me.user.uid });
@@ -1157,7 +1158,7 @@ export default {
     formInvoice(u = this.bk) {
       const b = this.bk, prop = this.properties.find(p => p.id === u.propertyId), unit = this.unitsOf(u).find(x => x.id === u.unitId);
       return invoiceOf({ ...b, ...(u === b ? {} : u), ...(this.commOn ? (this.longTerm ? { monthlyRent: this.rentOf(u) } : { rental: this.rentOf(u) }) : {}), feesInPayments: true, monthCharges: u === b ? this.chargesFor(this.resume) : this.chargesOf(u) },
-        { name: b.name.trim(), email: b.email.trim(), phone: b.phone.trim() },
+        { name: b.name.trim(), email: b.email.trim(), phone: b.phone.trim(), company: (b.company || '').trim() },
         { propertyName: prop?.name || '', unitCode: unit?.unitCode || u.unitId || '', unitType: unit?.info?.type || '', propertyAddress: propertyAddressOf(prop), fees: this.invoiceFees });
     },
     // i = the unit (several units; savedGroup holds each unit's saved booking)
@@ -1196,7 +1197,7 @@ export default {
       const v = x => (x || x === 0 ? String(x) : '');
       const fm = firstMonthFees(d);   // 20 Nov 2026: the boxes show the first month's charges on the Payments tab
       this.bk = { name: tp.name || '', phone: tp.phone || '', email: tp.email || '', icPassport: tp.icPassport || '', nationality: tp.nationality || '', dob: tp.dob || '',
-        gender: tp.gender || '', genderOther: tp.genderOther || '', coTenants: [], existing: null, matchUsed: true,
+        gender: tp.gender || '', genderOther: tp.genderOther || '', company: tp.company || '', coTenants: [], existing: null, matchUsed: true,
         rentType: d.rentType || termValue(d) || 'Daily', years: String(Math.max(1, Math.round((Date.parse(d.departure) - Date.parse(d.arrival)) / 864e5 / 365)) || 1), bookingSource: d.bookingSource || '', agentId: d.agentId || '', agentCommission: d.agentCommission ? String(d.agentCommission) : '', commIncluded: !!d.commissionIncluded, salesPersonUid: d.salesPersonUid || '', extraNight: !!d.extraNight, rentalStatus: 'Paid',   // finishing = paid (16 Nov 2026)
         mainPasscode: pp.mainDoorPasscode || '', currentExpiry: pp.currentExpiryDate || '', nextPasscode: pp.nextDoorPasscode || '', nextExpiry: pp.nextExpiryDate || '',
         rental: d.longTerm ? '' : v(gross(d, d.rental)), monthlyRent: d.longTerm ? v(gross(d, d.monthlyRent || d.rental)) : '', securityDeposit: fm.t.securityDeposit ? v(fm.t.securityDeposit) : (d.longTerm ? '0' : ''),
@@ -1326,7 +1327,7 @@ export default {
       const t = this.bk.existing;
       if (!t) return;
       Object.assign(this.bk, { name: t.name || this.bk.name, email: t.email || this.bk.email, icPassport: t.icPassport || this.bk.icPassport, nationality: t.nationality || this.bk.nationality,
-        dob: t.dob || this.bk.dob, gender: t.gender || this.bk.gender, genderOther: t.genderOther || this.bk.genderOther, matchUsed: true });
+        dob: t.dob || this.bk.dob, gender: t.gender || this.bk.gender, genderOther: t.genderOther || this.bk.genderOther, company: t.company || this.bk.company, matchUsed: true });
     },
     async loadUnitList() {
       this.bk.unitId = ''; this.units = [];
@@ -1513,7 +1514,7 @@ export default {
         const prop = this.properties.find(p => p.id === b.propertyId), unit = this.units.find(u => u.id === b.unitId);
         const details = { kind: 'tenant', name: b.name.trim(), phone: b.phone.trim(), phoneKey: phoneKey(b.phone), email: b.email.trim(),
           icPassport: b.icPassport.trim(), nationality: b.nationality.trim(), searchWords: searchWords(b.name),
-          dob: b.dob || '', gender: b.gender || '', genderOther: b.gender === 'Other' ? b.genderOther.trim() : '' };
+          dob: b.dob || '', gender: b.gender || '', genderOther: b.gender === 'Other' ? b.genderOther.trim() : '', ...((b.company || '').trim() ? { company: b.company.trim() } : {}) };
         const coIds = await this.saveCoTenants();
         // The booking and its payment carry the property's state; the tenant collects the states they stayed in
         const st = await stateFor(b.propertyId), tag = st ? { state: st } : {}, tStates = st ? { states: arrayUnion(st) } : {};
@@ -1615,7 +1616,7 @@ export default {
       try {
         const details = { kind: 'tenant', name: b.name.trim(), phone: b.phone.trim(), phoneKey: phoneKey(b.phone), email: b.email.trim(),
           icPassport: b.icPassport.trim(), nationality: b.nationality.trim(), searchWords: searchWords(b.name),
-          dob: b.dob || '', gender: b.gender || '', genderOther: b.gender === 'Other' ? b.genderOther.trim() : '' };
+          dob: b.dob || '', gender: b.gender || '', genderOther: b.gender === 'Other' ? b.genderOther.trim() : '', ...((b.company || '').trim() ? { company: b.company.trim() } : {}) };
         const coIds = await this.saveCoTenants();
         let known = await findTenant(b.phone);
         const isNew = !known;

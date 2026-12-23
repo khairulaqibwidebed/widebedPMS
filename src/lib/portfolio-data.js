@@ -387,7 +387,7 @@ export async function loadBookingDetails(r) {
   // Bookings made from an inquiry or the Booking Form keep the guest's details on the tenant record; the passcodes stay on the booking
   if (r.tenantId) {
     const t = await getDoc(doc(db, 'tenants', r.tenantId, 'private', 'main')).catch(() => null);
-    if (t?.exists()) { const d = t.data(); out.guest = { name: d.name || '', phone: d.phone || '', email: d.email || '', icPassport: d.icPassport || '' }; out.guestOk = true; }
+    if (t?.exists()) { const d = t.data(); out.guest = { name: d.name || '', phone: d.phone || '', email: d.email || '', company: d.company || '', icPassport: d.icPassport || '' }; out.guestOk = true; }
   } else out.guestOk = !!p;
   return out;
 }

@@ -309,7 +309,7 @@ export function invoiceOf(b, t, { propertyName = '', unitCode = '', unitType = '
   return {
     months: months.length > 1 ? months : [], monthlyRent, perNight,
     propertyName: propertyName || b.propertyName || '', propertyAddress,
-    tenant: [['Name', t?.name], ['Email', t?.email], ['Phone number', t?.phone]],
+    tenant: [['Name', t?.name], ['Email', t?.email], ['Phone number', t?.phone], ['Company name', t?.company]],
     property: [['Property', propertyName || b.propertyName], ['Unit', unitCode || b.unitCode], ['Type', unitType]],
     terms: [['Type of rent', rentTermLabel(b.rentType)], ['Move-in date', day(b.arrival)], ['Move-out date', day(b.departure)], ['Total nights', nights == null || nights < 0 ? '' : String(nights)],
       ...(perNight != null ? [['Rate per night', `${money(perNight)} (total for ${nights} night${nights === 1 ? '' : 's'}: ${money(amounts[0]?.[1])})`]] : []),
