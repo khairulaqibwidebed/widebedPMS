@@ -17,18 +17,18 @@ import FileViewer from '@/components/FileViewer.vue';
 
 export default {
   components: { FileViewer },
-  props: { files: { type: Array, required: true } },
+  props: { files: { type: Array, required: true }, claimId: { type: String, required: true } },
   data() { return { src: {}, failed: {} }; },
   mounted() {
     this.files.filter(f => String(f.mimeType).startsWith('image/')).forEach(async f => {
       try {
-        const u = await fileBlob('claims', f.id, '', 600);
+        const u = await fileBlob('claims', f.id, this.claimId, 600);
         if (this.gone) URL.revokeObjectURL(u); else this.src[f.id] = u;
       } catch { this.failed[f.id] = true; }
     });
   },
   beforeUnmount() { this.gone = true; Object.values(this.src).forEach(u => URL.revokeObjectURL(u)); },
-  methods: { view(f) { this.$refs.viewer.open({ ...f, kind: 'claims', download: true }); } }
+  methods: { view(f) { this.$refs.viewer.open({ ...f, kind: 'claims', recordId: this.claimId, download: true }); } }
 };
 </script>
 

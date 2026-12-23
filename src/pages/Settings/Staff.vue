@@ -291,7 +291,8 @@
 <script>
 import { notifyUser } from '@/services/notificationService.js';
 import { initializeApp, deleteApp } from 'firebase/app';
-import { getAuth, createUserWithEmailAndPassword, updateProfile, signOut, sendPasswordResetEmail } from 'firebase/auth';
+import { getAuth, createUserWithEmailAndPassword, updateProfile, signOut } from 'firebase/auth';
+import { sendPasswordMail } from '@/lib/password-mail.js';
 import { markRaw } from 'vue';
 import { collection, doc, getDocs, serverTimestamp, writeBatch, query, where, orderBy, startAfter, limit, deleteField } from 'firebase/firestore';
 import { friendlyError } from '@/lib/finance-data.js';
@@ -633,8 +634,9 @@ export default {
           forgetStaff();
           if (hk) this.okMsg = `${name} added as ${ROLE_LABEL[p.role]}. They sign in with the username "${username}" and the password you set.`;
           else {
-            try { await sendPasswordResetEmail(auth, email); } catch (_) {}
-            this.okMsg = `${name} added as ${ROLE_LABEL[p.role]}${custom ? ' with custom page access' : ''}. A set-password email is on its way to ${email}.`;
+            const added = `${name} added as ${ROLE_LABEL[p.role]}${custom ? ' with custom page access' : ''}.`;
+            try { await sendPasswordMail(email); this.okMsg = `${added} A set-password email is on its way to ${email}.`; }
+            catch (e) { this.okMsg = `${added} The set-password email could not be sent (${e.message}) Send it with the password reset on their account.`; }
           }
         } else {
           const o = p.original, changes = [];
@@ -713,10 +715,11 @@ export default {
       const p = this.panel;
       p.busy = true; p.error = '';
       try {
-        await sendPasswordResetEmail(auth, p.email);
+        if (p.original?.active === false) throw new Error('Turn the account on and save it first.');
+        await sendPasswordMail(p.email);
         this.okMsg = `Password reset email sent to ${p.email}.`;
         this.panelOpen = false;
-      } catch (e) { p.error = AUTH_ERRORS[e.code] || 'Could not send the email.'; }
+      } catch (e) { p.error = e.message || 'Could not send the email.'; }
       p.busy = false;
     }
   }

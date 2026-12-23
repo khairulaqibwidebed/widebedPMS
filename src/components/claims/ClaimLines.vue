@@ -31,7 +31,7 @@
           <div><dt>e-Invoice</dt><dd>{{ x.einvoice ? `Yes, under ${UNDER[x.einvoiceUnder]}` : 'No' }}</dd></div>
           <div v-if="x.einvoice"><dt>e-Invoice date</dt><dd>{{ dmy(x.einvoiceDate) }}</dd></div>
         </dl>
-        <ClaimThumbs :files="filesOf(x)" />
+        <ClaimThumbs :files="filesOf(x)" :claim-id="claim.id" />
       </div>
     </div>
     <a class="cl-folder" v-if="claim.receiptsLink" :href="claim.receiptsLink" target="_blank" rel="noopener">Open the Drive folder</a>

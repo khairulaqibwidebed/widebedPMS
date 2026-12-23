@@ -4,7 +4,7 @@
       <div class="modal vwr" role="dialog" :aria-label="file.name">
         <div class="vwr-head"><b>{{ file.name }}</b><span><a class="btn" v-if="file.url" :href="file.url" target="_blank" rel="noopener">Open in Drive</a> <button type="button" class="btn" v-if="(file.download || file.local) && src" :disabled="saving" @click="save">{{ saving ? 'Downloading…' : 'Download' }}</button> <button type="button" class="btn" @click="close">Close</button></span></div>
         <div class="vwr-body">
-          <p class="help loading-line" v-if="loading">Loading…</p>
+          <p class="help loading-line" v-if="loading">Loading…{{ progress ? ` ${progress}%` : '' }}</p>
           <div class="notice error" v-else-if="error">{{ error }}</div>
           <img v-else-if="type === 'image'" :src="src" :alt="file.name">
           <video v-else-if="type === 'video'" :src="src" controls></video>
@@ -17,27 +17,30 @@
 </template>
 
 <script>
-import { fileBlob, driveId, downloadFile } from '@/lib/drive.js';
+import { previewBlob, driveId, downloadFile } from '@/lib/drive.js';
 import { toast } from '@/lib/toast.js';
 
 // One in-site viewer for a page. Put <FileViewer ref="viewer" /> on the page and call
 //   this.$refs.viewer.open({ name, url, kind })   // kind = the Drive area the file was uploaded to ('expenses', 'issues', …)
 // Links that aren't uploaded Drive files just open in a new tab. download: true adds a Download button (Announcements, 5 Nov 2026).
 export default {
-  data() { return { seq: 0, file: null, src: '', loading: false, error: '', type: '', saving: false }; },
+  data() { return { seq: 0, file: null, src: '', loading: false, error: '', type: '', saving: false, progress: 0 }; },
   methods: {
     async open(f) {
       const id = f.id || driveId(f.url);
       if (!id || !f.kind) { window.open(f.url, '_blank', 'noopener'); return; }
       const seq = this.seq = (this.seq || 0) + 1;
-      this.file = f; this.src = ''; this.error = ''; this.type = this.guess(f.name); this.loading = true;
+      this.file = f; this.src = ''; this.error = ''; this.type = this.guess(f.name); this.loading = true; this.progress = 0;
       try {
-        const u = await fileBlob(f.kind, id, f.recordId || '', 1600);
+        const u = await previewBlob(f.kind, id, f.recordId || '', { large: this.type !== 'other', wanted: () => this.seq === seq, onProgress: p => { if (this.seq === seq) this.progress = p; } });
         if (this.seq !== seq) { URL.revokeObjectURL(u); return; }
         this.src = u;
         const blob = await (await fetch(u)).blob();
         this.type = blob.type.startsWith('image/') ? 'image' : blob.type.startsWith('video/') ? 'video' : blob.type === 'application/pdf' ? 'pdf' : 'other';
-      } catch (e) { this.error = f.url ? `${e.message} Use Open in Drive.` : e.message; }
+      } catch (e) {
+        if (this.seq !== seq) return;
+        this.error = f.url && !e.message.includes('Open it in Drive') ? `${e.message} Use Open in Drive.` : e.message;
+      }
       if (this.seq === seq) this.loading = false;
     },
     // 10 Dec 2026: a file made here in the browser (a PDF not saved anywhere): shown from memory, downloaded as is

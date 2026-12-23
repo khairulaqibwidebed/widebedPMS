@@ -92,7 +92,7 @@
 <script>
 import { readTheme, saveTheme, applyTheme, customPalette, isHex } from '@/lib/theme.js';
 import { toast } from '@/lib/toast.js';
-import { sendPasswordResetEmail } from 'firebase/auth';
+import { sendPasswordMail } from '@/lib/password-mail.js';
 import { auth, ROLE_LABEL } from '@/lib/firebase.js';
 import { useSession } from '@/stores/session.js';
 import Avatar from '@/components/Avatar.vue';
@@ -165,7 +165,7 @@ export default {
     },
     async resetPw() {
       this.error = ''; this.okMsg = ''; this.busy = true;
-      try { await sendPasswordResetEmail(auth, this.email); this.okMsg = `A password reset link was sent to ${this.email}. Check your inbox and spam folder.`; }
+      try { await sendPasswordMail(this.email); this.okMsg = `A password reset link was sent to ${this.email}. Check your inbox and spam folder.`; }
       catch (_) { this.error = 'Could not send the reset email. Try again in a few minutes.'; }
       this.busy = false;
     },

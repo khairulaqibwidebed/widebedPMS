@@ -2,6 +2,18 @@
   <main class="login-wrap">
     <form class="login-card" novalidate @submit.prevent="signIn">
       <div class="brand"><div class="brand-mark">W</div><div><div class="brand-name">Widebed</div><div class="brand-sub">Property Management</div></div></div>
+      <!-- 23 Dec 2026: after Forgot password -->
+      <template v-if="sent">
+        <div class="centre">
+          <h1>Check your email</h1>
+          <p class="lead">If <b class="who">{{ sent }}</b> has an account, a link is on its way.</p>
+        </div>
+        <div class="notice error" v-if="err">{{ err }}</div>
+        <button type="button" class="btn btn-primary" style="width:100%" @click="sent = ''; err = ''">Back to sign in</button>
+        <button type="button" class="btn" style="width:100%;margin-top:0.625rem" :disabled="busy || wait > 0" @click="sendLink(sent)">{{ busy ? 'Sending…' : wait > 0 ? `Sent. Try again in ${wait}s` : 'Send the email again' }}</button>
+        <p class="login-foot">Can't find it? Look in your spam folder.</p>
+      </template>
+      <template v-else>
       <!-- 17 Nov 2026: one form for everyone. Staff type their email; housekeepers type the username HR gave them. -->
       <h1>Sign in</h1>
       <p class="lead">Use your email or username and your password.</p>
@@ -27,12 +39,14 @@
       </div>
       <button class="btn btn-primary" type="submit" style="width:100%" :disabled="busy || configMissing">{{ busy ? 'Signing in…' : 'Sign in' }}</button>
       <p class="login-foot">Widebed staff only. Every sign-in is recorded.</p>
+      </template>
     </form>
   </main>
 </template>
 
 <script>
-import { signInWithEmailAndPassword, sendPasswordResetEmail, signOut } from 'firebase/auth';
+import { signInWithEmailAndPassword, signOut } from 'firebase/auth';
+import { sendPasswordMail } from '../lib/password-mail.js';
 import { doc, updateDoc, serverTimestamp } from 'firebase/firestore';
 import { auth, db, configMissing, profileOf, ALLOWED_ROLES } from '../lib/firebase.js';
 import { useSession } from '../stores/session.js';
@@ -54,13 +68,17 @@ const MESSAGES = {
 
 export default {
   popups: false,   // 16 Nov 2026: messages stay on the page here (lib/page-popups.js)
-  data: () => ({ configMissing, login: '', password: '', showPw: false, busy: false, err: '', ok: '' }),
+  data: () => ({ configMissing, login: '', password: '', showPw: false, busy: false, err: '', ok: '', sent: '', wait: 0 }),
   computed: {
     // No "@" means a username (housekeeping): it becomes the hidden sign-in address <username>@housekeeping.widebed.com
     isUsername() { return !!this.login && !this.login.includes('@'); },
     signInEmail() { return this.isUsername ? hkEmail(cleanUsername(this.login)) : this.login; }
   },
+  beforeUnmount() { clearInterval(this.timer); },
   async created() {
+    // Back from the set-password page (pages/SetPassword.vue)
+    if ('set' in this.$route.query) this.ok = 'Password saved. Sign in with it.';
+    if ('newlink' in this.$route.query) this.ok = 'Type your email, then click Forgot password.';
     if ('noaccess' in this.$route.query) this.err = this.$route.query.noaccess === 'ai' ? AI_ONLY : NO_ACCESS;
     // Already signed in with a working role: go straight to the dashboard.
     if (!configMissing) {
@@ -102,10 +120,24 @@ export default {
       this.err = this.ok = '';
       if (this.isUsername) return this.ok = 'Ask HR to set a new password for you. They can do it straight away on Staff accounts.';
       if (!this.login) return this.err = 'Type your email above first, then click Forgot password.';
-      try { await sendPasswordResetEmail(auth, this.login); } catch (_) {}
-      // Same message either way, so nobody can test which emails have accounts.
-      this.ok = `If ${this.login} has an account, a reset link is on its way. Check your inbox.`;
+      if (!this.busy) await this.sendLink(this.login);
+    },
+    // The server answers the same whether or not the email has an account, so nobody can test which ones do
+    async sendLink(email) {
+      this.err = this.ok = ''; this.busy = true;
+      try {
+        await sendPasswordMail(email);
+        this.sent = email; this.wait = 30;
+        clearInterval(this.timer);
+        this.timer = setInterval(() => { if (--this.wait <= 0) clearInterval(this.timer); }, 1000);
+      } catch (e) { this.err = e.message; }
+      this.busy = false;
     }
   }
 };
 </script>
+
+<style scoped>
+.centre { text-align: center; }
+.who { color: var(--text); overflow-wrap: anywhere; }
+</style>
