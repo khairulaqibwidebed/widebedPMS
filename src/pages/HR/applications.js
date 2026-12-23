@@ -58,7 +58,8 @@ export async function saveEmailSettings(me, data) {
   await b.commit();
 }
 // Emails the applicant of a rejected application (the server checks everything again)
-export const sendRejectEmail = id => call({ id }, 'rejectEmail');
+// mail: { subject, text } edited for this applicant; left out = the template
+export const sendRejectEmail = (id, mail) => call({ id, ...mail }, 'rejectEmail');
 // What passes and what does not for the two email scripts (the server tries each one and says which step fails)
 export const checkEmailConnections = () => call({}, 'checkEmail');
 
