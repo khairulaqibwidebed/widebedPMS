@@ -555,7 +555,11 @@ export async function saveOwner(me, { id, isNew, keepMain, active, bankLast4, pr
   b.set(doc(db, 'owners', id), main, { merge: true });
   const stamp = { updatedAt: serverTimestamp(), updatedBy: me.user.uid };
   if (full || isNew) b.set(doc(db, 'owners', id, 'private', 'main'), { ...priv, ...stamp }, { merge: true });
-  b.set(doc(db, 'owners', id, 'private', 'contact'), { ...contactOf(priv), ...stamp }, { merge: true });
+  const contact = contactOf(priv);
+  // 23 Dec 2026: without the Credentials tick an existing owner's email and joint owners are left as they are. The portal
+  // also accepts private/main, so both parts must change together.
+  if (!full && !isNew) { delete contact.email; delete contact.coOwners; }
+  b.set(doc(db, 'owners', id, 'private', 'contact'), { ...contact, ...stamp }, { merge: true });
   // Audit names the fields changed, never the personal values.
   audit(b, me, { action: isNew ? 'owner.create' : 'owner.update', entity: `owners/${id}`, propertyId,
     changes: changed.map(k => ({ field: k, old: null, new: '(changed)' })), reason });

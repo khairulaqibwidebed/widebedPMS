@@ -40,12 +40,14 @@
         <fieldset style="display:contents" :disabled="readOnly">
         <div class="grid-fields">
           <div class="field"><label for="oName" class="req">{{ o.coOwners.length ? 'Full name (owner 1)' : 'Full name' }}</label><input class="input" id="oName" v-model="o.fullName" placeholder="Full name as on IC / passport"></div>
-          <div class="field"><label for="oEmail">Email</label><input class="input" id="oEmail" type="email" v-model="o.email" placeholder="name@email.com"></div>
+          <div class="field"><label for="oEmail">Email</label><input class="input" id="oEmail" type="email" v-model="o.email" :disabled="!coEditable" placeholder="name@email.com">
+            <p class="help" v-if="!coEditable && !readOnly">Changing an owner's email or joint owners needs the Credentials tick.</p></div>
           <div class="field"><label for="oPhone">Phone number</label><input class="input" id="oPhone" v-model="o.phone" placeholder="e.g. 012-345 6789"></div>
           <div class="field"><label for="oWa">WhatsApp</label><input class="input" id="oWa" v-model="o.whatsapp" placeholder="e.g. 012-345 6789"></div>
           <div class="field"><label for="oWc">WeChat ID</label><input class="input" id="oWc" v-model="o.wechat" placeholder="WeChat ID"></div>
         </div>
         <!-- Joint owners: same owner code, bank and units; each extra person has their own name and contact -->
+        <fieldset style="display:contents" :disabled="!coEditable">
         <template v-for="(c, i) in o.coOwners" :key="c.key">
           <div class="co-owner-head"><span class="form-sec" style="margin:0">{{ `Owner ${i + 2}` }}</span><button type="button" class="btn btn-sm" v-if="coEditable" @click="removeCoOwner(i)">Remove</button></div>
           <div class="grid-fields">
@@ -54,6 +56,7 @@
             <div class="field"><label :for="`coPhone${i}`">Phone number</label><input class="input" :id="`coPhone${i}`" v-model="c.phone" placeholder="e.g. 012-345 6789"></div>
           </div>
         </template>
+        </fieldset>
         <div class="od-add"><button type="button" class="btn" v-if="coEditable" @click="addCoOwner()">+ Add another owner</button>
           <p class="help" style="margin-top:6px" v-if="o.coOwners.length">Joint owners share this owner code, bank account and units. Lists show the names joined with "&amp;".</p></div>
         </fieldset>
@@ -156,11 +159,11 @@ export default {
     carriedAmt() { return this.o.id ? carried(this.units, this.bfLines, this.o.id) : 0; },
     pagePropertyId() { return this.propertyId === 'all' ? null : this.propertyId; },
     // Access levels (16 Nov 2026): Owners Full see and change everything; Owners Base only read names and contact.
-    // Marketing (canEdit) still change names and contact. Anyone adding an owner fills in every field once (no bank).
+    // 23 Dec 2026: only Owners Full add or change an owner.
     full() { return this.acc.ownerFull; },
     // 23 Nov 2026: changing IC, address and bank needs Owners Full AND the Credentials tick
     credsEdit() { return this.full && this.acc.ownerCreds; },
-    readOnly() { return !this.o.isNew && !this.full && !this.acc.canEdit; },
+    readOnly() { return !this.o.isNew && !this.full; },
     masked() { const n = String(this.o.bankAccount || '').replace(/\s/g, ''); return n ? `···· ${n.slice(-4)}` : ''; },
     payoutYears() {
       const by = {};
@@ -169,7 +172,7 @@ export default {
     },
     showSensitive() { return this.acc.ownerCreds || this.o.isNew; },   // Credentials tab (20 Nov 2026: own permission, = Owners Full for now)
     showPayouts() { return !this.o.isNew && this.acc.ownerPayouts && !this.acc.viewOnly; },   // Units & payouts tab
-    coEditable() { return this.full || this.o.isNew; },
+    coEditable() { return this.credsEdit || this.o.isNew; },   // also the email: it opens the Owner Portal
     odTabs() { return [{ key: 'contact', label: 'Contact info' }, ...(this.showSensitive ? [{ key: 'creds', label: 'Credentials' }] : []), ...(this.showPayouts ? [{ key: 'units', label: 'Units & payouts' }] : [])]; }
   },
   async created() {

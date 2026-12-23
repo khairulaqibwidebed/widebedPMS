@@ -2,7 +2,8 @@
 // Housekeeping accounts (17 Nov 2026): HR or a Director sets a new password for a housekeeper, who has no email to reset
 // it with (they sign in with a username, lib/housekeeping.js). The server checks, with the service account:
 //   - the caller is an active HR or Director (users/{caller}), and HR never their own account;
-//   - the account is a housekeeping sign-in (…@housekeeping.widebed.com) and not a Director's.
+//   - the account is a housekeeping sign-in (…@housekeeping.widebed.com) and not a Director's. 23 Dec 2026: that is read
+//     from Firebase Authentication, never users.email, which HR can edit.
 // Then it sets the password in Firebase Authentication. The password is never stored or logged; the page writes the
 // audit line ("set a new password for …").
 // Vercel variables (already set for api/push.js and api/drive.js, nothing new):
@@ -58,6 +59,14 @@ async function userDoc(key, tok, uid) {
   return Object.fromEntries(Object.entries(d.fields || {}).map(([k, v]) => [k, val(v)]));
 }
 
+// The email the account really signs in with
+async function signInEmail(key, tok, uid) {
+  const r = await fetch(`https://identitytoolkit.googleapis.com/v1/projects/${key.project_id}/accounts:lookup`, { method: 'POST',
+    headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${tok}` }, body: JSON.stringify({ localId: [uid] }) });
+  if (!r.ok) throw new HttpError(502, `Firebase could not check the account (${r.status}).`);
+  return String((await r.json()).users?.[0]?.email || '').toLowerCase();
+}
+
 export default async function handler(req, res) {
   try {
     if (req.method !== 'POST') throw new HttpError(405, 'POST only.');
@@ -76,7 +85,7 @@ export default async function handler(req, res) {
 
     const target = await userDoc(key, tok, uid);
     if (!target) throw new HttpError(404, 'No staff record for that account.');
-    if (!String(target.email || '').toLowerCase().endsWith('@' + HK_DOMAIN)) throw new HttpError(400, 'Only housekeeping (username) accounts get a password set here. Others use the reset email.');
+    if (!(await signInEmail(key, tok, uid)).endsWith('@' + HK_DOMAIN)) throw new HttpError(400, 'Only housekeeping (username) accounts get a password set here. Others use the reset email.');
     if (target.role === 'director' || target.role === 'branchDirector') throw new HttpError(403, "A Director's password can't be set here.");
     // 24 Nov 2026: a Branch Director only for staff in their own branches
     if (myRole === 'branchDirector' && !(Array.isArray(target.branches) && target.branches.length && target.branches.every(b => (mine.branches || []).includes(b))))

@@ -92,7 +92,7 @@ export const PAGES = [
 export const ROW_HELP = {
   performance: 'Quarters and Final Approval. Everyone still sees their own results without this.',
   owners: 'Base: names and contact. Full: add and edit owners.',
-  ownerCreds: 'See IC, date of birth, address and bank details. With Owners Full, change them.',
+  ownerCreds: 'See IC, date of birth, address and bank details. With Owners Full, change them and the owner\'s email.',
   ownerPayouts: 'The owner\'s units, carried forward and payout history.',
   portfolio: 'Base: see properties and units. Full: change them and open Fees & Rates.',
   bookings: 'Base: stay dates, deposit and payments. Full: change them and see guest details.',

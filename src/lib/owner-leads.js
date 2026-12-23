@@ -30,6 +30,7 @@ import { DEFAULT_ARRANGEMENTS, feeType } from '@/lib/fee-types.js';
 import { createProperty, saveOwner, saveUnit, freshOwnerCode, forgetProperties, forgetUnits } from '@/lib/portfolio-data.js';
 import { newPropertyId, clashIn, stateOf, normState } from '@/lib/states.js';
 import { unitIdOf } from '@/lib/engine.js';
+import { ownersFull } from '@/lib/portfolio-access.js';
 import { loadBranches, branchNewProperties } from '@/lib/branches.js';
 
 // ---------- Branches (24 Nov 2026, Khairul) ----------
@@ -688,6 +689,8 @@ export async function createInPortfolio(l, d, c, { properties = [], owners = [] 
     await updateDoc(ref, { [`portfolio.${key}`]: id, updatedAt: serverTimestamp(), updatedByUid: me.user.uid, updatedByName: me.name, history: arrayUnion(entry(text)) });
   };
   const reason = `New owner listing ${l.id}`;
+  // Checked before anything is made, so no property is left without its owner
+  if (!pf.ownerId && !d.party.ownerId && !ownersFull(me)) throw stop('This needs a new owner, and adding one needs Owners: Full. Ask someone who has it, or pick an existing owner.');
   // 1. Property
   if (!pf.propertyId) {
     if (d.party.propertyId) await note('propertyId', d.party.propertyId, `Linked to property ${d.party.propertyId} in Portfolio.`);
