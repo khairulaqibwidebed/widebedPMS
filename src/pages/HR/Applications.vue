@@ -162,30 +162,54 @@
     </div>
 
     <!-- Reject: why -->
-    <div class="modal-back" v-if="rej" @click.self="rej = null" v-esc="() => (rej = null)">
-      <div class="modal ap-rej" role="dialog" aria-label="Reject this application">
-        <h2>Reject this application?</h2>
-        <p class="help">{{ `${sel.ref} is marked Rejected and the reason is saved. You can reopen it later.` }}</p>
-        <div class="field"><label for="rj-why">Reason</label>
-          <OptionPicker v-model="rej.reason" :options="rejReasons" label="Reason" placeholder="Choose a reason" @update:model-value="rej.err = ''" />
+    <div class="modal-back ap-rj-back" v-if="rej" ref="rjBack" @click.self="rej = null" v-esc="() => (rej = null)">
+      <div class="modal ap-rej ap-rj" :class="{ wide: rej.step === 2 }" role="dialog" aria-label="Reject this application">
+        <div class="ap-rj-head">
+          <h2>{{ rej.step === 2 ? 'Email the applicant' : 'Reject this application?' }}</h2>
+          <p class="help" v-if="rej.step === 2">{{ `Step 2 of 2 · ${sel.name || sel.ref} · ${rej.reason}` }}</p>
+          <p class="help" v-else>{{ canEmail ? 'Step 1 of 2 · The rejection' : 'You can reopen it later.' }}</p>
+          <div class="ap-rj-steps" v-if="canEmail" aria-hidden="true"><i class="on"></i><i :class="{ on: rej.step === 2 }"></i></div>
         </div>
-        <div class="field"><label for="rj-note">{{ rej.reason === 'Other' ? 'Note (needed)' : 'Note (optional)' }}</label>
-          <textarea id="rj-note" class="input ap-notes" v-model="rej.note" maxlength="300" placeholder="Anything HR should remember" @input="rej.err = ''"></textarea>
+        <div class="ap-rj-form" v-if="rej.step === 1">
+          <div class="ap-rj-who">
+            <span class="ap-av" aria-hidden="true">{{ initials }}</span>
+            <div><b>{{ sel.name || sel.ref }}</b><small>{{ [sel.ref, sel.position, st(sel)[0]].filter(Boolean).join(' · ') }}</small></div>
+          </div>
+          <div class="field"><label for="rj-why" class="req">Reason</label>
+            <OptionPicker v-model="rej.reason" :options="rejReasons" label="Reason" placeholder="Choose a reason" @update:model-value="rej.err = ''" />
+          </div>
+          <div class="field ap-rj-note"><label for="rj-note" :class="{ req: rej.reason === 'Other' }">Note <span>{{ rej.reason === 'Other' ? '(only HR sees it)' : '(optional, only HR sees it)' }}</span></label>
+            <textarea id="rj-note" class="input" v-model="rej.note" maxlength="300" placeholder="Anything HR should remember" @input="rej.err = ''"></textarea>
+          </div>
+          <template v-if="!canEmail">
+            <p class="help" v-if="sel.email">The rejection email is switched off in Email settings.</p>
+            <p class="help" v-else>This applicant gave no email address, so no email can be sent.</p>
+          </template>
         </div>
-        <div class="ap-mailopt" v-if="canEmail">
-          <label class="ap-chk"><input type="checkbox" v-model="rej.email"> <span>Send the applicant a rejection email</span></label>
-          <p class="help">{{ `It goes to ${sel.email} from the HR account. The reason above is not in it.` }}</p>
-          <details v-if="rej.email">
-            <summary>See the message</summary>
-            <div class="ap-mailprev"><b>{{ mailPreview.subject }}</b><pre>{{ mailPreview.text }}</pre><img class="ap-mailcard" v-if="emailSettings && emailSettings.signature" :src="emailSettings.signature" alt="Signature card"><router-link to="/HR/applications/email">Change the message</router-link></div>
-          </details>
+        <div class="ap-rj-mail" v-else>
+          <div class="ap-rj-bar"><router-link to="/HR/applications/email">Change the message</router-link></div>
+          <div class="ap-rj-letter">
+            <dl>
+              <dt>From</dt><dd>hr@widebed.com</dd>
+              <dt>To</dt><dd>{{ sel.email }}</dd>
+              <dt>Subject</dt><dd><b>{{ mailPreview.subject }}</b></dd>
+            </dl>
+            <div class="ap-rj-body">
+              <p>{{ mailPreview.text }}</p>
+              <img v-if="emailSettings && emailSettings.signature" :src="emailSettings.signature" alt="Signature card">
+            </div>
+          </div>
         </div>
-        <p class="help" v-else-if="sel && sel.email">The rejection email is switched off in Email settings.</p>
-        <p class="help" v-else>This applicant gave no email address, so no email can be sent.</p>
-        <div class="notice error" v-if="rej.err" role="alert">{{ rej.err }}</div>
-        <div class="modal-foot">
+        <div class="notice error ap-rj-err" v-if="rej.err" role="alert">{{ rej.err }}</div>
+        <!-- Imported applications: not emailing is the main button, so old applicants don't get a surprise -->
+        <div class="modal-foot" v-if="rej.step === 2">
+          <button type="button" class="btn ap-rj-backbtn" @click="rejStep(1)">Back</button>
+          <button type="button" class="btn" :class="{ 'btn-danger': sel.source !== 'form' }" @click="confirmReject(false)">Reject without email</button>
+          <button type="button" class="btn" :class="{ 'btn-danger': sel.source === 'form' }" @click="confirmReject(true)">Reject and send email</button>
+        </div>
+        <div class="modal-foot" v-else>
           <button type="button" class="btn" @click="rej = null">Cancel</button>
-          <button type="button" class="btn btn-danger" @click="confirmReject">Reject</button>
+          <button type="button" class="btn btn-danger" @click="canEmail ? rejStep(2) : confirmReject(false)">{{ canEmail ? 'Next: email' : 'Reject' }}</button>
         </div>
       </div>
     </div>
@@ -453,17 +477,25 @@ export default {
         && !await askConfirm({ title: `Move back to ${STATUSES[key][0]}?`, message: `${a.ref} is at ${STATUSES[a.status][0]} now.`, confirmText: 'Move back' })) return;
       return this.pickStatus(key);
     },
-    // Reject opens a small form: a reason from the list, and a note (needed when the reason is Other)
-    // The email is ticked for applications from the form; imported ones start unticked, so old applicants do not get a surprise
-    reject() { if (this.sel) this.rej = { reason: '', note: '', err: '', email: this.canEmail && this.sel.source === 'form' }; },
-    async confirmReject() {
+    // Reject is two steps (23 Dec 2026): the reason and note, then the email. Nothing is saved before the last button.
+    reject() { if (this.sel) this.rej = { step: 1, reason: '', note: '', err: '' }; },
+    rejProblem() {
       const r = this.rej;
-      if (!r.reason) { r.err = 'Pick a reason.'; return; }
-      if (r.reason === 'Other' && !r.note.trim()) { r.err = 'Write the reason in the note.'; return; }
+      if (!r.reason) return 'Pick a reason.';
+      return r.reason === 'Other' && !r.note.trim() ? 'Write the reason in the note.' : '';
+    },
+    rejStep(n) {
+      if (n === 2 && (this.rej.err = this.rejProblem())) return;
+      this.rej.step = n;
+      this.$nextTick(() => { if (this.$refs.rjBack) this.$refs.rjBack.scrollTop = 0; });
+    },
+    async confirmReject(send) {
+      const r = this.rej;
+      if (!r || (r.err = this.rejProblem())) return;
       this.rej = null;
       const a = this.sel;
       const ok = await this.pickStatus('rejected', { reason: r.reason, reasonNote: r.note.trim() });
-      if (ok && r.email && a) {
+      if (ok && send && a) {
         try { await sendRejectEmail(a.id); toast.ok('Rejection email sent'); }
         catch (e) { this.actErr = `${a.ref} is rejected. ${e.message}`; }
       }
@@ -623,13 +655,44 @@ export default {
 /* A flex parent shrinks a modal to its smallest content, so the width is set outright */
 .ap-rej { max-width: 28rem; }
 .ap-print { border-color: var(--accent); color: var(--accent); }
-.ap-mailopt { margin: 0.25rem 0 0.75rem; padding: 0.625rem 0.75rem; border: 1px solid var(--border); border-radius: 0.75rem; }
 .ap-chk { display: flex; gap: 0.5rem; align-items: center; font-size: 0.875rem; font-weight: 600; }
-.ap-mailopt .help { margin: 0.25rem 0 0; }
-.ap-mailopt summary { cursor: pointer; font-size: 0.8125rem; color: var(--accent); font-weight: 600; margin-top: 0.375rem; }
-.ap-mailprev { margin-top: 0.5rem; padding: 0.625rem 0.75rem; background: var(--bg); border-radius: 0.625rem; font-size: 0.8125rem; max-height: 14rem; overflow: auto; }
-.ap-mailcard { display: block; max-width: 100%; height: auto; margin-bottom: 0.375rem; }
-.ap-mailprev pre { margin: 0.375rem 0; white-space: pre-wrap; overflow-wrap: anywhere; font: inherit; line-height: 1.5; }
+/* Reject popup, two steps: the rejection, then the email on its own */
+.ap-rej.ap-rj { width: min(27.5rem, 100%); max-width: 27.5rem; }
+.ap-rej.ap-rj.wide { width: min(37.5rem, 100%); max-width: 37.5rem; }
+.ap-rj-head h2 { margin: 0; }
+.ap-rj-head .help { margin: 0.25rem 0 0; }
+.ap-rj-steps { display: flex; gap: 0.375rem; margin-top: 0.75rem; }
+.ap-rj-steps i { flex: 1; height: 0.25rem; border-radius: 99px; background: var(--border); }
+.ap-rj-steps i.on { background: var(--accent); }
+.ap-rj-form { display: flex; flex-direction: column; gap: 1rem; min-width: 0; margin-top: 1rem; }
+.ap-rj-form .field, .ap-rj-form .help { margin: 0; }
+.ap-rj-who { display: flex; align-items: center; gap: 0.75rem; padding: 0.75rem; border-radius: 0.75rem; background: var(--bg); }
+.ap-rj-who > div { display: grid; min-width: 0; overflow-wrap: anywhere; }
+.ap-rj-who small { color: var(--muted); font-size: 0.75rem; }
+.ap-rj-note label span { color: var(--muted); font-weight: 400; }
+.ap-rj-note textarea { width: 100%; height: 6rem; padding-top: 0.5rem; resize: vertical; }
+.ap-rj-mail { min-width: 0; margin-top: 1rem; padding: 0.875rem; border-radius: 0.75rem; background: var(--bg); }
+.ap-rj-bar { display: flex; justify-content: flex-end; font-size: 0.8125rem; font-weight: 600; }
+.ap-rj-letter { margin-top: 0.625rem; background: var(--surface); border: 1px solid var(--border); border-radius: 0.75rem; overflow-wrap: anywhere; }
+.ap-rj-letter dl { display: grid; grid-template-columns: 4rem minmax(0, 1fr); gap: 0.25rem 0.5rem; margin: 0; padding: 0.75rem 1rem; border-bottom: 1px solid var(--border); font-size: 0.8125rem; }
+.ap-rj-letter dt { color: var(--muted); }
+.ap-rj-letter dd { margin: 0; }
+.ap-rj-body { padding: 1rem; font-family: Arial, Helvetica, sans-serif; font-size: 0.875rem; line-height: 1.6; }
+.ap-rj-body p { margin: 0; white-space: pre-wrap; }
+.ap-rj-body img { display: block; width: 100%; max-width: 30rem; height: auto; margin-top: 1.25rem; }
+.ap-rj-err { margin: 0.75rem 0 0; }
+.ap-rj .ap-rj-backbtn { margin-right: auto; }
+@media (min-width: 601px) {
+  /* no gap under the stuck buttons, or the message shows through below them */
+  .ap-rj-back { padding-bottom: 0; }
+  .ap-rej.ap-rj { padding: 0; margin-bottom: 1rem; }
+  .ap-rj-head { padding: 1.25rem 1.5rem 1rem; border-bottom: 1px solid var(--border); }
+  .ap-rj-form { padding: 1.25rem 1.5rem; margin: 0; }
+  .ap-rj-mail { padding: 1rem 1.5rem 1.25rem; margin: 0; border-radius: 0; }
+  .ap-rj-err { margin: 0.75rem 1.5rem 0; }
+  /* a long message scrolls the popup; the buttons stay in view */
+  .ap-rj .modal-foot { position: sticky; bottom: 0; margin: 0; padding: 0.875rem 1.5rem; flex-wrap: wrap; background: var(--surface); border-top: 1px solid var(--border); border-radius: 0 0 0.875rem 0.875rem; }
+}
 /* the reason drop-down fills the popup, and its list is as wide as the box */
 .ap-rej :deep(.op) { display: block; }
 .ap-rej :deep(.op-btn) { width: 100%; }
