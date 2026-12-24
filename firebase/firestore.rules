@@ -17,23 +17,24 @@ rules_version = '2';
 //   Payments Full (Branch Directors never: company-wide).
 // Draft 1.73, 22 Dec 2026 (Khairul): merged into one file: Tenant Leads (to 1.72), Crane's Visit In, and QC Site Inspection
 //   (qcInspections and its counter, HR's usual tick), which was only in the old root firestore.rules.
-// From Crane's copy (numbered 1.71 there), 22 Dec 2026: Visit In (checkins/checkinCount) finally merged in — it was added at the attendance app's own
+// Draft 1.72, 22 Dec 2026 (Khairul): Tenant Leads email templates: leadTemplates/email { items: [{ id, name, subject, body }] } (Directors write, same readers as WhatsApp). Everything else = 1.71.
+// Draft 1.71, 22 Dec 2026 (Crane): Visit In (checkins/checkinCount) finally merged in — it was added at the attendance app's own
 //   Draft 1.36/1.56 but never carried into this file, so every Visit In has failed with permission-denied ever since.
 //   An off-site (unrecorded) check-in now also needs a short note saying what the visit is for. See the attendance
 //   app's firestore_rules/PATCH-pms-visit-in-checkins.md for the exact edits made here.
-// Draft 1.72, 22 Dec 2026 (Khairul): Tenant Leads email templates: leadTemplates/email { items: [{ id, name, subject, body }] } (Directors write, same readers as WhatsApp). Everything else = 1.71.
 // Draft 1.71, 21 Dec 2026 (Khairul): Tenant Leads sources list: leadTemplates/sources { items: [text] } (Directors write, same readers as the templates). Everything else = 1.70.
 // Draft 1.70, 21 Dec 2026 (Khairul): Tenant Leads. leadTemplates/whatsapp (Directors write; people with the Tenant Leads tick read). offlineInquiries: Operations may also write reachedOutAt and lastMessage (Confirm sent). Everything else = 1.69.
 // Draft 1.69, 21 Dec 2026 (Khairul): offlineInquiries (Tenant Leads): anyone with the Tenant Leads tick may read every lead, not only Operations and the assigned person. Contact details (private) unchanged.
 // Draft 1.68, 18 Dec 2026 (Khairul): claim payment groups. claimGroups/{id} (Finance, Claims Full; up to 20 claims of one person, paid as one) and counters/claimGroups (CG-0001...).
 //   A claim may get or lose groupId and groupRef while at checking. A grouped claim can't be withdrawn or rejected until it is taken out of its group.
 // Draft 1.67, 18 Dec 2026: claims/{id}: Finance's first look (financeSeenAt, financeSeenBy, financeSeenByName) turns New into Pending. Claims Full, once, at checking.
-// Draft 1.66, 18 Dec 2026: tutorialProgress/{uid}: Tutorial Guide progress, each person reads and writes their own.
+// Draft 1.66, 18 Dec 2026 (Crane): tutorialProgress/{uid}: Tutorial Guide progress, each person reads and writes their own.
 // Draft 1.65, 16 Dec 2026 (Khairul): company property handover (signed form).
 // Draft 1.64, 16 Dec 2026 (Khairul): company property returns (returns, draftReturn).
 // Draft 1.63, 16 Dec 2026 (Khairul): companyProperty/{id}: company property given to staff (holds the NRIC). HR and Directors.
 // Draft 1.62, 16 Dec 2026 (Khairul): claimSuppliers/{key}: saved claim suppliers with their TIN. Any staff reads and adds;
 //   only Claims Full changes or deletes. Also: Operations may add an owner's offline payment (kind 'owner'), Pending only.
+// 14 Dec 2026 (Crane): Staff Center > QC Site Inspection: qcInspections/{id} and counters/qcInspections (QC-0001...).
 // Draft 1.61, 14 Dec 2026 (Khairul): claimPayees/{uid}: a person's saved claim payment details (I/C and bank), theirs only.
 // Draft 1.60, 14 Dec 2026 (Khairul): a staff claim may hold company, payee (I/C and bank) and up to 30 expense items
 //   (the Excel claim form). Optional, so the old form keeps working; no update may change them.
@@ -82,7 +83,7 @@ rules_version = '2';
 // Draft 1.35, 2 Dec 2026 (Khairul): same rules as 1.34, made smaller. Publishing 1.34 failed: "Total size of compiled executables
 //   must be smaller than 256000 bytes (actual: 264820 bytes)". Repeated checks now use shared functions (nd, sMax, sReq, lMax,
 //   nNeg, newKeysOnly, changed, docPath); nobody gains or loses access. Keep new rules short: the limit is close.
-// Draft 1.34, 2 Dec 2026 (Khairul): merged with firebase/firestoer2 (its own "Draft 1.32" compact copy): attendance work
+// Draft 1.34, 2 Dec 2026 (Khairul): merged with firebase/firestoer2 (Crane's "Draft 1.32" compact copy): attendance work
 //   schedules (attendanceSchedules; attPlan / attPlanOk replace attWorkDay / attLate), a photo on a late clock-in
 //   (attendance/{id}/files/1), up to 3 photos on a leave request (attendanceLeave/{id}/files/1-3); unused myPerms(),
 //   legacyHas() and hrDetailsEditor's uid removed. Everything from 1.33 (cleaning payments) kept.
@@ -91,6 +92,8 @@ rules_version = '2';
 //   staff; the tenant link reads them through api/cleaning.js only. (2) cleaningRequests: new fields amount, offlinePaymentId
 //   (QR: the Offline Payments record the server made from the tenant's screenshot) and cashPhoto (Cash: the housekeeper's
 //   photo folder, required on Mark done; the housekeeper may set it when marking done). Everything else = 1.32.
+// Draft 1.32, 2 Dec 2026 (Crane): working days per department or per person (attendanceSchedules), late clock-in photo and leave photos.
+//   Merged into Khairul's 1.34.
 // Draft 1.32, 2 Dec 2026 (Khairul): Cleaning requests: new field payMethod ('cash' or 'qr', set by the tenant link through
 //   api/cleaning.js) added to rqKeys, so Operations can still assign / reject / mark done those requests. Everything else = 1.31.
 // Draft 1.31, 2 Dec 2026 (Khairul): Tenant leads: Operations staff (role 'operations') read and work every lead (status, notes,
@@ -99,9 +102,24 @@ rules_version = '2';
 //   "Offline Payments · Delete payments" tick ('offlinePayDelete.view') plus Offline Payments Full may delete. Everything else = 1.29.
 // Draft 1.29, 1 Dec 2026 (Khairul): Directors and Operations may also read Maintenance staff's clock-ins (Housekeeping Today page).
 //   Maintenance = the custom role whose roles/{id}.name is "Maintenance". The query must filter role == that id. Everything else = 1.28.
-// Widebed PMS Firestore rules. Draft 1.28, 1 Dec 2026: Draft 1.27 (Khairul, GitHub testing) + the newer "Procurement: Inventory" section
+// Widebed PMS Firestore rules. Draft 1.28, 1 Dec 2026 (Crane): Draft 1.27 (Khairul, GitHub testing) + the newer "Procurement: Inventory" section
 //   (store-room PICs count stock; Procurement or a Director approves, never the person who counted; prices and price history;
 //   items owed on a request; categories with item codes). Comments shortened to keep the file well under the 256 KiB limit.
+// 1 Dec 2026 (Crane): website owner leads (websiteOwnerLeads/{id}).
+// Draft 1.20, 30 Nov 2026 (Crane): Procurement > Inventory: items, requests, movements, photos and counts.
+// Draft 1.16, 26 Nov 2026 (Crane): HR's own leave types (config/leaveTypes).
+// Draft 1.15, 26 Nov 2026 (Crane): leave days per person (leaveEntitlements).
+// Draft 1.14, 26 Nov 2026 (Crane): Staff Attendance: leave and MC, and correction requests.
+// Draft 1.13, 25 Nov 2026 (Crane): One To One Session forms are saved (oneToOneForms).
+// Draft 1.12, 25 Nov 2026 (Crane): Bulk Upload > New bookings (eZee) and Cancel bookings (eZee) with Bulk Upload Full.
+// Draft 0.90, 19 Nov 2026 (Crane): HR reads every KPI assignment, and creates or edits them for other staff.
+// Draft 0.78, 17 Nov 2026 (Crane): Housekeeping role, and COH pairs with a housekeeper (cohAssignments).
+// Draft 0.62, 12 Nov 2026 (Crane): One To One Session venues (config/oneToOne).
+// Draft 0.61, 12 Nov 2026 (Crane): Staff Attendance, several office locations (config/attendance places).
+// 4 Nov 2026 (Crane): KPI conversations and discussions; a Director may reopen and re-rate a done KPI.
+// Draft 0.14, 30 Oct 2026 (Crane): Agreements: forms, templates, records, views and generated PDFs.
+// Draft 0.12, 29 Oct 2026 (Crane): page access (the ticks per person and role).
+// Draft 0.10, 27 Oct 2026 (Crane): notifications: an anonymous complaint alert to HR may have no sender.
 // Every draft's notes (1.27 and before): firebase/rules-draft-history.txt. Rules must stay KEEP IN STEP with lib/access.js PRESETS.
 service cloud.firestore {
   match /databases/{database}/documents {
@@ -132,7 +150,7 @@ service cloud.firestore {
     function staffAdmin() { return isDirector() || isHR(); }
     function hrOrDir()    { return isHR() || isDirector(); }
 
-    // ---- Page access (Draft 0.12) ----
+    // ---- Page access (Draft 0.12, Crane) ----
     // Draft 0.76: only the role's own list is built (was one map of every role's list, built on every check).
     // KEEP IN STEP WITH PRESETS in lib/access.js.
     function presetFor(r) {
@@ -204,7 +222,7 @@ service cloud.firestore {
     // Guest and tenant personal data: Bookings Full or Tenant Leads Full (Accounting edit through the catch-all).
     function guestFull()       { return canAny(['bookings.edit', 'offlineInquiries.edit']); }
     function portfolioEditor() { return canAny(['ezeeUpload.edit', 'expenses.edit', 'monthEnd.edit', 'invoices.edit', 'offlinePayments.edit', 'portfolio.edit', 'bulkUpload.edit']); }
-    // Draft 1.12: Bulk Upload Full: New bookings (eZee) and Cancel bookings (eZee)
+    // Draft 1.12 (Crane): Bulk Upload Full: New bookings (eZee) and Cancel bookings (eZee)
     function bulkEzee() { return !isAI() && can('bulkUpload.edit'); }
     // Operations, Marketing and (Draft 0.66) Procurement with Portfolio View may also add properties, units and owners (no terms or bank details).
     function portfolioAdder()  { return role() in ['operations', 'marketing', 'procurement'] && portfolioViewer(); }
@@ -532,7 +550,7 @@ service cloud.firestore {
       allow write: if settingsMeta('fees') && settingsWriter();
     }
 
-    // One To One Session (Draft 0.62): the venues HR picks from on Performance > One To One Session.
+    // One To One Session (Draft 0.62, Crane): the venues HR picks from on Performance > One To One Session.
     match /config/oneToOne {
       allow read: if hrOrDir();
       allow write: if hrOrDir()
@@ -542,7 +560,7 @@ service cloud.firestore {
         && nd().updatedBy == request.auth.uid;
     }
 
-    // One To One Session forms (Draft 1.13): one per person per quarter, typed and saved by HR / Directors.
+    // One To One Session forms (Draft 1.13, Crane): one per person per quarter, typed and saved by HR / Directors.
     match /oneToOneForms/{id} {
       allow read: if hrOrDir();
       allow create, update: if hrOrDir()
@@ -582,7 +600,7 @@ service cloud.firestore {
       // Draft 1.68: claim payment groups (CG-0001...)
       allow create: if name == 'claimGroups' && anyStaff() && can('claims.edit') && nd().next == 2;
       allow update: if name == 'claimGroups' && anyStaff() && can('claims.edit') && nd().next == resource.data.next + 1;
-      // 14 Dec 2026: QC Site Inspection refs (QC-0001), for anyone with the qcInspection tick
+      // 14 Dec 2026 (Crane): QC Site Inspection refs (QC-0001), for anyone with the qcInspection tick
       allow read: if name == 'qcInspections' && can('qcInspection.view');
       allow create: if name == 'qcInspections' && can('qcInspection.view') && nd().next == 2;
       allow update: if name == 'qcInspections' && can('qcInspection.view') && nd().next == resource.data.next + 1;
@@ -1647,7 +1665,7 @@ service cloud.firestore {
       allow delete: if false;
     }
 
-    // Draft 1.66: Tutorial Guide progress (lib/tutorial-progress.js). Each person their own only.
+    // Draft 1.66 (Crane): Tutorial Guide progress (lib/tutorial-progress.js). Each person their own only.
     match /tutorialProgress/{uid} {
       allow read: if signedIn() && request.auth.uid == uid;
       allow create, update: if anyStaff() && request.auth.uid == uid
@@ -1655,7 +1673,7 @@ service cloud.firestore {
       allow delete: if false;
     }
 
-    // 14 Dec 2026: Staff Center > QC Site Inspection. One record per PDF made (the PDF itself is in Google Drive,
+    // 14 Dec 2026 (Crane): Staff Center > QC Site Inspection. One record per PDF made (the PDF itself is in Google Drive,
     // QC Site Inspections). Read and add: anyone with the qcInspection tick (Directors always). Never changed; Directors may delete.
     match /qcInspections/{id} {
       allow read: if can('qcInspection.view');
@@ -1835,7 +1853,7 @@ service cloud.firestore {
       }
     }
 
-    // Website owner leads (1 Dec 2026): owners who asked for a call back in the website chat (Willow). Only the automation
+    // Website owner leads (1 Dec 2026, Crane): owners who asked for a call back in the website chat (Willow). Only the automation
     // platform's service account writes new ones (no client create). Owner Leads readers see them. A listing editor starts
     // one (new -> started, in the same transaction as the NL listing it names); a listing mover marks it Not interested.
     // The owner's phone and email (private/main) only for listing movers, like a listing's. Directors delete.
@@ -1855,7 +1873,7 @@ service cloud.firestore {
       }
     }
 
-    // ================= Procurement: Inventory (Draft 1.20) =================
+    // ================= Procurement: Inventory (Draft 1.20, Crane) =================
     // lib/inventory.js. Inventory Base reads stock, requests, the movement log and counts; Full receives, hands over (photos required), moves, records…
     function invView() { return !isAI() && canAny(['inventory.view', 'inventory.edit']); }
     function invEdit() { return !isAI() && can('inventory.edit'); }
@@ -2188,7 +2206,7 @@ service cloud.firestore {
         && lMax(nd().members, 300)
         && nd().updatedBy == request.auth.uid;
     }
-    // Draft 0.78: a pair with a housekeeper on either side must be one HR listed.
+    // Draft 0.78 (Crane): a pair with a housekeeper on either side must be one HR listed.
     function hkPairOk(quarterId, evaluatorId, evaluateeId) {
       let mine = myRec();
       let other = docPath('users', evaluateeId);
@@ -2248,6 +2266,7 @@ service cloud.firestore {
     }
 
     // KPI assignments: HR/Director create and edit; the employee and HR/Director read.
+    // Draft 0.90 (Crane): HR assigns KPIs to staff.
     function hrKpiFor(uid) {
       let u = docPath('users', uid);
       return isHR() && uid is string && uid != request.auth.uid
@@ -2279,7 +2298,7 @@ service cloud.firestore {
       allow update: if isDirector()
         && changed().hasOnly(['status', 'revisedRating', 'finalApprovedRating', 'reviewerId', 'reviewerComments', 'reviewReason',
           'directorRating', 'directorComments', 'directorId', 'ratedAt', 'discussionStatus', 'reviewedAt', 'history']);
-      // Director can reopen a done KPI and send it back for discussion (allows re-rating after approval).
+      // (Crane) Director can reopen a done KPI and send it back for discussion (allows re-rating after approval).
       allow update: if isDirector()
         && resource.data.status == 'done'
         && nd().status == 'discussionRequested'
@@ -2289,7 +2308,7 @@ service cloud.firestore {
       allow delete: if false;
     }
 
-    // KPI conversation threads: complete discussion history for each KPI.
+    // KPI conversation threads (Crane): complete discussion history for each KPI.
     match /kpiConversations/{id} {
       allow read: if (resource == null && anyStaff()) || isDirector() || resource.data.employeeId == request.auth.uid;
       allow create: if isDirector() && nd().assignmentId is string
@@ -2300,7 +2319,7 @@ service cloud.firestore {
       allow delete: if false;
     }
 
-    // KPI discussion threads (deprecated): kept for backwards compatibility.
+    // KPI discussion threads (Crane; deprecated): kept for backwards compatibility.
     match /kpiDiscussions/{id} {
       allow read: if (resource == null && anyStaff()) || isDirector() || resource.data.employeeId == request.auth.uid;
       allow create: if isDirector() && nd().submissionId is string && nd().employeeId is string
@@ -2344,7 +2363,7 @@ service cloud.firestore {
       }
     }
 
-    // ================= Agreements (Draft 0.14, 0.15) =================
+    // ================= Agreements (Draft 0.14 Crane, 0.15) =================
     function agreementAdmin() { return can('agreementSetup.view'); }
 
     // Form fields, formulas and column-only fields. Archived, never deleted.
@@ -2743,7 +2762,7 @@ service cloud.firestore {
       let p = docPath('attendanceHolidays', date);
       return exists(p) && !(request.auth.uid in get(p).data.get('exceptUids', []));
     }
-    // Draft 1.34 (from firestoer2): work days and late time come from attendanceSchedules (the person's own, else their
+    // Draft 1.34 (Crane, from firestoer2): work days and late time come from attendanceSchedules (the person's own, else their
     // role's, else 'default'; each a list of dated versions, the newest in force wins). No schedule: config/attendance as before.
     function attVerOn(vs, t) {
       let n = vs.size();
@@ -2782,7 +2801,7 @@ service cloud.firestore {
       let p = docPath('attendance', attPrevId(n));
       return exists(p) && ('clockOut' in get(p).data);
     }
-    // Draft 1.71: Visit In. One new check-in c<n>, n = checkinCount + 1 (r = new data, o = old data). An off-site
+    // Draft 1.71 (Crane): Visit In. One new check-in c<n>, n = checkinCount + 1 (r = new data, o = old data). An off-site
     //   (unrecorded) place needs a short note saying what the visit is for; a known place needs none.
     function attCkOk(r, o) {
       let n = r.get('checkinCount', 0);
@@ -2850,7 +2869,7 @@ service cloud.firestore {
               && attPlaceOk(nd().clockOutLat, nd().clockOutLng, nd().clockOutInArea,
                    nd().get('clockOutPlaceIdx', -1), nd().get('clockOutPlace', null))
             ) || (
-              // Draft 1.71: Visit In (checkins.c<n> + checkinCount). See attCkOk above.
+              // Draft 1.71 (Crane): Visit In (checkins.c<n> + checkinCount). See attCkOk above.
               resource.data.date == attToday()
               && !('clockOut' in resource.data)
               && changed().hasOnly(['checkins', 'checkinCount', 'updatedAt'])
@@ -2885,7 +2904,7 @@ service cloud.firestore {
         && nd().editedAt == request.time
         && nd().editNote is string && nd().editNote.size() >= 3 && nd().editNote.size() <= 300;
       allow delete: if false;
-      // Draft 1.34 (from firestoer2): one photo on your own late clock-in today (first session only), kept as a small image
+      // Draft 1.34 (Crane, from firestoer2): one photo on your own late clock-in today (first session only), kept as a small image
       match /files/{fid} {
         function attRec() { return get(docPath('attendance', id)).data; }
         allow read: if hrOrDir() || (anyStaff() && attRec().uid == request.auth.uid);
@@ -2918,7 +2937,7 @@ service cloud.firestore {
       allow delete: if hrOrDir() && date.matches('^[0-9]{4}-[0-9]{2}-[0-9]{2}$');
     }
 
-    // Office location, radius and late time for attendance. Draft 0.61: places = the other locations (properties), up to 30.
+    // Office location, radius and late time for attendance. Draft 0.61 (Crane): places = the other locations (properties), up to 30.
     match /config/attendance {
       allow read: if anyStaff();
       allow write: if hrOrDir()
@@ -2932,7 +2951,7 @@ service cloud.firestore {
         && nd().cosLat is number && nd().lateAfterMin is int && nd().workDays is list;
     }
 
-    // Draft 1.34 (from firestoer2): work schedules (HR). id = 'default', 'role_<role>' or 'user_<uid>'; versions = dated
+    // Draft 1.34 (Crane, from firestoer2): work schedules (HR). id = 'default', 'role_<role>' or 'user_<uid>'; versions = dated
     // schedules ({ from, days: { '1'..'7': { l: late-after minutes, ... } } }), read by attPlan() above.
     match /attendanceSchedules/{id} {
       allow read: if anyStaff();
@@ -2945,7 +2964,7 @@ service cloud.firestore {
       allow delete: if hrOrDir();
     }
 
-    // ---------------- Staff Attendance: correction requests (Draft 1.14) ----------------
+    // ---------------- Staff Attendance: correction requests (Draft 1.14, Crane) ----------------
     // The app's "Request a correction" (Attendance details).
     match /attendanceCorrections/{id} {
       allow read: if hrOrDir() || (anyStaff() && resource.data.uid == request.auth.uid);
@@ -2986,7 +3005,7 @@ service cloud.firestore {
       allow delete: if false;
     }
 
-    // ---------------- Leave types (Draft 1.16) ----------------
+    // ---------------- Leave types (Draft 1.16, Crane) ----------------
     // KEEP IN STEP WITH LEAVE_TYPES in src/pages/HR/leave.js and the attendance app.
     function builtInLeaveTypes() { return ['annual', 'mc', 'emergency', 'unpaid', 'other']; }
     function leaveTypeKeys() {
@@ -3006,7 +3025,7 @@ service cloud.firestore {
         && nd().updatedAt == request.time;
     }
 
-    // ---------------- Staff Attendance: leave and MC (Draft 1.14) ----------------
+    // ---------------- Staff Attendance: leave and MC (Draft 1.14, Crane) ----------------
     // Approved leave is shown as Leave and is not counted as Absent (app 1.5.0).
     function leaveOk(d) {
       return sMax(d.name, 120)
@@ -3058,7 +3077,7 @@ service cloud.firestore {
         && sMax(nd().get('resolveNote', ''), 300)
         && (nd().status == 'approved' || nd().get('resolveNote', '').size() >= 3);
       allow delete: if false;
-      // Draft 1.34 (from firestoer2): up to 3 photos on a leave request (yours while pending; HR / Directors on someone else's)
+      // Draft 1.34 (Crane, from firestoer2): up to 3 photos on a leave request (yours while pending; HR / Directors on someone else's)
       match /files/{fid} {
         function leaveAfter() { return getAfter(docPath('attendanceLeave', id)).data; }
         allow read: if hrOrDir()
@@ -3104,7 +3123,7 @@ service cloud.firestore {
       allow write: if false;
     }
 
-    // ---------------- Leave days per person (Draft 1.15) ----------------
+    // ---------------- Leave days per person (Draft 1.15, Crane) ----------------
     // Set by HR / Directors in the PMS; the attendance app reads your own to show days left.
     function leaveDaysOk(m) {
       return m is map && m.size() <= 30 && m.keys().hasOnly(leaveTypeKeys())   // Draft 1.16: HR's own types too
