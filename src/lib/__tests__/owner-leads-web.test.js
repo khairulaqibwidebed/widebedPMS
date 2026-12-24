@@ -3,6 +3,7 @@ import { describe, it, expect, vi } from 'vitest';
 
 vi.mock('@/lib/firebase.js', () => ({ db: {} }));
 vi.mock('@/stores/session.js', () => ({ useSession: () => ({ role: 'director', name: 'Test', user: { uid: 'u1' } }) }));
+vi.mock('@/services/notificationService.js', () => ({ notifyRole: () => {} }));
 vi.mock('@/lib/finance-data.js', () => ({ audit: () => {}, friendlyError: e => e.message }));
 vi.mock('@/lib/tms.js', () => ({}));
 vi.mock('@/lib/shared-rates.js', () => ({ loadSharedVersions: async () => [], sharedList: () => [] }));
