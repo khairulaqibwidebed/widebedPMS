@@ -439,7 +439,6 @@ import FileViewer from '@/components/FileViewer.vue';
 // TicketQuote.vue (Quote & invoice card) is no longer used here since 18 Nov 2026 (Expenses > Maintenance replaces it)
 import PeoplePicker from '@/components/PeoplePicker.vue';
 import PhotoThumbs from '@/components/PhotoThumbs.vue';
-import ConfirmReason from '@/components/ConfirmReason.vue';
 import { AREAS, maintenanceRoleId, maintenanceStaff, roleStaff, canBill, myMonth, myDay, r3 } from '@/lib/maintenance.js';
 import { ticketFolder } from '@/lib/drive.js';
 import { deleteField } from 'firebase/firestore';
@@ -493,8 +492,6 @@ let boardCache = null;   // the task system's Maintenance boards (the Property l
 // Property names match whatever the capitals, extra spaces or kind of apostrophe (D'Majestic / D’Majestic)
 const nameKey = s => String(s ?? '').replace(/[‘’`´]/g, "'").replace(/\s+/g, ' ').trim().toLowerCase();
 const sameName = (a, b) => nameKey(a) === nameKey(b);
-// Links must point at the company Google Drive (Drive, Docs, Sheets, Slides).
-const DRIVE_HOSTS = ['drive.google.com', 'docs.google.com'];
 
 const pad = n => String(n).padStart(2, '0');
 const localIso = d => `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}T${pad(d.getHours())}:${pad(d.getMinutes())}:${pad(d.getSeconds())}`;
@@ -509,7 +506,7 @@ const iBill = canBill(me);
 export default {
   beforeCreate() { TAGS = tagsNow(); },
   mixins: [liveMixin],
-  components: { FormField, Avatar, ComboInput, OptionPicker, UploadFile, FileViewer, PeoplePicker, ConfirmReason, PhotoThumbs },
+  components: { FormField, Avatar, ComboInput, OptionPicker, UploadFile, FileViewer, PeoplePicker, PhotoThumbs },
   // 4 Dec 2026 (lib/drafts.js): after a reload or update these come back: the search and filters, a half-typed New ticket,
   // and on an open ticket (?id=) the comment being typed (not its picked files) and any open Edit, Tags, Move to On-site,
   // Mark completed or Delete form. If the ticket changed since, those ticket forms are dropped with a warning.
@@ -544,7 +541,7 @@ export default {
   data() {
     return {
       seesRequests: can(me, 'tenantRequests.view'), requests: [], TAGS, STATUS, FILTERS, TYPE_LABEL, TYPE_ICON, TYPE_TABS, typeTab: readTypeTab(), myRole, canRaise: canWrite, canDelete: isDirector, del: null,
-      menuOpen: false, auditOpen: false, edit: null, boards: [], pmsProps: [], addPick: '', addPickR: '', tickets: [], ticket: null, replies: [], units: [], search: '',
+      menuOpen: false, auditOpen: false, edit: null, boards: [], pmsProps: [], addPickR: '', tickets: [], ticket: null, replies: [], units: [], search: '',
       // The dashboard links here with ?tag= (one team's tickets) and ?filter= (e.g. active = open or in progress).
       filter: FILTERS.some(f => f.key === this.$route.query.filter) ? this.$route.query.filter : (this.$route.query.tag ? 'active' : 'all'),
       tagFilter: TAGS.includes(this.$route.query.tag) ? this.$route.query.tag : '', okMsg: '', error: '', doneError: '',
@@ -591,7 +588,7 @@ export default {
     // Summary cards: set the list's filter (if any) and scroll to it.
     kpiGo(key, ref = 'list') { if (key) this.filter = key; this.$nextTick(() => this.$refs[ref]?.scrollIntoView({ behavior: 'smooth', block: 'start' })); },
     roleTint,
-    newDraft() { return { text: '', links: [], files: [], adding: false, linkName: '', linkUrl: '', error: '', sending: null }; },
+    newDraft() { return { text: '', links: [], files: [], error: '', sending: null }; },
     // 4 Dec 2026: what the page keeps after a reload (the draft option above); only parts that have something in them
     draftOf() {
       const strip = o => { if (!o) return null; const { error, ...rest } = o; return rest; };
@@ -731,7 +728,6 @@ export default {
     },
     stamp(iso) { return iso ? `${this.day(iso)}, ${iso.slice(11, 16)}` : ''; },
     icon(fn) { return /\.(jpe?g|png|gif|webp|heic)$/i.test(fn) || /photo|image|picture/i.test(fn) ? 'image' : /\.(xlsx?|csv)$/i.test(fn) || /sheet/i.test(fn) ? 'sheet' : 'file'; },
-    // Add Drive link: a name and a Google Drive URL (nothing is uploaded to the PMS).
     // picked: the files as chosen on this device, for a preview before posting (never saved; links keep name and url only)
     addUploaded(target, files, picked = []) {
       files.forEach((f, i) => {
@@ -740,10 +736,6 @@ export default {
         const kind = type.startsWith('image/') ? 'image' : type.startsWith('video/') ? 'video' : '';
         target.links.push({ name: f.name.slice(0, 80), url: f.url, kind, preview: local && kind ? URL.createObjectURL(local) : '' });
       });
-    },
-    dropLink(target, i) {
-      const [l] = target.links.splice(i, 1);
-      if (l?.preview) URL.revokeObjectURL(l.preview);
     },
     // Ctrl+V in the comment box: pasted screenshots or copied files are uploaded to the ticket's folder. Plain text pastes as usual.
     // Posted files (17 Nov 2026): a thumbnail for each photo, read through /api/drive (as small WebP copies), 3 at a time.
@@ -796,16 +788,6 @@ export default {
     },
     // A file not posted yet opens from this device (nothing in Drive yet)
     openLocal(l) { window.open(l.preview || URL.createObjectURL(l.file), '_blank', 'noopener'); },
-    addLink(target) {
-      target.error = '';
-      let url;
-      try { url = new URL(target.linkUrl.trim()); } catch { url = null; }
-      if (!url || url.protocol !== 'https:' || !DRIVE_HOSTS.includes(url.hostname)) return target.error = 'Paste a Google Drive link, starting with https://drive.google.com/ or https://docs.google.com/.';
-      if (target.links.some(l => l.url === url.href)) return target.error = 'That link is already added.';
-      if (target.links.length >= 10) return target.error = 'Up to 10 links each time.';
-      target.links.push({ name: target.linkName.trim().slice(0, 80) || 'Drive link', url: url.href });
-      target.linkName = ''; target.linkUrl = ''; target.adding = false;
-    },
     entry(text) { return { at: nowIso(), by: myLabel, role: myRole, text }; },
     // Older tickets saved the role as the name ('Director', 'Finance user'): no badge repeating it.
     showRole(name, role) { return !!role && name !== role && name !== `${role} user`; },
@@ -857,7 +839,7 @@ export default {
     raisedDay(t) { return t?.reportDate || (t?.raisedAt || '').slice(0, 10); },
     isLate(t) { return !!t?.deadline && !['done', 'deleted'].includes(t.status) && t.deadline < myDay(); },
     openRaise() {
-      this.raise = { rid: (globalThis.crypto?.randomUUID?.() || String(Date.now()) + Math.random().toString(36).slice(2)).replace(/-/g, '').slice(0, 20), type: this.typeTab === 'inhouse' ? 'inhouse' : 'customer', title: '', property: '', unit: '', body: '', tags: startTags(this.typeTab === 'inhouse' ? 'inhouse' : 'customer'), links: [], linkName: '', linkUrl: '', error: '',
+      this.raise = { rid: (globalThis.crypto?.randomUUID?.() || String(Date.now()) + Math.random().toString(36).slice(2)).replace(/-/g, '').slice(0, 20), type: this.typeTab === 'inhouse' ? 'inhouse' : 'customer', title: '', property: '', unit: '', body: '', tags: startTags(this.typeTab === 'inhouse' ? 'inhouse' : 'customer'), links: [], error: '',
         area: '', areaOther: '', people: [], reportDate: myDay(), deadline: '' };
       this.staffFor = [];
       this.$nextTick(() => this.$refs.rTitle?.focus());
@@ -888,7 +870,6 @@ export default {
       if (!/^\d{4}-\d{2}-\d{2}$/.test(r.deadline || '')) return r.error = 'Choose the deadline.';
       if (r.deadline < r.reportDate) return r.error = 'The deadline cannot be before the date.';
       if (!r.tags.length && !TAGS.includes(myRole)) return r.error = 'Tag at least one role to handle it.';
-      if (r.linkUrl.trim()) { this.addLink(r); if (r.error) return; }
       const code = r.type === 'inhouse' ? '' : r.unit.trim().toUpperCase(), unit = this.units.find(u => u.unitCode.toUpperCase() === code) || null;
       if (unit && !this.unitIn(unit, r.property)) return r.error = `${unit.unitCode} is in ${this.unitProp(unit) || 'another property'}, not ${r.property.trim()}.`;
       // Customer: the chosen property; In-house: none (it stays in the PMS)
@@ -955,7 +936,6 @@ export default {
     },
     async postComment() {
       const t = this.ticket, d = this.draft; if (!canWrite) return;   // 18 Nov 2026: comments allowed on completed tickets too
-      if (d.linkUrl.trim()) { this.addLink(d); if (d.error) return; }
       const text = d.text.trim();
       if (!text && !d.links.length && !d.files.length) return;
       // 17 Nov 2026: attached files go to the ticket's Drive folder now, on Post. If that fails nothing is posted.
@@ -1087,7 +1067,6 @@ export default {
     },
     addOptionsR() { return [{ value: '', label: '+ Add a role…' }, ...TAGS.filter(x => !this.raise.tags.includes(x)).map(g => ({ value: g, label: tagLabel(g) }))]; },
     addTagR(v) { if (v && !this.raise.tags.includes(v)) this.raise.tags.push(v); this.addPickR = ''; },
-    addOptions() { return [{ value: '', label: '+ Add a role…' }, ...TAGS.filter(x => !this.tagEdit.tags.includes(x)).map(g => ({ value: g, label: tagLabel(g) }))]; },
     tagOptions() { const r = this.raiserTag(); return TAGS.map(g => ({ value: g, label: tagLabel(g) + (g === r ? ' (raised it)' : ''), disabled: g === r })); },
     // 9 Dec 2026 (redesign B): the one big button on the ticket card, and the ⋯ menu
     nextStep() {
@@ -1136,7 +1115,6 @@ export default {
       if (!this.busy && this.draft.sending === null && (this.draft.text.trim() || this.draft.files.length)) this.postComment();
     },
     growBox(e) { const el = e.target; el.style.height = 'auto'; el.style.height = Math.min(el.scrollHeight, 160) + 'px'; },
-    addTag(v) { if (v && !this.tagEdit.tags.includes(v)) this.tagEdit.tags.push(v); this.addPick = ''; },
     // The department that raised the ticket stays tagged for good.
     raiserTag() { return this.ticket && this.ticket.tags.includes(this.ticket.raisedRole) ? this.ticket.raisedRole : null; },
     openTags() { this.tagEdit = { tags: [...this.ticket.tags], reason: '', error: '' }; },
@@ -1456,17 +1434,6 @@ export default {
     .req-n.fresh { background: var(--accent); color: #fff; }
     .back-link { display: inline-block; margin-bottom: 0.5rem; font-size: 0.8125rem; font-weight: 600; color: var(--accent); text-decoration: none; }
     .back-link:hover { text-decoration: underline; }
-    .acts { position: relative; }
-    .acts > .btn { display: inline-flex; align-items: center; gap: 0.375rem; }
-    .acts-card { margin: 0 0 0.75rem; }
-    .acts-card > .btn { width: 100%; justify-content: center; }
-    .acts-card .acts-menu { top: calc(100% + 0.375rem); bottom: auto; left: 0; right: 0; width: auto; }
-    .acts-back { position: fixed; inset: 0; z-index: 20; }
-    .acts-menu { position: absolute; left: auto; right: 0; top: calc(100% + 0.375rem); z-index: 21; min-width: 100%; width: max-content; white-space: nowrap; background: var(--surface); border: 1px solid var(--border); border-radius: 0.625rem; box-shadow: 0 8px 24px rgba(0,0,0,.12); padding: 0.375rem; display: grid; }
-    .acts-menu button { text-align: left; background: none; border: 0; padding: 0.5625rem 0.75rem; border-radius: 0.5rem; font: inherit; font-size: 0.875rem; color: var(--text); cursor: pointer; }
-    .acts-menu button:hover:not(:disabled) { background: var(--accent-soft); color: var(--accent); }
-    .acts-menu button.danger { color: var(--danger); }
-    .acts-menu button.danger:hover { background: color-mix(in srgb, var(--danger) 12%, transparent); color: var(--danger); }
     .kpis.k3 { grid-template-columns: repeat(3, minmax(0,1fr)); }
     /* Ticket type (6 Nov 2026): tabs with counts, a badge on every row, and the choice when raising */
     /* Type switch: three equal tabs; the white pill (thumb) slides under the picked one */
@@ -1545,8 +1512,6 @@ export default {
     .post p { margin: 0; font-size: 0.8125rem; white-space: pre-wrap; overflow-wrap: anywhere; }
     .files { display: flex; gap: 0.5rem; flex-wrap: wrap; margin-top: 0.625rem; }
     /* Drag and drop on the comment box (17 Nov 2026) */
-    .composer { position: relative; }
-    .composer.dropping { outline: 2px dashed var(--accent); outline-offset: -2px; background: var(--accent-soft); }
     .drop-hint { position: absolute; inset: 0; display: grid; place-items: center; font-weight: 600; color: var(--accent); pointer-events: none; z-index: 1; }
     /* Posted files as cards (17 Nov 2026) */
     .previews.posted { margin-top: 0.625rem; }
@@ -1560,15 +1525,10 @@ export default {
     .pv-open { border: 0; padding: 0; background: var(--bg, #f4f5f7); height: 5rem; display: grid; place-items: center; cursor: pointer; }
     .pv-open img, .pv-open video { width: 100%; height: 5rem; object-fit: cover; display: block; }
     .pv-ico { font-size: 1.625rem; color: var(--muted); display: grid; place-items: center; }
-    .pv-busy { height: 6.625rem; align-items: center; justify-content: center; gap: 0.375rem; }
     .pv-name { font-size: 0.6875rem; padding: 0.25rem 0.375rem; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
     .pv-x { position: absolute; top: 0.25rem; right: 0.25rem; width: 1.25rem; height: 1.25rem; border-radius: 50%; border: 0; background: rgba(0,0,0,.55); color: #fff; font-size: 0.8125rem; line-height: 1.25rem; padding: 0; cursor: pointer; }
     .file-chip { display: inline-flex; align-items: center; gap: 0.375rem; border: 1px solid var(--border); border-radius: 0.375rem; padding: 0.25rem 0.5rem; font-size: 0.75rem; background: var(--surface); }
     .file-chip button { border: 0; background: none; color: var(--muted); padding: 0 0 0 0.125rem; }
-    .thread { display: grid; gap: 0.75rem; }
-    .composer textarea { height: 4rem; }
-    .composer-row { display: flex; align-items: center; gap: 0.625rem; flex-wrap: wrap; margin-top: 0.625rem; }
-    .composer-row .help { flex: 1; min-width: 10rem; }
     .link-add { display: flex; gap: 0.5rem; flex-wrap: wrap; margin-top: 0.625rem; }
     .link-add .input { flex: 1 1 160px; min-width: 0; height: 2.125rem; }
     a.file-chip { color: var(--accent); text-decoration: none; overflow-wrap: anywhere; }
@@ -1580,9 +1540,6 @@ export default {
     .audit-modal .audit-list .when { font-size: 0.75rem; font-weight: 600; margin-bottom: 0.25rem; }
     .audit-modal .audit-list .tag { font-size: 0.75rem; margin: 0 0.375rem; }
     .audit-list .when { color: var(--muted); font-size: 0.6875rem; }
-    .checks { display: flex; gap: 1rem; flex-wrap: wrap; margin: 0.375rem 0 0.25rem; font-size: 0.8125rem; }
-    .checks label { display: inline-flex; align-items: center; gap: 0.375rem; }
-    .checks input { width: 1rem; height: 1rem; accent-color: var(--accent); }
     /* Edit tags: the tagged roles sit in a box like an input, as theme-coloured chips */
     .modal .tag-pick { display: flex; flex-wrap: wrap; gap: 0.5rem; align-items: center; min-height: 2.75rem; padding: 0.5rem 0.625rem; margin-bottom: 0.5rem;
       border: 1px solid var(--border); border-radius: 0.625rem; background: var(--surface); }
@@ -1593,27 +1550,14 @@ export default {
       background: transparent; color: inherit; font-size: 0.875rem; line-height: 1; cursor: pointer; transition: background .15s, color .15s; }
     .modal .tag-chip button:hover { background: var(--accent); color: #fff; }
     .modal .tag-chip.locked { padding-right: 0.75rem; }
-    .checks input:disabled { opacity: 1; cursor: not-allowed; }
-    .checks label:has(input:disabled) { cursor: not-allowed; font-weight: 600; }
     .locked { background: var(--chip); border-radius: 0.625rem; padding: 0.75rem 0.875rem; font-size: 0.75rem; color: var(--text-2); }
     /* 18 Nov 2026: completed-ticket comment note, People list, long completion text */
-    .done-note { font-size: 0.75rem; color: var(--text-2); background: var(--chip); border-radius: 0.5rem; padding: 0.375rem 0.625rem; margin-bottom: 0.5rem; }
     .kv .ppl { display: flex; flex-wrap: wrap; gap: 0.375rem 0.625rem; justify-content: flex-end; }
     .kv .wrap { white-space: pre-wrap; overflow-wrap: anywhere; text-align: right; }
-    .side-note { color: var(--muted); font-size: 0.6875rem; margin-top: 0.625rem; }
     .modal .field { margin-bottom: 0.75rem; }
     /* 24 Nov 2026: the three summary cards stay side by side on half screen; phones show them two per row (app.css) */
-.owner-sw { display: flex; width: 100%; align-items: center; justify-content: space-between; gap: 0.875rem; min-height: 3rem; padding: 0.5rem 0.875rem; border: 1px solid var(--line); border-radius: 0.75rem; background: var(--surface, #fff); color: var(--text); font: inherit; text-align: left; cursor: pointer; }
-.owner-sw:hover:not(:disabled) { border-color: var(--accent); }
-.owner-sw:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
-.owner-sw:disabled { cursor: default; opacity: .65; }
-.ow-text { display: grid; line-height: 1.3; }
-.ow-text b { font-size: 0.875rem; }
-.ow-text small { font-size: 0.75rem; color: var(--muted); }
 .ow-track { position: relative; flex: none; width: 2.625rem; height: 1.5rem; border-radius: 62.4375rem; background: var(--border); transition: background .2s ease; }
 .ow-track i { position: absolute; top: 0.1875rem; left: 0.1875rem; width: 1.125rem; height: 1.125rem; border-radius: 50%; background: #fff; box-shadow: 0 1px 3px rgba(0,0,0,.3); transition: transform .2s ease; }
-.owner-sw.on .ow-track { background: var(--accent); }
-.owner-sw.on .ow-track i { transform: translateX(1.125rem); }
 @media (prefers-reduced-motion: reduce) { .ow-track, .ow-track i { transition: none; } }
 .kv .late { color: var(--danger, #c0392b); font-weight: 600; }
 /* 9 Dec 2026 (Khairul): ticket page redesign B. Phones: overview card, then the conversation. From 1001px: conversation
@@ -1647,14 +1591,9 @@ export default {
 .tk-acts { display: flex; gap: 0.5rem; }
 .tk-acts .btn { height: 2.875rem; font-size: 0.9375rem; font-weight: 600; }
 .tk-next { flex: 1; justify-content: center; }
-.tk-done { background: var(--green, #17705F); border-color: var(--green, #17705F); color: #fff; }
-.tk-done:hover:not(:disabled) { filter: brightness(1.08); }
 .tk-more { display: inline-flex; align-items: center; justify-content: center; gap: 0.375rem; padding: 0 0.875rem; }
 .tk-acts .tk-more:only-child { flex: 1; }
 .tk-more-t { font-size: 0.875rem; }
-.tk-links { display: flex; flex-wrap: wrap; justify-content: center; gap: 0.25rem 1.25rem; font-size: 0.8125rem; font-weight: 600; }
-.tk-links a { color: var(--accent); text-decoration: none; }
-.tk-links a:hover { text-decoration: underline; }
 .tk-h2 { margin: 0; font-size: 0.9375rem; font-weight: 700; }
 .tk-orig-label { font-size: 0.6875rem; font-weight: 700; letter-spacing: .05em; text-transform: uppercase; color: var(--accent); margin-bottom: 0.5rem; }
 .tk-convo-head { margin-top: 0.5rem; }
