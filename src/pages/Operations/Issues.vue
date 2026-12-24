@@ -169,17 +169,22 @@
                 <label class="btn tk-ico" :class="{ off: draft.sending !== null }" title="Attach a photo, PDF or video (or paste / drop it)"><span class="sr-only">Attach file</span>
                   <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M21 12.5l-8.5 8.5a5 5 0 01-7-7l9-9a3.3 3.3 0 014.7 4.7l-9 9a1.7 1.7 0 01-2.4-2.4l8.3-8.3"/></svg>
                   <input type="file" multiple hidden accept="image/*,application/pdf,video/*" :disabled="draft.sending !== null" @change="e => { attachFiles([...e.target.files]); e.target.value = ''; }"></label>
-                <textarea class="input" rows="1" :placeholder="ticket.status === 'done' ? 'Follow-up comment…' : 'Write a comment…'" v-model="draft.text" aria-label="Comment" @paste="onPaste($event)" @input="growBox($event)" @keydown.enter="enterKey($event)"></textarea>
+                <textarea class="input" rows="1" :placeholder="ticket.status === 'done' ? 'Follow-up comment…' : 'Write a comment…'" v-model="draft.text" aria-label="Comment" @paste="onPaste($event)" @input="growBox($event); trackMention($event)" @click="trackMention($event)" @keyup.left="trackMention($event)" @keyup.right="trackMention($event)" @blur="mention = null" @keydown="mentionKey($event)" @keydown.enter="enterKey($event)"></textarea>
                 <button type="button" class="btn btn-primary tk-ico" @click="postComment()" :disabled="busy || (!draft.text.trim() && !draft.files.length)" :aria-label="draft.sending !== null ? `Uploading ${draft.sending}%` : 'Post comment'">
                   <span v-if="draft.sending !== null" class="tk-pct">{{ draft.sending }}%</span>
                   <svg v-else width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M5 12h14M13 6l6 6-6 6"/></svg></button>
+              </div>
+              <div class="tk-mentions" v-if="mentionList.length" role="listbox" aria-label="Tag a person">
+                <button type="button" v-for="(p, i) in mentionList" :key="p.uid" class="tk-mention" :class="{ on: i === mention.at }" role="option" :aria-selected="i === mention.at" @mousedown.prevent="pickMention(p)">
+                  <Avatar :uid="p.uid" :name="p.name" :role="p.tag" :size="28" /><b>{{ p.name }}</b><span class="tag role-tint" :style="roleTint(p.tag)">{{ tagLabel(p.tag) }}</span></button>
+                <div class="tk-mention-help">Only people who can see this ticket are listed.</div>
               </div>
             </div>
             <div class="tk-thread" v-if="replies.length">
             <template v-for="c in newestFirst" :key="c.id">
               <div class="post tk-reply">
                 <div class="post-head"><Avatar :uid="c.fromReview ? '' : c.byUid" :name="c.by" :role="c.byRole" :size="24" /><b>{{ c.by }}</b><span class="tag role-tint" :style="roleTint(c.byRole)" v-if="showRole(c.by, c.byRole)">{{ tagLabel(c.byRole) }}</span><span class="when">{{ stamp(c.at) }}</span><span class="tag" v-if="c.fromReview">Review chat</span></div>
-                <p>{{ c.text }}</p>
+                <p><template v-for="(x, i) in textParts(c.text)" :key="i"><span v-if="x.person" class="tk-at">{{ x.text }}</span><template v-else>{{ x.text }}</template></template></p>
                 <PhotoThumbs v-if="c.image" :images="[{ id: c.id, data: c.image }]" />
                 <div class="previews posted" v-show="c.links.length"><template v-for="l in c.links" :key="l.url"><button type="button" class="pv" :title="'Open ' + l.name" @click="$refs.viewer.open({ name: l.name, url: l.url, kind: 'issues' })"><span class="pv-open"><img v-if="thumbs[l.url] && thumbs[l.url] !== 'none'" :src="thumbs[l.url]" alt=""><span class="pv-ico" v-else><Icon :name="fileIcon(l.name)" /></span></span><span class="pv-name">{{ l.name }}</span></button></template></div>
               </div>
@@ -445,6 +450,9 @@ import { deleteField } from 'firebase/firestore';
 import { NAV_ICONS } from '@/components/NavIcons.js';
 
 import { liveMixin } from '@/lib/use-live.js';
+import { staffSnap } from '@/lib/staff-list.js';
+import { canBeTagged, splitMentions, mentionedUids, mentionAt, mentionMatches } from '@/lib/mentions.js';
+import { audienceOf } from '../../../api/_audience.js';
 import { can } from '@/lib/access.js';
 
 import { syncIssue, maintenanceBoards } from '@/lib/tms.js';
@@ -547,12 +555,14 @@ export default {
       tagFilter: TAGS.includes(this.$route.query.tag) ? this.$route.query.tag : '', okMsg: '', error: '', doneError: '',
       dropping: false, thumbs: {}, loading: true, busy: false, raise: null, tagEdit: null, confirmDone: false, draft: this.newDraft(),
       // 18 Nov 2026: Maintenance staff for the property being raised / edited, the completion form, the reopen box
+      everyone: [], mention: null,
       staffFor: [], staffLoading: false, doneForm: null, reopen: null, toCust: null, opsFor: [], opsLoading: false
     };
   },
   watch: {
     replies() { this.loadThumbs(); },
     'ticket.links'() { this.loadThumbs(); },
+    'ticket.id'(id) { this.mention = null; if (id) this.loadEveryone(); },
     'raise.property'(v) { if (this.raise?.type === 'customer') this.loadStaff(v); },
     'raise.type'(v) {
       if (!this.raise) return;
@@ -571,6 +581,10 @@ export default {
     this.loading = false;
   },
   computed: {
+    mentionList() {
+      if (!this.mention || !this.ticket) return [];
+      return mentionMatches(canBeTagged(this.everyone, this.ticket, me.user.uid), this.mention.query);
+    },
     // 17 Nov 2026: the thread shows the newest comment first, right under the comment box
     newestFirst() { return [...this.replies].reverse(); },
     // Requests whose last chat message is the tenant's, so someone still has to answer
@@ -937,6 +951,7 @@ export default {
     async postComment() {
       const t = this.ticket, d = this.draft; if (!canWrite) return;   // 18 Nov 2026: comments allowed on completed tickets too
       const text = d.text.trim();
+      this.mention = null;
       if (!text && !d.links.length && !d.files.length) return;
       // 17 Nov 2026: attached files go to the ticket's Drive folder now, on Post. If that fails nothing is posted.
       let links = d.links.map(l => ({ name: l.name, url: l.url }));
@@ -962,7 +977,7 @@ export default {
         audit(b, me, { action: 'issue.comment', entity: `issues/${t.id}`, propertyId: t.propertyId || null, changes: links.length ? [{ field: 'links', old: null, new: links.length }] : [] });
         await b.commit();
         t.replyCount = (t.replyCount || 0) + 1; t.linkCount = (t.linkCount || 0) + links.length; t.lastBy = myLabel; Object.assign(t, folder); if (h) t.audit.push(h);
-        this.notify(t, { title: `New comment on ${t.id}`, message: `${myLabel} commented on "${t.title}".` });
+        this.commentNotices(t, text);
         if (typeOf(t) === 'customer') this.toTms(t);   // the TMS card gets this comment (and its files as attachments)
         for (const f of d.files) if (f.preview) URL.revokeObjectURL(f.preview);
         this.draft = this.newDraft();
@@ -1101,10 +1116,50 @@ export default {
       const d = Math.round((new Date(t.deadline + 'T00:00:00') - new Date(myDay() + 'T00:00:00')) / 86400000);
       return d < 0 ? `Late by ${-d} day${d === -1 ? '' : 's'}` : d === 0 ? 'Due today' : `${d} day${d === 1 ? '' : 's'} left`;
     },
+    // @mentions (24 Dec 2026, lib/mentions.js)
+    async loadEveryone() {
+      try {
+        this.everyone = (await staffSnap()).docs.map(d => ({ uid: d.id, ...d.data() })).filter(u => u.role)
+          .map(u => ({ ...u, name: u.displayName || u.email || 'Staff', tag: issueTagOf(u.role) }));
+      } catch (e) { console.error('Staff list:', e); }
+    },
+    textParts(text) { return splitMentions(text, this.everyone); },
+    trackMention(e) {
+      const m = mentionAt(e.target.value, e.target.selectionStart);
+      this.mention = m ? { ...m, at: 0, el: e.target } : null;
+    },
+    pickMention(p) {
+      const m = this.mention, el = m.el, head = this.draft.text.slice(0, m.start) + '@' + p.name + ' ';
+      this.draft.text = head + this.draft.text.slice(m.start + 1 + m.query.length);
+      this.mention = null;
+      this.$nextTick(() => { el.focus(); el.selectionStart = el.selectionEnd = head.length; this.growBox({ target: el }); });
+    },
+    // While the list is open: arrows move, Enter or Tab picks, Esc closes
+    mentionKey(e) {
+      const list = this.mentionList, m = this.mention;
+      if (!list.length || e.isComposing) return;
+      if (e.key === 'ArrowDown' || e.key === 'ArrowUp') m.at = (m.at + (e.key === 'ArrowDown' ? 1 : list.length - 1)) % list.length;
+      else if (e.key === 'Enter' || e.key === 'Tab') this.pickMention(list[m.at] || list[0]);
+      else if (e.key === 'Escape') { this.mention = null; e.stopPropagation(); }
+      else return;
+      e.preventDefault();
+    },
+    // Tagged people get "mentioned you" instead of the usual comment notice, so then the others are told one by one
+    // (a group notification can't leave anyone out).
+    commentNotices(t, text) {
+      const title = `New comment on ${t.id}`, message = `${myLabel} commented on "${t.title}".`;
+      const tagged = mentionedUids(text, canBeTagged(this.everyone, t, me.user.uid));
+      if (!tagged.length) return this.notify(t, { title, message });
+      this.tellPeople(t, tagged, `${myLabel} mentioned you on ${t.id}`, `"${text.slice(0, 200)}" (${t.title})`);
+      const users = this.everyone.map(u => ({ ...u, id: u.uid }));
+      const others = new Set(audienceOf({ toRoles: (t.tags || []).map(roleForTag).filter(Boolean), propertyId: t.propertyId || null }, users, {}, me.user.uid));
+      if (t.raisedByUid) others.add(t.raisedByUid);
+      this.tellPeople(t, [...others].filter(u => !tagged.includes(u)), title, message);
+    },
     // The comment box grows with its text (up to about 6 lines)
     // 9 Dec 2026 (Khairul): Enter posts the comment; Ctrl+Enter (or Shift+Enter) starts a new line
     enterKey(e) {
-      if (e.isComposing) return;
+      if (e.isComposing || e.defaultPrevented) return;   // defaultPrevented: Enter picked a name
       e.preventDefault();
       if (e.ctrlKey || e.shiftKey || e.metaKey) {
         const el = e.target, a = el.selectionStart, b = el.selectionEnd;
@@ -1614,6 +1669,11 @@ export default {
 .tk-composer { position: relative; background: var(--surface); border: 1px solid var(--border); border-radius: var(--radius); padding: 0.5rem; }
 .tk-composer.dropping { outline: 2px dashed var(--accent); outline-offset: -2px; background: var(--accent-soft); }
 .tk-composer .previews { margin: 0 0 0.5rem; }
+.tk-mentions { position: absolute; z-index: 20; top: calc(100% + 0.25rem); left: 0; right: 0; max-width: 28rem; max-height: 20rem; overflow-y: auto; padding: 0.375rem; background: var(--surface); border: 1px solid var(--border); border-radius: var(--radius); box-shadow: 0 0.75rem 1.75rem rgba(0,0,0,.12); }
+.tk-mention { display: flex; align-items: center; gap: 0.625rem; width: 100%; min-height: 2.75rem; padding: 0.375rem 0.5rem; border: 0; border-radius: 0.5rem; background: none; color: var(--text); font: inherit; font-size: 0.875rem; text-align: left; cursor: pointer; }
+.tk-mention.on, .tk-mention:hover { background: var(--accent-soft); }
+.tk-mention-help { padding: 0.375rem 0.5rem 0.125rem; font-size: 0.75rem; color: var(--muted); }
+.tk-at { font-weight: 600; color: var(--accent); background: var(--accent-soft); border-radius: 0.375rem; padding: 0 0.25rem; }
 .tk-compose-row { display: flex; align-items: flex-end; gap: 0.5rem; }
 .tk-compose-row textarea { flex: 1; min-height: 2.75rem; height: 2.75rem; max-height: 10rem; resize: none; padding: 0.625rem 0.75rem; line-height: 1.4; }
 .tk-ico { flex: none; width: 2.75rem; height: 2.75rem; padding: 0; display: inline-flex; align-items: center; justify-content: center; }
