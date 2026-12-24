@@ -17,12 +17,14 @@
       <div class="modal op-set" role="dialog" aria-label="Offline payment settings">
         <div class="op-set-head"><h2>Offline payment settings</h2><button type="button" class="op-set-x" aria-label="Close" @click="settings = false">×</button></div>
         <button type="button" class="op-set-row" v-if="canMethods" @click="settings = false; methodsOpen = true"><span><b>Payment methods</b><small>Add, remove and reorder the methods in the list</small></span><span aria-hidden="true">›</span></button>
+        <button type="button" class="op-set-row" v-if="canTemplates" @click="settings = false; templatesOpen = true"><span><b>Receipt templates</b><small>Change the default, or add your own for owner payments</small></span><span aria-hidden="true">›</span></button>
         <!-- ONE-TIME (18 Nov 2026): the old Offline Payment Check System Excel into the PMS. Remove after the import (with lib/offline-import.js). -->
         <button type="button" class="op-set-row" v-if="isDirector" @click="settings = false; openImport()"><span><b>Import from Excel</b><small>Bring in payments from the old Excel file</small></span><span aria-hidden="true">›</span></button>
         <button type="button" class="op-set-row" v-if="canEdit" @click="settings = false; openReport()"><span><b>Report</b><small>Make a payment report for a date range</small></span><span aria-hidden="true">›</span></button>
       </div>
     </div>
     <PayMethodsDialog v-if="methodsOpen" @close="methodsOpen = false" @saved="methods = $event" />
+    <ReceiptTemplates v-if="templatesOpen" @close="templatesOpen = false" @changed="templates = $event" />
 
     <section class="kpis">
       <!-- 19 Nov 2026: each card filters the list below by its status (the Status filter follows); Total shows them all -->
@@ -163,6 +165,8 @@
             <div class="field"><label :class="{ req: view.kind !== 'personal' }">Property</label>
               <PropertyPicker block class="fld-pick" v-model="ed.propertyId" :properties="properties" :before="[{ value: '', label: view.kind === 'personal' ? 'None' : 'Choose property' }, ...(view.kind === 'personal' ? [{ value: HQ, label: 'HQ' }] : [])]" @change="editProperty" /></div>
             <FormField v-if="view.kind === 'owner'" label="Units" v-model="ed.unitCode" placeholder="e.g. A-12-03, A-12-05" />
+            <div class="field" v-if="view.kind === 'owner' && canEdit"><label>Receipt template</label>
+              <OptionPicker class="fld-pick" v-model="ed.receiptTemplate" :options="templateOptions(ed.receiptTemplate)" label="Receipt template" /></div>
             <div class="field" v-else><label>Unit</label>
               <OptionPicker class="fld-pick" v-model="ed.unitCode" :disabled="!ed.propertyId || ed.propertyId === HQ" :options="[{ value: '', label: 'Choose unit' }, ...units.map(x => ({ value: x.unitCode, label: x.unitCode }))]" label="Unit" searchable /></div>
             <!-- 1 Dec 2026 (Khairul): an unlinked payment can search bookings here too (fills name, property and unit; not linked) -->
@@ -479,6 +483,8 @@
             <div class="field"><label class="req">Payment method</label>
               <OptionPicker class="fld-pick" v-model="f.mode" :options="MODES" label="Payment method" /></div>
             <FormField v-if="f.mode !== 'Cash'" label="Bank reference" v-model="f.bankRef" placeholder="Reference no. on the bank slip" />
+            <div class="field" v-if="templates.length"><label>Receipt template</label>
+              <OptionPicker class="fld-pick" v-model="f.receiptTemplate" :options="templateOptions(f.receiptTemplate)" label="Receipt template" /></div>
 
             <div class="op-sep wide"><span>Owner</span></div>
             <div class="field wide"><div class="lbl-row"><label class="req" for="opOwner">Owner</label><span class="link-line muted" v-if="ownerNote">{{ ownerNote }}</span></div>
@@ -642,6 +648,8 @@ import FileViewer from '@/components/FileViewer.vue';
 import { newReceipt, savedReceipt, loadReceipts, buildReceiptPdf, canReceipt, autoReceipt } from '@/lib/receipt-pdf.js';   // 11 Dec 2026: receipts
 import { staffSnap } from '@/lib/staff-list.js';
 import PayMethodsDialog from '@/components/PayMethodsDialog.vue';
+import ReceiptTemplates from '@/components/receipts/ReceiptTemplates.vue';
+import { loadTemplates } from '@/lib/receipt-templates.js';
 import { cleanMethods, loadPayMethods, methodOptions } from '@/lib/pay-methods.js';
 import LoadOlder from '@/components/LoadOlder.vue';
 import { watchMerged } from '@/lib/merged-live.js';
@@ -669,12 +677,12 @@ const KIND_TAG = { personal: 'Personal', owner: 'Owner' };
 const PAY_TYPES = [{ key: 'single', label: 'Single booking' }, { key: 'group', label: 'Group booking' }, { key: 'owner', label: 'Owner' }, { key: 'personal', label: 'Personal' }];
 const TYPE_OPTS = [{ value: '', label: 'All types' }, ...PAY_TYPES.map(t => ({ value: t.key, label: t.label }))];
 const typeOf = r => (r.kind === 'owner' || r.kind === 'personal' ? r.kind : r.isGroup || r.groupPayId || r.groupId ? 'group' : 'single');
-const blank = () => ({ ownerId: '', ownerName: '', oPropertyId: '', oUnits: [], gNew: { on: false }, gSameRent: true, gRent: '', gSameBills: true, gPeriods: {}, gSameCharge: true, gCharge: '', groupChargeNote: '', groupId: '', groupSearch: '', groupRows: [], groupMonths: [], groupLabels: {}, groupAuto: '', date: today(), amount: '', lines: [newPayLine()], u: blankUtil(), lastAuto: '', propertyId: '', unitCode: '', guest: '', purpose: '', mode: '', bankRef: '', docsLink: '', status: 'Pending', remarks: '', bookingId: '', bookingNo: '', forMonth: '', bookingMonths: [], monthNotes: {}, monthLabels: {} });
+const blank = () => ({ receiptTemplate: '', ownerId: '', ownerName: '', oPropertyId: '', oUnits: [], gNew: { on: false }, gSameRent: true, gRent: '', gSameBills: true, gPeriods: {}, gSameCharge: true, gCharge: '', groupChargeNote: '', groupId: '', groupSearch: '', groupRows: [], groupMonths: [], groupLabels: {}, groupAuto: '', date: today(), amount: '', lines: [newPayLine()], u: blankUtil(), lastAuto: '', propertyId: '', unitCode: '', guest: '', purpose: '', mode: '', bankRef: '', docsLink: '', status: 'Pending', remarks: '', bookingId: '', bookingNo: '', forMonth: '', bookingMonths: [], monthNotes: {}, monthLabels: {} });
 
 export default {
   popups: { ok: 'done' },   // 16 Nov 2026: its messages show as corner popups (lib/page-popups.js)
   mixins: [liveMixin],
-  components: { LoadOlder, PayMethodsDialog, FileViewer, DateInput, PropertyPicker, FormField, OptionPicker, Paged, DriveFiles, MonthPicker, LiveStatus, ComboInput, UtilityPart, PaymentLines, BookedDateField },
+  components: { LoadOlder, ReceiptTemplates, PayMethodsDialog, FileViewer, DateInput, PropertyPicker, FormField, OptionPicker, Paged, DriveFiles, MonthPicker, LiveStatus, ComboInput, UtilityPart, PaymentLines, BookedDateField },
   // 4 Dec 2026 (lib/drafts.js): after a reload or update these come back: the search and filters, a half-typed New payment
   // (same newId, so receipts already in Drive show again; bills are read again, not kept), and an open payment with its
   // edit form. If that payment was changed by someone else since, the draft is dropped with a warning.
@@ -709,7 +717,7 @@ export default {
         if (f.unitCode && !this.units.some(u => u.unitCode === f.unitCode)) this.units = [...this.units, { unitCode: f.unitCode }];
         if (f.bookingId) this.loadBookingBills({ id: f.bookingId, propertyId: f.propertyId }, this.f.u);
         (this.f.groupRows || []).forEach(r => this.loadGroupBills(r));
-        if (this.tab === 'owner') { this.loadOwnerList(); this.loadOwnerUnits(f.ownerId); }
+        if (this.tab === 'owner') { this.loadOwnerList(); this.loadReceiptTemplates(); this.loadOwnerUnits(f.ownerId); }
         return;
       }
       const r = d.viewId && this.rows.find(x => x.id === d.viewId);
@@ -724,7 +732,7 @@ export default {
     },
     discard() { this.open = false; this.editing = false; this.view = null; this.f = blank(); }
   },
-  data() { return { owners: [], ownerUnitDocs: [], ownerNote: '', type: '', TYPE_OPTS, KIND_TAG, HQ, KINDS, recentN: 200, hasOlder: false, olderBusy: false, baseRows: [], groupRows: {}, methods: cleanMethods(), settings: false, methodsOpen: false, STATUSES, STATUS_OPTS, rows: [], hist: [], showHist: false, loading: true, q: '', from: '', to: '', month: '', rep: null, imp: null, pendingLink: '', status: '', open: false, tab: 'single', newId: '', view: null, gKey: '', chk: null, rej: null, editing: false, ed: {}, f: blank(), activeBookings: [], names: guestNames, viewBills: {}, fSnap: '', bkNote: '', layout: savedLayout(), properties: [], units: [], busy: false, receiptBusy: false, receipts: [], error: '', formError: '', done: '' }; },
+  data() { return { templates: [], templatesOpen: false, owners: [], ownerUnitDocs: [], ownerNote: '', type: '', TYPE_OPTS, KIND_TAG, HQ, KINDS, recentN: 200, hasOlder: false, olderBusy: false, baseRows: [], groupRows: {}, methods: cleanMethods(), settings: false, methodsOpen: false, STATUSES, STATUS_OPTS, rows: [], hist: [], showHist: false, loading: true, q: '', from: '', to: '', month: '', rep: null, imp: null, pendingLink: '', status: '', open: false, tab: 'single', newId: '', view: null, gKey: '', chk: null, rej: null, editing: false, ed: {}, f: blank(), activeBookings: [], names: guestNames, viewBills: {}, fSnap: '', bkNote: '', layout: savedLayout(), properties: [], units: [], busy: false, receiptBusy: false, receipts: [], error: '', formError: '', done: '' }; },
   watch: {
     'f.ownerId'(id) { this.loadOwnerUnits(id); },
     view(r) { this.loadHistory(r); this.loadViewBills(r); this.loadReceiptList(r ? [r] : []); },
@@ -798,6 +806,7 @@ export default {
       return this.monthOptions(list.sort());
     },
     // Directors, or the "Payment methods" tick plus Offline Payments Full (rules Draft 1.74)
+    canTemplates() { const me = useSession(); return me.role === 'director' || (can(me, 'receiptTpl.view') && can(me, 'offlinePayments.edit')); },
     canMethods() { const me = useSession(); return me.role === 'director' || (can(me, 'payMethods.view') && can(me, 'offlinePayments.edit')); },
     MODES() { return methodOptions(this.methods, this.f?.mode); },
     edModes() { return methodOptions(this.methods, this.ed?.mode); },
@@ -909,6 +918,16 @@ export default {
       catch (e) { console.error('Receipts did not load', e); }
     },
     receiptKey() { return (this.view ? [this.view] : this.gView ? this.gView.members : []).map(r => r.id).join(); },
+    // 23 Dec 2026: receipt templates, for the Owner form and an owner payment's Edit. A template since deleted stays listed.
+    async loadReceiptTemplates() {
+      try { this.templates = (await loadTemplates()).filter(t => t.id !== 'default'); } catch (e) { console.warn('Receipt templates:', e.code || e.message); }
+    },
+    templateOptions(current) {
+      const list = this.templates.map(t => ({ value: t.id, label: t.name }));
+      if (current && !list.some(x => x.value === current)) list.push({ value: current, label: 'Deleted template' });
+      return [{ value: '', label: 'Widebed (standard)' }, ...list];
+    },
+    templateName(id) { return this.templateOptions(id).find(x => x.value === (id || ''))?.label || ''; },
     receiptWhen(x) { return x.at.toLocaleString('en-GB', { timeZone: 'Asia/Kuala_Lumpur', day: '2-digit', month: '2-digit', year: 'numeric', hour: '2-digit', minute: '2-digit' }); },
     openReceiptPdf(v) {
       return buildReceiptPdf(v).then(bytes => this.$refs.receiptViewer.openLocal(new Blob([bytes], { type: 'application/pdf' }), `Receipt ${v.no} (${v.guest || 'payment'}).pdf`));
@@ -1012,7 +1031,7 @@ export default {
       if (!r?.id) return;
       try {
         const snap = await getDocs(query(collection(db, 'auditLog'), where('entity', '==', `offlinePayments/${r.id}`), limit(50)));
-        const FIELD = { date: 'Payment date', amount: 'Amount', propertyId: 'Property', propertyName: 'Property', unitCode: 'Unit', guest: 'Guest', purpose: 'Purpose', bankRef: 'Bank reference', mode: 'Payment method', docsLink: 'Documents', status: 'Status', remarks: 'Payment code', rejectReason: 'Reject reason' };
+        const FIELD = { date: 'Payment date', amount: 'Amount', propertyId: 'Property', propertyName: 'Property', unitCode: 'Unit', guest: 'Guest', purpose: 'Purpose', bankRef: 'Bank reference', receiptTemplate: 'Receipt template', mode: 'Payment method', docsLink: 'Documents', status: 'Status', remarks: 'Payment code', rejectReason: 'Reject reason' };
         const val = v => (v === '' || v == null) ? 'blank' : (v === true ? 'yes' : String(v));
         const list = snap.docs.map(d => ({ id: d.id, ...d.data() })).sort((a, b) => (b.at?.toMillis?.() || 0) - (a.at?.toMillis?.() || 0));
         if (this.view?.id !== r.id) return;
@@ -1035,7 +1054,7 @@ export default {
       this.tab = 'single'; this.f = blank(); if (!this.canEdit) this.f.lines = [newPayLine('utilities')]; this.newId = doc(collection(db, 'offlinePayments')).id; this.units = []; this.formError = ''; this.open = true;
       if (!this.canEdit && !this.canPayUtil) this.tab = 'owner';
       this.fSnap = this.snapOf(this.f);
-      if (this.tab === 'owner') this.loadOwnerList();
+      if (this.tab === 'owner') { this.loadOwnerList(); this.loadReceiptTemplates(); }
       const list = this.loadActiveBookings();
       if (!this.properties.length) { try { this.properties = await loadProperties(); } catch { this.formError = 'Could not load the property list.'; } }
       if (!opts.bookingId) return;
@@ -1057,7 +1076,7 @@ export default {
     pickType(t) {
       this.tab = t; this.formError = '';
       if (t !== 'single' && this.f.status === 'Unknown') this.f.status = 'Pending';
-      if (t === 'owner') this.loadOwnerList();
+      if (t === 'owner') { this.loadOwnerList(); this.loadReceiptTemplates(); }
     },
     async loadOwnerList() {
       if (this.owners.length) return;
@@ -1098,8 +1117,9 @@ export default {
         const unitCode = this.ownerUnitCodes.filter(u => f.oUnits.includes(u)).join(', '), name = f.ownerName.trim(), st = await stateFor(pid);
         batch.set(ref, { ...(st ? { state: st } : {}), kind: 'owner', ownerId: f.ownerId, date: f.date, amount, propertyId: pid, propertyName: prop?.name || '', unitCode,
           guest: name, purpose: f.purpose.trim(), mode: f.mode, bankRef: f.bankRef.trim(), docsLink: f.docsLink.trim(), remarks: f.status === 'Checked' ? f.remarks.trim() : '',
-          status: f.status, verifiedByName: f.status === 'Pending' ? '' : me.name, verifiedDate: f.status === 'Pending' ? '' : today(), createdAt: serverTimestamp(), createdBy: me.user.uid, submittedByName: me.name });
-        audit(batch, me, { action: 'offlinePayment.create', entity: `offlinePayments/${ref.id}`, propertyId: pid, changes: [['kind', 'owner'], ['amount', amount], ['date', f.date], ['propertyName', prop?.name || ''], ['unitCode', unitCode], ['guest', name], ['purpose', f.purpose.trim()], ['bankRef', f.bankRef.trim()], ['status', f.status]]
+          status: f.status, verifiedByName: f.status === 'Pending' ? '' : me.name, verifiedDate: f.status === 'Pending' ? '' : today(), createdAt: serverTimestamp(), createdBy: me.user.uid, submittedByName: me.name,
+          ...(f.receiptTemplate ? { receiptTemplate: f.receiptTemplate } : {}) });
+        audit(batch, me, { action: 'offlinePayment.create', entity: `offlinePayments/${ref.id}`, propertyId: pid, changes: [['kind', 'owner'], ['receiptTemplate', f.receiptTemplate ? this.templateName(f.receiptTemplate) : ''], ['amount', amount], ['date', f.date], ['propertyName', prop?.name || ''], ['unitCode', unitCode], ['guest', name], ['purpose', f.purpose.trim()], ['bankRef', f.bankRef.trim()], ['status', f.status]]
           .filter(([, v]) => v !== '').map(([field, v]) => ({ field, old: null, new: v })) });
         await batch.commit();
         this.open = false; toast('Changes saved'); this.done = 'Owner payment submitted as ' + f.status + '.';
@@ -1513,7 +1533,8 @@ export default {
     async startEdit() {
       const r = this.view;
       const pp = partsOf(r);
-      this.ed = { date: r.date, amount: r.amount, propertyId: r.propertyId || (r.kind === 'personal' && r.propertyName === 'HQ' ? HQ : ''), unitCode: r.unitCode || '', guest: r.guest, purpose: r.purpose, mode: r.mode || '', bankRef: r.bankRef || '', remarks: r.remarks || '', forMonth: r.forMonth || pp.forMonth || '', bookingId: r.bookingId || '', bookingNo: r.bookingNo || '',
+      if (r.kind === 'owner') this.loadReceiptTemplates();
+      this.ed = { receiptTemplate: r.receiptTemplate || '', date: r.date, amount: r.amount, propertyId: r.propertyId || (r.kind === 'personal' && r.propertyName === 'HQ' ? HQ : ''), unitCode: r.unitCode || '', guest: r.guest, purpose: r.purpose, mode: r.mode || '', bankRef: r.bankRef || '', remarks: r.remarks || '', forMonth: r.forMonth || pp.forMonth || '', bookingId: r.bookingId || '', bookingNo: r.bookingNo || '',
         u: null, lines: [], leaseKeys: [], leaseLabels: {} };
       if (r.bookingId) this.loadEditLease(r.bookingId);
       // 24 Nov 2026 (Khairul): a booking's payment is edited as its lines; an older one-amount payment is one Rental line
@@ -1577,11 +1598,13 @@ export default {
       const now = Object.fromEntries(alloc.map(x => [x.billId, x.amount]));
       const billsChanged = withBills && JSON.stringify(Object.entries(pp.bills).sort()) !== JSON.stringify(Object.entries(now).sort());
       if (withBills && this.needsParts(L.parts, Array.isArray(r.parts) && r.parts.length > 0)) { data.parts = L.parts; data.billIds = alloc.map(x => x.billId); }
+      if (r.kind === 'owner' && (e.receiptTemplate || '') !== (r.receiptTemplate || '')) data.receiptTemplate = e.receiptTemplate || '';
       const ops = this.opsEdit(r);
       if (ops && this.pendingLink) data.docsLink = this.pendingLink;
       const same = k => (k === 'parts' || k === 'billIds' ? JSON.stringify(r[k] || []) === JSON.stringify(data[k]) : (r[k] ?? '') === data[k]);
       const changes = Object.keys(data).filter(k => !same(k)).map(k => (k === 'parts' ? { field: 'parts', old: this.partsText(r), new: this.partsText(data) }
         : k === 'billIds' ? { field: 'utilities', old: Object.entries(pp.bills).map(([id, a]) => `${id} ${a.toFixed(2)}`).join(', '), new: alloc.map(x => `${x.billId} ${x.amount.toFixed(2)}`).join(', ') }
+        : k === 'receiptTemplate' ? { field: k, old: this.templateName(r[k]), new: this.templateName(data[k]) }
         : { field: k, old: r[k] ?? '', new: data[k] }));
       if (!changes.length) { this.editing = false; return; }
       this.busy = true;

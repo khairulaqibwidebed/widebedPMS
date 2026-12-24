@@ -8,6 +8,8 @@ import { collection, doc, getDoc, getDocs, query, where, runTransaction, serverT
 import { db } from '@/lib/firebase.js';
 import { audit } from '@/lib/finance-data.js';
 import { loadPdfKit } from '@/lib/statement-pdf.js';
+import { drawOnTemplate } from '@/lib/receipt-template-pdf.js';
+import { loadTemplateFile } from '@/lib/receipt-templates.js';
 
 // Letterhead, as on the reference receipt
 const NAME = 'WIDEBED Property Rental Management';
@@ -62,15 +64,26 @@ export async function savedReceipt(rows, no, known = null) {
 // first: only make one if none exists yet (another person may have just made it): then that one is returned instead.
 export async function newReceipt(me, rows, { first = false } = {}) {
   const user = await salesPersonOf(rows);
+  const ownerId = rows[0]?.kind === 'owner' ? rows[0].ownerId : '';
+  const owner = ownerId ? await getDoc(doc(db, 'owners', ownerId, 'private', 'contact')).then(s => s.data() || {}).catch(() => ({})) : {};
   return runTransaction(db, async tx => {
     const counter = doc(db, 'counters', 'receipts');
     const cs = await tx.get(counter);
     const fresh = await Promise.all(rows.map(r => tx.get(doc(db, 'offlinePayments', r.id))));
     const prev = fresh.map(s => s.data()?.receiptNo).find(Boolean) || '';
     if (first && prev) return { values: null, no: prev };
+    // 23 Dec 2026: the payment's own receipt template; what it used is kept with the receipt, so it reprints the same
+    // Templates are for owner payments only (24 Dec 2026, Khairul): the one picked, else the changed default
+    // (receiptTemplates/default). Every other receipt, and an owner one with neither, is the built-in layout below.
+    const own = fresh[0]?.data(), owner = own?.kind === 'owner';
+    const tplId = owner ? own.receiptTemplate || '' : '';
+    const tpl = owner ? (await tx.get(doc(db, 'receiptTemplates', tplId || 'default'))).data() || null : null;
+    if (tplId && !tpl) throw new Error("This payment's receipt template was deleted. Edit the payment and pick another one.");
     const n = cs.exists() ? cs.data().next || 1 : 1;
     const no = 'RC-' + String(n).padStart(4, '0');
     const values = receiptValues(rows, { no, at: new Date(), byName: user || me.name || '' });
+    // The payment is read fresh here; the extra values (and the owner's contact details) are kept only with a template
+    if (tpl) Object.assign(values, templateValues(fresh.map(s => s.data()), { at: new Date() }, owner), { tpl: { name: tpl.name, fileId: tpl.fileId, fields: tpl.fields } });
     tx.set(counter, { next: n + 1 });
     tx.set(doc(db, 'offlineReceipts', no), { no, paymentIds: rows.map(r => r.id), values, replaces: prev,
       createdAt: serverTimestamp(), createdBy: me.user.uid, createdByName: me.name || '' });
@@ -108,6 +121,34 @@ function remarkText(rows) {
   return uniq(rows.map(r => r.purpose)).join(' / ');
 }
 
+// "Ringgit Malaysia One Thousand Two Hundred and Eighty only" (amounts below a thousand million)
+const ONES = ['', 'One', 'Two', 'Three', 'Four', 'Five', 'Six', 'Seven', 'Eight', 'Nine', 'Ten', 'Eleven', 'Twelve', 'Thirteen', 'Fourteen', 'Fifteen', 'Sixteen', 'Seventeen', 'Eighteen', 'Nineteen'];
+const TENS = ['', '', 'Twenty', 'Thirty', 'Forty', 'Fifty', 'Sixty', 'Seventy', 'Eighty', 'Ninety'];
+const under1000 = n => [n >= 100 ? `${ONES[Math.floor(n / 100)]} Hundred` : '', n >= 100 && n % 100 ? 'and' : '',
+  n % 100 < 20 ? ONES[n % 100] : [TENS[Math.floor(n % 100 / 10)], ONES[n % 10]].filter(Boolean).join(' ')].filter(Boolean).join(' ');
+export function amountWords(v) {
+  const sen = Math.round((Number(v) || 0) * 100), rm = Math.floor(sen / 100), c = sen % 100;
+  if (sen <= 0 || rm >= 1e9) return '';
+  const whole = [[1e6, 'Million'], [1e3, 'Thousand'], [1, '']].map(([size, name]) => {
+    const n = Math.floor(rm / size) % 1000;
+    return n ? `${under1000(n)} ${name}`.trim() : '';
+  }).filter(Boolean).join(' ') || 'Zero';
+  return `Ringgit Malaysia ${whole}${c ? ` and ${under1000(c)} Sen` : ''} only`;
+}
+
+// Extra values an owner receipt template may print (24 Dec 2026). owner = the contact part of the owner's record; blank when
+// the person making the receipt may not read owners.
+export function templateValues(rows, rc, owner = {}) {
+  const r = rows[0] || {};
+  return {
+    issued: dmy(new Intl.DateTimeFormat('en-CA', { timeZone: 'Asia/Kuala_Lumpur' }).format(rc.at)),
+    bankRef: r.bankRef || '', words: amountWords(rows.reduce((t, x) => t + (Number(x.amount) || 0), 0)),
+    payCode: uniq(rows.map(x => x.remarks)).join(', '), checkedBy: r.verifiedByName || '', checkedOn: dmy(r.verifiedDate),
+    email: owner.email || '', phone: owner.phone || owner.whatsapp || '', joint: uniq((owner.coOwners || []).map(c => c.fullName)).join(', '),
+    property: uniq(rows.map(x => x.propertyName)).join(', '), unit: uniq(rows.map(x => x.unitCode)).join(', ')
+  };
+}
+
 // The values printed on the receipt
 export function receiptValues(rows, rc) {
   const props = uniq(rows.map(r => r.propertyName)), units = uniq(rows.map(r => r.unitCode));
@@ -128,6 +169,7 @@ export function receiptValues(rows, rc) {
 }
 
 export async function buildReceiptPdf(v) {
+  if (v.tpl) return drawOnTemplate(await loadPdfKit(), await loadTemplateFile(v.tpl.fileId), v.tpl.fields, v);
   const { lib, fontkit, fonts } = await loadPdfKit();
   const pdf = await lib.PDFDocument.create();
   pdf.registerFontkit(fontkit);
