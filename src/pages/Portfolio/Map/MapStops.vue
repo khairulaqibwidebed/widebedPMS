@@ -19,7 +19,7 @@
       </li>
     </TransitionGroup>
     <Transition name="ms-fade" mode="out-in">
-      <p class="ms-total" v-if="trip" key="t"><b>{{ `Total ${driveText(trip)}` }}</b> by car, without traffic <button type="button" class="link" @click="$emit('whole')">Show whole trip</button></p>
+      <p class="ms-total" v-if="trip" key="t"><b>{{ `Total ${driveText(trip)}` }}</b> by car, no traffic <button type="button" class="link" @click="$emit('whole')">View trip</button></p>
       <p class="ms-total warn" v-else-if="state === 'failed'" key="f">{{ `${message} ` }}<button type="button" class="link" @click="$emit('retry')">Try again</button></p>
     </Transition>
   </div>

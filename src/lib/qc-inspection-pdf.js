@@ -2,7 +2,6 @@
 // Same layout as the paper form (WIDEBED SDN BHD · HR Department · QC Site Inspection Form, Dec 2026).
 // The page saves the PDF to Google Drive (kind 'qc-inspections') and lists it under History (lib/qc-inspections.js).
 // Photo evidence (14 Dec 2026): after the form, a 2-column table: photo on the left, its description / remarks on the right.
-import { PDFDocument, StandardFonts, rgb } from 'pdf-lib';
 
 export const QC_SECTIONS = [
   { id: 'A', title: 'A. CLEANLINESS & HYGIENE', items: [
@@ -47,6 +46,7 @@ export function qcTotals(scores) {
 }
 
 export async function buildQcPdf(f) {
+  const { PDFDocument, StandardFonts, rgb } = await import('pdf-lib');   // loaded only when a PDF is made
   const doc = await PDFDocument.create();
   const reg = await doc.embedFont(StandardFonts.Helvetica);
   const bold = await doc.embedFont(StandardFonts.HelveticaBold);

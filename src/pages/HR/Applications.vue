@@ -3,18 +3,21 @@
     <div class="page-head">
       <div><h1>Applications</h1><div class="sub">Job applications from the public form and from Fillout. Only HR and Directors see them.</div></div>
       <div class="ap-head-btns">
-        <div class="ap-menu" v-click-outside="closeMenu">
-          <button class="btn" type="button" aria-haspopup="menu" :aria-expanded="String(menu)" @click="menu = !menu">Manage <span aria-hidden="true" class="ap-caret">▾</span></button>
-          <ul class="ap-menu-pop" v-if="menu" role="menu">
-            <li role="none"><button type="button" role="menuitem" @click="goTo('/HR/applications/form')">Edit the form</button></li>
-            <li role="none"><button type="button" role="menuitem" @click="goTo('/HR/applications/email')">Email settings</button></li>
-            <li role="none"><button type="button" role="menuitem" @click="menu = false; copyLink()">Copy form link</button></li>
-          </ul>
-        </div>
-        <button class="btn btn-primary" type="button" @click="openImport">Import from Fillout</button>
+        <button class="btn btn-primary" type="button" @click="copyLink">Copy form link</button>
+        <button class="btn" type="button" @click="settings = true">⚙ Settings</button>
       </div>
     </div>
     <div class="notice error" v-show="loadErr">{{ loadErr }}</div>
+
+    <!-- 22 Dec 2026 (Khairul): the form, the emails and the Fillout import are behind one Settings popup -->
+    <div class="modal-back" v-if="settings" @click.self="settings = false" v-esc="() => { settings = false }">
+      <div class="modal ap-set" role="dialog" aria-label="Application settings">
+        <div class="ap-set-head"><h2>Application settings</h2><button type="button" class="ap-x" aria-label="Close" @click="settings = false">×</button></div>
+        <button type="button" class="ap-set-row" @click="goTo('/HR/applications/form')"><span><b>Edit the form</b><small>The questions people answer on the public form</small></span><span aria-hidden="true">›</span></button>
+        <button type="button" class="ap-set-row" @click="goTo('/HR/applications/email')"><span><b>Email settings</b><small>The emails sent to HR and to applicants</small></span><span aria-hidden="true">›</span></button>
+        <button type="button" class="ap-set-row" @click="settings = false; openImport()"><span><b>Import from Fillout</b><small>Bring in older applications from a Fillout file</small></span><span aria-hidden="true">›</span></button>
+      </div>
+    </div>
 
     <section class="card">
       <div class="list-tools">
@@ -52,6 +55,7 @@
           </table>
         </div>
       </Paged>
+      <LoadOlder v-if="hasOlder" :busy="olderBusy" :text="`Newest ${list.length} applications loaded. Search and filters cover only these.`" :buttons="[{ key: 'more', label: 'Load older' }, { key: 'all', label: 'Load all' }]" @pick="loadOlder" />
     </section>
 
     <!-- One application: stage stepper on top, the person and files on the left, the answers (folded) on the right -->
@@ -59,6 +63,7 @@
       <div class="modal ap-modal" role="dialog" aria-label="Job application">
         <div class="ap-top">
           <h2>{{ sel.name ? `${sel.ref} · ${sel.name}` : sel.ref }}</h2>
+          <button type="button" class="btn ap-print" @click="askPrint">Print / PDF</button>
           <button type="button" class="btn ap-reject" v-if="sel.status !== 'rejected'" :disabled="busy" @click="reject">Reject</button>
           <button type="button" class="btn" v-else :disabled="busy" @click="reopen">Reopen</button>
           <button type="button" class="ap-x" aria-label="Close" @click="close">×</button>
@@ -77,6 +82,7 @@
                 <small class="sa-reason" v-if="s.reason">{{ s.reason }}</small>
                 <small v-if="s.mailed">Email sent to the applicant</small>
               </button>
+              <button type="button" class="ap-sentbtn" v-if="s.mailed && sel.rejectEmailSent" @click="sentOpen = true">View sent email</button>
             </li>
           </ol>
         </div>
@@ -136,7 +142,7 @@
                   <div class="kv" v-for="(h, i) in [...(sel.history || [])].reverse()" :key="i"><span>{{ when(h.at) }}</span><span>{{ `${(statuses[h.status] || [h.status])[0]} by ${h.byName || 'someone'}` + (h.reason ? ` · ${h.reason}${h.reasonNote ? ': ' + h.reasonNote : ''}` : '') }}</span></div>
                 </template>
                 <template v-else>
-                  <div class="kv" v-for="r in g.rows" :key="r.id"><span>{{ r.label }}</span><span class="ap-val">{{ r.value || '-' }}</span></div>
+                  <div class="kv" v-for="r in g.rows" :key="r.id"><span>{{ r.label }}</span><span class="ap-val" :class="{ short: r.type === 'yesno' || r.type === 'check' }">{{ r.value || '-' }}</span></div>
                   <template v-for="t in g.tables" :key="t.id">
                     <h4 v-if="g.tables.length > 1 || g.rows.length">{{ t.label }}</h4>
                     <div class="ap-scroll" v-if="t.rows.length">
@@ -157,49 +163,144 @@
     </div>
 
     <!-- Reject: why -->
-    <div class="modal-back" v-if="rej" @click.self="rej = null" v-esc="() => (rej = null)">
-      <div class="modal ap-rej" role="dialog" aria-label="Reject this application">
-        <h2>Reject this application?</h2>
-        <p class="help">{{ `${sel.ref} is marked Rejected and the reason is saved. You can reopen it later.` }}</p>
-        <div class="field"><label for="rj-why">Reason</label>
-          <OptionPicker v-model="rej.reason" :options="rejReasons" label="Reason" placeholder="Choose a reason" @update:model-value="rej.err = ''" />
+    <div class="modal-back ap-rj-back" v-if="rej" ref="rjBack" @click.self="rejClose" v-esc="rejClose">
+      <div class="modal ap-rej ap-rj" :class="{ wide: rej.step > 1 }" role="dialog" aria-label="Reject this application">
+        <div class="ap-rj-head">
+          <h2>{{ rej.step === 3 ? 'Email not sent' : rej.step === 2 ? 'Email the applicant' : 'Reject this application?' }}</h2>
+          <p class="help" v-if="rej.step === 3">{{ `${sel.ref} is rejected · ${sel.name || sel.ref}` }}</p>
+          <p class="help" v-else-if="rej.step === 2">{{ `Step 2 of 2 · ${sel.name || sel.ref} · ${rej.reason}` }}</p>
+          <p class="help" v-else>{{ canEmail ? 'Step 1 of 2 · The rejection' : 'You can reopen it later.' }}</p>
+          <div class="ap-rj-steps" v-if="canEmail" aria-hidden="true"><i class="on"></i><i :class="{ on: rej.step > 1 }"></i></div>
         </div>
-        <div class="field"><label for="rj-note">{{ rej.reason === 'Other' ? 'Note (needed)' : 'Note (optional)' }}</label>
-          <textarea id="rj-note" class="input ap-notes" v-model="rej.note" maxlength="300" placeholder="Anything HR should remember" @input="rej.err = ''"></textarea>
+        <div class="ap-rj-form" v-if="rej.step === 1">
+          <div class="ap-rj-who">
+            <span class="ap-av" aria-hidden="true">{{ initials }}</span>
+            <div><b>{{ sel.name || sel.ref }}</b><small>{{ [sel.ref, sel.position, st(sel)[0]].filter(Boolean).join(' · ') }}</small></div>
+          </div>
+          <div class="field"><label for="rj-why" class="req">Reason</label>
+            <OptionPicker v-model="rej.reason" :options="rejReasons" label="Reason" placeholder="Choose a reason" @update:model-value="rej.err = ''" />
+          </div>
+          <div class="field ap-rj-note"><label for="rj-note" :class="{ req: rej.reason === 'Other' }">Note <span>{{ rej.reason === 'Other' ? '(only HR sees it)' : '(optional, only HR sees it)' }}</span></label>
+            <textarea id="rj-note" class="input" v-model="rej.note" maxlength="300" placeholder="Anything HR should remember" @input="rej.err = ''"></textarea>
+          </div>
+          <template v-if="!canEmail">
+            <p class="help" v-if="sel.email">The rejection email is switched off in Email settings.</p>
+            <p class="help" v-else>This applicant gave no email address, so no email can be sent.</p>
+          </template>
         </div>
-        <div class="ap-mailopt" v-if="canEmail">
-          <label class="ap-chk"><input type="checkbox" v-model="rej.email"> <span>Send the applicant a rejection email</span></label>
-          <p class="help">{{ `It goes to ${sel.email} from the HR account. The reason above is not in it.` }}</p>
-          <details v-if="rej.email">
-            <summary>See the message</summary>
-            <div class="ap-mailprev"><b>{{ mailPreview.subject }}</b><pre>{{ mailPreview.text }}</pre><img class="ap-mailcard" v-if="emailSettings && emailSettings.signature" :src="emailSettings.signature" alt="Signature card"><router-link to="/HR/applications/email">Change the message</router-link></div>
-          </details>
+        <div class="notice error ap-rj-err" v-if="rej.step === 3" role="alert">{{ rej.err }}</div>
+        <div class="ap-rj-mail" v-if="rej.step > 1">
+          <div class="ap-rj-bar">
+            <button type="button" class="btn btn-sm" v-if="!rej.edit" :disabled="rej.busy" @click="rejEdit">Edit for this applicant</button>
+            <button type="button" class="btn btn-sm" v-else :disabled="rej.busy" @click="rejReset">Reset to template</button>
+            <span class="ap-rj-only" v-if="rej.edit">Only for this applicant</span>
+            <router-link v-else-if="rej.step === 2" to="/HR/applications/email">Edit the template</router-link>
+          </div>
+          <template v-if="rej.edit">
+            <div class="field"><label for="rj-subject">Subject</label>
+              <input id="rj-subject" class="input" v-model="rej.subject" :maxlength="limits.subject" :disabled="rej.busy" @input="rejTyped">
+            </div>
+            <div class="field"><label for="rj-body">Message</label>
+              <textarea id="rj-body" class="input ap-rj-text" v-model="rej.body" :maxlength="limits.body" :disabled="rej.busy" @input="rejTyped"></textarea>
+            </div>
+            <p class="help" v-if="emailSettings && emailSettings.signature">The signature card is added below the message.</p>
+          </template>
+          <div class="ap-rj-letter" v-else>
+            <dl>
+              <dt>From</dt><dd>hr@widebed.com</dd>
+              <dt>To</dt><dd>{{ sel.email }}</dd>
+              <dt>Subject</dt><dd><b>{{ mailPreview.subject }}</b></dd>
+            </dl>
+            <div class="ap-rj-body">
+              <p>{{ mailPreview.text }}</p>
+              <img v-if="emailSettings && emailSettings.signature" :src="emailSettings.signature" alt="Signature card">
+            </div>
+          </div>
         </div>
-        <p class="help" v-else-if="sel && sel.email">The rejection email is switched off in Email settings.</p>
-        <p class="help" v-else>This applicant gave no email address, so no email can be sent.</p>
-        <div class="notice error" v-if="rej.err" role="alert">{{ rej.err }}</div>
+        <div class="notice error ap-rj-err" v-if="rej.err && rej.step < 3" role="alert">{{ rej.err }}</div>
+        <!-- Imported applications: not emailing is the main button, so old applicants don't get a surprise -->
+        <div class="modal-foot" v-if="rej.step === 2">
+          <button type="button" class="btn ap-rj-backbtn" :disabled="rej.busy" @click="rejStep(1)">Back</button>
+          <button type="button" class="btn" :class="{ 'btn-danger': sel.source !== 'form' }" :disabled="rej.busy" @click="confirmReject(false)">Reject without email</button>
+          <button type="button" class="btn" :class="{ 'btn-danger': sel.source === 'form' }" :disabled="rej.busy" @click="confirmReject(true)">{{ rej.busy ? 'Sending…' : 'Reject and send email' }}</button>
+        </div>
+        <div class="modal-foot" v-else-if="rej.step === 3">
+          <button type="button" class="btn" :disabled="rej.busy" @click="rejClose">Close</button>
+          <button type="button" class="btn btn-danger" :disabled="rej.busy" @click="sendAgain">{{ rej.busy ? 'Sending…' : 'Try sending again' }}</button>
+        </div>
+        <div class="modal-foot" v-else>
+          <button type="button" class="btn" @click="rejClose">Cancel</button>
+          <button type="button" class="btn btn-danger" @click="canEmail ? rejStep(2) : confirmReject(false)">{{ canEmail ? 'Next: email' : 'Reject' }}</button>
+        </div>
+      </div>
+    </div>
+
+    <!-- What the applicant was sent -->
+    <div class="modal-back" v-if="sentOpen && sel && sel.rejectEmailSent" @click.self="sentOpen = false" v-esc="() => (sentOpen = false)">
+      <div class="modal ap-sent" role="dialog" aria-label="Sent email">
+        <h2>Sent email</h2>
+        <div class="ap-rj-letter">
+          <dl>
+            <dt>From</dt><dd>hr@widebed.com</dd>
+            <dt>To</dt><dd>{{ sel.email }}</dd>
+            <dt>Subject</dt><dd><b>{{ sel.rejectEmailSent.subject }}</b></dd>
+          </dl>
+          <div class="ap-rj-body"><p>{{ sel.rejectEmailSent.text }}</p></div>
+        </div>
+        <div class="modal-foot"><button type="button" class="btn" @click="sentOpen = false">Close</button></div>
+      </div>
+    </div>
+
+    <!-- Print / PDF: whether the HR block goes in, then the progress while the files are fetched -->
+    <div class="modal-back" v-if="prn" @click.self="closePrint" v-esc="closePrint">
+      <div class="modal ap-rej" role="dialog" aria-label="Print this application">
+        <h2>Print / PDF</h2>
+        <p class="help">All answers, followed by the attached files.</p>
+        <label class="ap-chk"><input type="checkbox" v-model="prn.hr" :disabled="prn.busy"> <span>Include HR use only (stage history, HR notes, applied before)</span></label>
+        <p class="help loading-line" v-if="prn.busy">{{ prn.step }}</p>
+        <div class="notice error" v-if="prn.err" role="alert">{{ prn.err }}</div>
         <div class="modal-foot">
-          <button type="button" class="btn" @click="rej = null">Cancel</button>
-          <button type="button" class="btn btn-danger" @click="confirmReject">Reject</button>
+          <button type="button" class="btn" @click="closePrint">Cancel</button>
+          <button type="button" class="btn btn-primary" :disabled="prn.busy" @click="makePdf">{{ prn.busy ? 'Making…' : 'Make PDF' }}</button>
         </div>
       </div>
     </div>
 
     <!-- Import from Fillout -->
-    <div class="modal-back" v-if="imp" @click.self="closeImport" v-esc="closeImport">
-      <div class="modal" role="dialog" aria-label="Import from Fillout">
-        <h2>Import from Fillout</h2>
-        <p class="help">In Fillout, download the results as CSV, then pick the file here. Importing the same file again adds nothing twice.</p>
-        <input type="file" accept=".csv,text/csv" aria-label="Fillout CSV file" :disabled="imp.busy" @change="pickCsv">
+    <!-- 22 Dec 2026 (Khairul, mockup A): drop box, then the file and three counts; a bar while importing -->
+    <div class="modal-back" v-if="imp" @click.self="closeImport" v-esc="closeImport" @dragover.prevent @drop.prevent>
+      <div class="modal ap-imp" role="dialog" aria-label="Import from Fillout">
+        <div class="ap-set-head"><h2>Import from Fillout</h2><button type="button" class="ap-x" aria-label="Close" :disabled="imp.busy" @click="closeImport">×</button></div>
+        <p class="ap-imp-sub">In Fillout, download the results as CSV. Importing the same file again adds nothing twice.</p>
+
+        <label class="ap-drop" :class="{ over: imp.over }" v-if="!imp.checking && !imp.counts" @dragover.prevent="imp.over = true" @dragleave="imp.over = false" @drop.prevent="dropCsv">
+          <input type="file" class="ap-drop-in" accept=".csv,text/csv" aria-label="Fillout CSV file" @change="pickCsv">
+          <span class="ap-drop-ic" aria-hidden="true"><svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 16V4M6 10l6-6 6 6M4 20h16"/></svg></span>
+          <b>Drop the CSV file here</b><small>or <span>choose a file</span></small>
+        </label>
         <p class="help loading-line" v-if="imp.checking">Checking the file…</p>
-        <p v-if="imp.summary"><b>{{ imp.summary }}</b></p>
-        <p v-if="imp.progress">{{ `Imported ${imp.progress.saved} of ${imp.progress.total}, files ${imp.progress.files} of ${imp.progress.fileTotal}` + (imp.progress.failed ? `, ${imp.progress.failed} failed` : '') }}</p>
+
+        <template v-if="imp.counts">
+          <div class="ap-file">
+            <span class="ap-file-tag">CSV</span>
+            <div><b>{{ imp.name }}</b><small>{{ imp.busy ? 'Importing…' : freshCount ? 'Ready to import' : retryCount ? `${retryCount} with files still to copy` : 'Nothing new to import' }}</small></div>
+            <button type="button" class="ap-x" aria-label="Remove the file" v-if="!imp.busy" @click="openImport">×</button>
+          </div>
+          <div class="ap-counts" v-if="!imp.progress">
+            <div><b>{{ imp.counts.found }}</b><small>found</small></div><div><b>{{ imp.counts.repeated }}</b><small>repeated IC numbers</small></div><div><b>{{ imp.counts.done }}</b><small>already imported</small></div>
+          </div>
+        </template>
+        <template v-if="imp.progress">
+          <div class="ap-bar" role="progressbar" :aria-valuenow="pct" aria-valuemin="0" aria-valuemax="100"><i :style="{ width: pct + '%' }"></i></div>
+          <p class="help">{{ `Imported ${imp.progress.saved} of ${imp.progress.total}, files ${imp.progress.files} of ${imp.progress.fileTotal}` + (imp.progress.failed ? `, ${imp.progress.failed} failed` : '') }}</p>
+        </template>
         <p class="help" v-if="imp.busy">Keep this page open until it finishes.</p>
         <div class="notice" v-if="imp.finished">{{ imp.finished }}</div>
         <div class="notice error" v-if="imp.error">{{ imp.error }}</div>
         <div class="modal-foot">
+          <span class="ap-grow"></span>
           <button class="btn" type="button" :disabled="imp.busy" @click="closeImport">Close</button>
-          <button class="btn btn-primary" type="button" :disabled="imp.busy || imp.checking || !imp.rows.length" @click="startImport">{{ imp.busy ? 'Importing…' : 'Import' }}</button>
+          <button class="btn btn-primary" type="button" :disabled="imp.busy || imp.checking || !imp.rows.length || !(freshCount || retryCount)" @click="startImport">{{ imp.busy ? 'Importing…' : freshCount ? `Import ${freshCount}` : retryCount ? 'Copy missing files' : 'Import' }}</button>
         </div>
       </div>
     </div>
@@ -214,15 +315,20 @@ import Paged from '@/components/Paged.vue';
 import SkeletonRows from '@/components/SkeletonRows.vue';
 import FileViewer from '@/components/FileViewer.vue';
 import { watchApplications, setStatus, saveNotes, checkImported, runImport, loadForm, loadEmailSettings, sendRejectEmail } from './applications.js';
-import { rejectMail, validEmail } from '@/lib/application-email.js';
+import { MAIL_LIMITS, rejectMail, validEmail } from '@/lib/application-email.js';
 import { STATUSES, FILE_KINDS, phoneKey, emailKey } from '@/lib/application-fields.js';
 import { DEFAULT_FORM, questions, isShown } from '@/lib/application-form.js';
+import { buildApplicationPdf, sectionsOf } from '@/lib/application-pdf.js';
+import { fetchFile } from '@/lib/drive.js';
 import { readFillout, repeatedIcs } from '@/lib/application-import.js';
 import { liveMixin } from '@/lib/use-live.js';
 import { friendlyError } from '@/lib/finance-data.js';
 import { askConfirm } from '@/lib/confirm.js';
 import { toast } from '@/lib/toast.js';
 import { useSession } from '@/stores/session.js';
+import { collection, doc, query, where } from 'firebase/firestore';
+import { db } from '@/lib/firebase.js';
+import LoadOlder from '@/components/LoadOlder.vue';
 
 const me = useSession();
 const toDate = t => (t?.toDate ? t.toDate() : null);
@@ -230,13 +336,18 @@ const monthKey = t => { const d = toDate(t); return d ? `${d.getFullYear()}-${St
 
 export default {
   mixins: [liveMixin],
-  components: { OptionPicker, Paged, SkeletonRows, FileViewer },
+  components: { LoadOlder, OptionPicker, Paged, SkeletonRows, FileViewer },
   data() {
     return { list: [], loading: true, loadErr: '', q: '', status: 'all', position: 'all', month: 'all', selId: '', notes: '', busy: false, actErr: '',
-      menu: false, forms: {}, openSec: {}, emailSettings: null, rej: null, rejReasons: ['Not suitable for the role', 'Does not meet the requirements', 'Salary expectation too high', 'Cannot start in time', 'No answer from the applicant', 'The applicant withdrew', 'The position is filled', 'Other'].map(v => ({ value: v, label: v })), imp: null, statuses: STATUSES, kinds: FILE_KINDS, form: DEFAULT_FORM };
+      settings: false, forms: {}, openSec: {}, emailSettings: null, rej: null, sentOpen: false, limits: MAIL_LIMITS, rejReasons: ['Not suitable for the role', 'Does not meet the requirements', 'Salary expectation too high', 'Cannot start in time', 'No answer from the applicant', 'The applicant withdrew', 'The position is filled', 'Other'].map(v => ({ value: v, label: v })), recentN: 200, hasOlder: false, olderBusy: false, older: {}, imp: null, prn: null, statuses: STATUSES, kinds: FILE_KINDS, form: DEFAULT_FORM };
   },
   computed: {
-    sel() { return this.list.find(a => a.id === this.selId) || null; },
+    // The loaded applications, plus older ones read for "Applied before" or a notification
+    pool() {
+      const have = new Set(this.list.map(a => a.id));
+      return [...this.list, ...Object.values(this.older).filter(a => !have.has(a.id))];
+    },
+    sel() { return this.pool.find(a => a.id === this.selId) || null; },
     shown() {
       const q = this.q.trim().toLowerCase(), digits = q.replace(/[^a-z0-9]/g, '');
       return this.list.filter(a => (this.status === 'all' || a.status === this.status)
@@ -246,7 +357,7 @@ export default {
           // phone and IC also match without spaces and dashes
           || (/\d/.test(digits) && [a.phone, a.ic].some(v => String(v || '').toLowerCase().replace(/[^a-z0-9]/g, '').includes(digits)))));
     },
-    statusOptions() { return [{ value: 'all', label: `All stages (${this.list.length})` }, ...Object.entries(STATUSES).map(([k, v]) => ({ value: k, label: `${v[0]} (${this.list.filter(a => a.status === k).length})` }))]; },
+    statusOptions() { return [{ value: 'all', label: `All stages (${this.list.length}${this.hasOlder ? '+' : ''})` }, ...Object.entries(STATUSES).map(([k, v]) => ({ value: k, label: `${v[0]} (${this.list.filter(a => a.status === k).length}${this.hasOlder ? '+' : ''})` }))]; },
     // The steps in order as a pipeline; Rejected stands apart at the bottom, in red
     setOptions() { return Object.entries(STATUSES).map(([k, v]) => ({ value: k, label: v[0], heading: k === 'new' ? 'Stages' : k === 'rejected' ? 'Closed' : '', divider: k === 'rejected', danger: k === 'rejected' })); },
     positionOptions() {
@@ -282,6 +393,10 @@ export default {
       return out;
     },
     // Can this application be sent a rejection email: it has an address and the email is not switched off
+    freshCount() { const i = this.imp; return i ? i.rows.filter(r => !i.done[r.filloutId]).length : 0; },
+    // Saved already, but a file did not copy: running the import again picks it up
+    retryCount() { const i = this.imp; return i ? i.rows.filter(r => i.done[r.filloutId]?.pending?.length).length : 0; },
+    pct() { const p = this.imp?.progress, all = p ? p.total + p.fileTotal : 0; return all ? Math.min(100, Math.round((p.saved + p.files + (p.failed || 0)) / all * 100)) : 0; },
     canEmail() { return !!this.sel && validEmail(this.sel.email) && this.emailSettings?.enabled !== false; },
     mailPreview() { return this.sel ? rejectMail(this.emailSettings, this.sel) : { subject: '', text: '' }; },
     initials() { return String(this.sel?.name || this.sel?.ref || '').split(/\s+/).filter(Boolean).slice(0, 2).map(w => w[0]).join('').toUpperCase(); },
@@ -297,12 +412,12 @@ export default {
       const types = ['ic', 'phone', 'email'], words = { ic: 'IC number', phone: 'phone number', email: 'email' };
       const keyOf = a => ({ ic: a.icKey || '', phone: phoneKey(a.phone), email: emailKey(a.email) });
       const by = { ic: new Map(), phone: new Map(), email: new Map() }, keys = new Map();
-      for (const a of this.list) {
+      for (const a of this.pool) {
         const k = keyOf(a); keys.set(a.id, k);
         for (const t of types) if (k[t]) { if (!by[t].has(k[t])) by[t].set(k[t], []); by[t].get(k[t]).push(a); }
       }
       const out = new Map();
-      for (const a of this.list) {
+      for (const a of this.pool) {
         const k = keys.get(a.id), found = new Map();
         for (const t of types) for (const o of (k[t] && by[t].get(k[t])) || []) {
           if (o.id === a.id) continue;
@@ -314,29 +429,33 @@ export default {
       return out;
     },
     // The questions the application was answered against (loaded when it is opened), grouped by step
-    sections() {
-      const a = this.sel, f = this.form;
-      if (!a) return [];
-      return f.steps.map(s => {
-        const qs = s.questions.filter(q => q.type !== 'info' && q.type !== 'file' && isShown(f, q, a));
-        return { id: s.id, title: s.title,
-          rows: qs.filter(q => q.type !== 'table').map(q => ({ id: q.id, label: q.label, value: this.valueOf(q, a) })),
-          tables: qs.filter(q => q.type === 'table').map(q => ({ id: q.id, label: q.label, columns: q.columns, rows: Array.isArray(a[q.id]) ? a[q.id] : [] })) };
-      }).filter(s => s.rows.length || s.tables.length);
-    }
+    sections() { return this.sel ? sectionsOf(this.form, this.sel) : []; }
   },
   mounted() {
     loadEmailSettings().then(v => { this.emailSettings = v; }).catch(() => {});   // only used for the preview; the server reads it itself
-    let first = true;
-    this.liveUse('list', watchApplications(rows => {
-      this.list = rows; this.loading = false; this.loadForms(rows);
-      if (!first) return;
-      first = false;
-      this.openFromQuery();
-    }, e => { this.loadErr = friendlyError(e, 'load the applications'); this.loading = false; }));
+    this.watchList();
   },
   watch: { '$route.query.id'() { this.openFromQuery(); } },   // a notification clicked while already on this page
   methods: {
+    watchList() {
+      const n = this.recentN;
+      this.liveUse('list', watchApplications(rows => {
+        this.list = rows; this.hasOlder = rows.length >= n; this.olderBusy = false; this.loading = false; this.loadForms(rows);
+        if (this.firstDone) return;
+        this.firstDone = true;
+        this.openFromQuery();
+      }, e => { this.loadErr = friendlyError(e, 'load the applications'); this.loading = false; this.olderBusy = false; }, n));
+    },
+    loadOlder(to) { this.recentN = to === 'all' ? 2000 : this.recentN + 200; this.olderBusy = true; this.stopLive('list'); this.watchList(); },
+    keepOlder(rows) { for (const r of rows) if (r) this.older[r.id] = r; this.loadForms(rows.filter(Boolean)); },
+    // Only part of the list is loaded: look up this person's earlier applications by IC, email and phone as typed
+    findEarlier(a) {
+      if (!this.hasOlder) return;
+      for (const field of ['icKey', 'email', 'phone']) {
+        const key = `m_${field}_${a[field]}`;
+        if (a[field] && !this.liveStops[key]) this.live(key, query(collection(db, 'applications'), where(field, '==', a[field])), rows => this.keepOlder(rows));
+      }
+    },
     // The questions of every version in the list, so a required file that never arrived can be flagged
     loadForms(rows) {
       for (const v of new Set(rows.filter(a => a.source === 'form').map(a => a.formVersion || 0))) {
@@ -350,7 +469,13 @@ export default {
       const have = new Set((a.files || []).map(x => x.kind));
       return questions(f).filter(q => q.type === 'file' && q.required && isShown(f, q, a) && !have.has(q.id)).map(q => q.label);
     },
-    openFromQuery() { const a = this.list.find(x => x.id === this.$route.query.id); if (a) this.open(a); },
+    openFromQuery() {
+      const id = this.$route.query.id, a = id && this.pool.find(x => x.id === id);
+      if (a) { this.open(a); return; }
+      if (!id || !this.hasOlder || this.liveStops['m_id_' + id]) return;
+      let done = false;   // open it once; later changes only update it
+      this.live('m_id_' + id, doc(db, 'applications', id), r => { if (!r) return; this.keepOlder([r]); if (!done) { done = true; this.open(r); } });
+    },
     positionKey(a) { return String(a.position || '').trim().toLowerCase(); },
     st(a) { return STATUSES[a.status] || STATUSES.new; },
     // Why an earlier application was rejected, for the notice on a new one ('' when it was not rejected)
@@ -369,24 +494,18 @@ export default {
     toggleSec(id) { this.openSec = { ...this.openSec, [id]: !this.isOpenSec(id) }; },
     toggleAll() { const on = !this.allOpen; this.openSec = Object.fromEntries(this.allSections.map(g => [g.id, on])); },
     open(a) {
+      this.prn = null;
+      this.findEarlier(a);
       this.openSec = {};
+      this.sentOpen = false;
       this.selId = a.id; this.notes = a.notes || ''; this.actErr = '';
       this.form = DEFAULT_FORM;
       loadForm(a.formVersion).then(f => { if (this.selId === a.id) this.form = f; }).catch(e => { this.actErr = friendlyError(e, 'load the questions of this application'); });
     },
-    valueOf(q, a) {
-      if (q.type === 'yesno') {
-        const m = a.medical?.[q.id] || {}, word = { yes: 'Yes', no: 'No', unclear: 'Unclear' }[m.answer] || '';
-        return m.raw && m.raw.toLowerCase() !== m.answer ? `${word} (typed: ${m.raw})` : word;
-      }
-      if (q.type === 'check') return a.declarations?.[q.id] ? 'Agreed' : 'Not ticked';
-      if (q.type === 'multi') return (Array.isArray(a[q.id]) ? a[q.id] : []).join(', ');
-      return String(a[q.id] ?? '');
-    },
     kindLabel(k) { return questions(this.form).find(q => q.id === k)?.label || FILE_KINDS[k] || k; },
     async close() {
       if (this.sel && this.notes !== (this.sel.notes || '') && !await askConfirm({ title: 'Discard your notes?', message: 'The notes you typed are not saved.', confirmText: 'Discard', danger: true })) return;
-      this.selId = '';
+      this.selId = ''; this.prn = null;
     },
     // A step is clicked: forward moves go straight through, a step back asks first
     async pickStage(key) {
@@ -396,20 +515,60 @@ export default {
         && !await askConfirm({ title: `Move back to ${STATUSES[key][0]}?`, message: `${a.ref} is at ${STATUSES[a.status][0]} now.`, confirmText: 'Move back' })) return;
       return this.pickStatus(key);
     },
-    // Reject opens a small form: a reason from the list, and a note (needed when the reason is Other)
-    // The email is ticked for applications from the form; imported ones start unticked, so old applicants do not get a surprise
-    reject() { if (this.sel) this.rej = { reason: '', note: '', err: '', email: this.canEmail && this.sel.source === 'form' }; },
-    async confirmReject() {
+    // Reject is two steps (23 Dec 2026): the reason and note, then the email. Nothing is saved before the last button.
+    reject() { if (this.sel) this.rej = { step: 1, reason: '', note: '', err: '', edit: false, subject: '', body: '', busy: false }; },
+    rejProblem() {
       const r = this.rej;
-      if (!r.reason) { r.err = 'Pick a reason.'; return; }
-      if (r.reason === 'Other' && !r.note.trim()) { r.err = 'Write the reason in the note.'; return; }
+      if (!r.reason) return 'Pick a reason.';
+      return r.reason === 'Other' && !r.note.trim() ? 'Write the reason in the note.' : '';
+    },
+    rejStep(n) {
+      if (n === 2 && (this.rej.err = this.rejProblem())) return;
+      this.rej.step = n;
+      this.$nextTick(() => { if (this.$refs.rjBack) this.$refs.rjBack.scrollTop = 0; });
+    },
+    // The email for this applicant only: starts as the filled template and is never saved back to it
+    rejEdit() { const m = this.mailPreview; Object.assign(this.rej, { edit: true, subject: m.subject, body: m.text }); },
+    rejChanged() { const r = this.rej, m = this.mailPreview; return !!r && r.edit && (r.subject !== m.subject || r.body !== m.text); },
+    rejTyped() { if (this.rej.step === 2) this.rej.err = ''; },
+    async rejReset() {
+      if (this.rejChanged() && !await askConfirm({ title: 'Go back to the template?', message: 'Your changes to this email are dropped.', confirmText: 'Reset', danger: true })) return;
+      if (this.rej) this.rej.edit = false;
+    },
+    async rejClose() {
+      const r = this.rej;
+      if (!r || r.busy) return;
+      if (this.rejChanged() && !await askConfirm({ title: 'Discard your changes?', message: 'The email you edited is not saved.', confirmText: 'Discard', danger: true })) return;
       this.rej = null;
-      const a = this.sel;
-      const ok = await this.pickStatus('rejected', { reason: r.reason, reasonNote: r.note.trim() });
-      if (ok && r.email && a) {
-        try { await sendRejectEmail(a.id); toast.ok('Rejection email sent'); }
-        catch (e) { this.actErr = `${a.ref} is rejected. ${e.message}`; }
-      }
+    },
+    // The edited email, or nothing for the template
+    rejMail() { const r = this.rej; return r.edit ? { subject: r.subject.trim(), text: r.body.trim() } : undefined; },
+    rejMailProblem() { const m = this.rejMail(); return m && (!m.subject || !m.text) ? 'The email needs a subject and a message.' : ''; },
+    async confirmReject(send) {
+      const r = this.rej;
+      if (!r || r.busy || (r.err = this.rejProblem() || (send ? this.rejMailProblem() : ''))) return;
+      const a = this.sel, extra = { reason: r.reason, reasonNote: r.note.trim() };
+      if (!send) { this.rej = null; await this.pickStatus('rejected', extra); return; }
+      // the popup stays open until the email has gone, so an edited message is not lost
+      r.busy = true;
+      if (!await this.pickStatus('rejected', extra)) { this.rej = null; return; }
+      await this.sendMail(a);
+    },
+    sendAgain() {
+      const r = this.rej;
+      if (!r || r.busy) return;
+      const problem = this.rejMailProblem();
+      if (problem) { r.err = problem; return; }
+      r.busy = true;
+      return this.sendMail(this.sel);
+    },
+    async sendMail(a) {
+      const r = this.rej;
+      try {
+        const out = await sendRejectEmail(a.id, this.rejMail());
+        toast.ok(out?.already ? 'The email had already been sent' : 'Rejection email sent');
+        this.rej = null;
+      } catch (e) { Object.assign(r, { step: 3, busy: false, err: e.message }); }
     },
     // Back to the step it was at before it was rejected
     reopen() {
@@ -434,24 +593,84 @@ export default {
       this.busy = false;
     },
     view(f) { this.$refs.viewer.open({ id: f.id, name: f.name, kind: 'applications', download: true }); },
-    closeMenu() { this.menu = false; },
-    goTo(path) { this.menu = false; this.$router.push(path); },
+    goTo(path) { this.settings = false; this.$router.push(path); },
     async copyLink() {
       const url = location.origin + '/apply';
       try { await navigator.clipboard.writeText(url); toast.ok('Form link copied'); } catch { toast.info(url); }
     },
 
-    openImport() { this.imp = { rows: [], done: {}, summary: '', progress: null, finished: '', error: '', checking: false, busy: false }; },
-    closeImport() { if (!this.imp?.busy) this.imp = null; },
-    async pickCsv(e) {
-      const file = e.target.files[0], imp = this.imp;
-      if (!file) return;
-      Object.assign(imp, { rows: [], summary: '', progress: null, finished: '', error: '', checking: true });
+    askPrint() { this.prn = { hr: false, busy: false, step: '', err: '' }; },
+    closePrint() { this.prn = null; },   // a PDF still being made is dropped
+    async makePdf() {
+      const prn = this.prn, a = this.sel;
+      if (!a || prn.busy) return;
+      const gone = () => this.prn !== prn;
+      Object.assign(prn, { busy: true, err: '', step: 'Loading the questions…' });
       try {
+        // strict: with the wrong questions, answers could be missing from the page without anyone noticing
+        const form = await loadForm(a.formVersion, true);
+        // Three files at a time; files[] keeps the order they were sent in
+        const all = a.files || [], files = new Array(all.length);
+        let next = 0, got = 0;
+        const count = () => { prn.step = `Getting files: ${got} of ${all.length}…`; };
+        const worker = async () => {
+          while (next < all.length && !gone()) {
+            const i = next++, f = all[i];
+            const item = { label: questions(form).find(q => q.id === f.kind)?.label || FILE_KINDS[f.kind] || f.kind, name: f.name, bytes: null, problem: '' };
+            if (!f.id) item.problem = 'It has not been copied from Fillout yet.';
+            else try { item.bytes = new Uint8Array(await (await fetchFile('applications', f.id)).arrayBuffer()); }
+            catch (e) { item.problem = `It could not be fetched (${e.message}).`; }
+            files[i] = item;
+            got++; count();
+          }
+        };
+        if (all.length) count();
+        await Promise.all([worker(), worker(), worker()]);
+        if (gone()) return;
+        prn.step = 'Making the PDF…';
+        const { bytes, skipped, locked } = await buildApplicationPdf(this.printData(a, form, files, prn.hr));
+        if (gone()) return;
+        this.prn = null;
+        if (locked.length) await askConfirm({ title: 'Password protected file', alertOnly: true, confirmText: 'OK', lines: locked,
+          message: `${locked.length === 1 ? 'This file is password protected and' : 'These files are password protected and'} won't be printed. Open ${locked.length === 1 ? 'it' : 'them'} from the application to print separately.` });
+        this.$refs.viewer.openLocal(new Blob([bytes], { type: 'application/pdf' }), `Application ${a.ref} ${a.name || ''}`.replace(/[\\/:*?"<>|]/g, '').trim() + '.pdf');
+        if (skipped.length) toast.info(`Not in the PDF, open separately: ${skipped.join(', ')}`);
+      } catch (e) {
+        console.error('[application pdf]', e);
+        if (gone()) return;
+        Object.assign(prn, { busy: false, err: e.plain ? e.message : friendlyError(e, 'make the PDF') });
+      }
+    },
+    printData(a, form, files, withHr) {
+      const history = a.history || [], at = [...history].reverse().find(x => x.status === a.status);
+      const reason = h => [h.reason, h.reasonNote].filter(Boolean).join(': ');
+      return {
+        title: form.title, ref: a.ref, received: this.day(a.receivedAt), source: a.source === 'fillout' ? 'from Fillout' : 'online form',
+        name: a.name || '', position: a.position || '', stage: this.st(a)[0], stageDate: this.day(at?.at || a.receivedAt),
+        sections: sectionsOf(form, a), files, notUploaded: this.missing(a),
+        hr: withHr ? {
+          history: history.map(h => ({ date: this.when(h.at), stage: (STATUSES[h.status] || [h.status])[0], by: h.byName || 'someone', reason: reason(h) })),
+          notes: a.notes || '',
+          before: (this.matches.get(a.id) || []).map(o => [`${o.app.ref}, ${this.day(o.app.receivedAt)}, ${this.st(o.app)[0]} (same ${o.why.join(' and ')}).`,
+            this.rejection(o.app) && `Rejected: ${this.rejection(o.app)}.`, o.app.notes && `HR notes: ${o.app.notes}`].filter(Boolean).join(' '))
+        } : null
+      };
+    },
+
+    openImport() { this.imp = { rows: [], done: {}, name: '', counts: null, over: false, progress: null, finished: '', error: '', checking: false, busy: false }; },
+    closeImport() { if (!this.imp?.busy) this.imp = null; },
+    pickCsv(e) { const file = e.target.files[0]; e.target.value = ''; this.readCsv(file); },
+    dropCsv(e) { this.imp.over = false; this.readCsv(e.dataTransfer.files[0]); },
+    async readCsv(file) {
+      const imp = this.imp;
+      if (!file || imp.checking || imp.busy) return;
+      Object.assign(imp, { rows: [], name: file.name, counts: null, progress: null, finished: '', error: '', checking: true });
+      try {
+        if (!/\.csv$/i.test(file.name)) throw new Error('Pick a CSV file.');
         const rows = readFillout(await file.text());
         imp.done = await checkImported(rows);
         imp.rows = rows;
-        imp.summary = `${rows.length} found, ${repeatedIcs(rows)} IC numbers appear twice or more, ${Object.keys(imp.done).length} already imported`;
+        imp.counts = { found: rows.length, repeated: repeatedIcs(rows), done: Object.keys(imp.done).length };
       } catch (err) { imp.error = err.message; }
       imp.checking = false;
     },
@@ -467,6 +686,7 @@ export default {
         imp.finished = p.failed ? `Finished. ${p.failed} files could not be copied (${p.lastError}). Pick the file again to retry them.` : 'Finished. Everything was imported.';
         imp.rows = [];
       } catch (err) { imp.error = `${err.message} Pick the file again to carry on where it stopped.`; imp.rows = []; }
+      imp.counts = null; imp.progress = null;
       window.removeEventListener('beforeunload', stay);
       imp.busy = false;
     }
@@ -480,20 +700,76 @@ export default {
 .search-box svg { position: absolute; left: 0.75rem; top: 50%; transform: translateY(-50%); color: var(--muted); pointer-events: none; }
 .search-box .input { width: 100%; padding-left: 2.25rem; }
 .ap-head-btns { display: flex; gap: 0.5rem; flex-wrap: wrap; align-items: center; }
-.ap-menu { position: relative; }
-.ap-caret { font-size: 0.75rem; margin-left: 0.125rem; }
-.ap-menu-pop { position: absolute; right: 0; top: calc(100% + 6px); z-index: 20; min-width: 12.5rem; margin: 0; padding: 0.375rem; list-style: none; background: var(--surface); border: 1px solid var(--border); border-radius: 0.75rem; box-shadow: 0 12px 32px -12px rgba(20, 26, 36, 0.28); }
-.ap-menu-pop button { width: 100%; text-align: left; border: 0; background: transparent; font: inherit; font-size: 0.875rem; font-weight: 500; color: var(--text); padding: 0.5625rem 0.75rem; border-radius: 0.5rem; cursor: pointer; }
-.ap-menu-pop button:hover, .ap-menu-pop button:focus-visible { background: var(--accent-soft); color: var(--accent); outline: none; }
+.ap-set { max-width: 480px; width: calc(100% - 32px); }
+.ap-set-head { display: flex; justify-content: space-between; align-items: center; margin-bottom: 12px; }
+.ap-set-head h2 { margin: 0; }
+.ap-set-row { display: flex; justify-content: space-between; align-items: center; gap: 12px; width: 100%; text-align: left; border: 1px solid var(--border); background: var(--surface); color: var(--text); border-radius: 12px; padding: 12px 14px; margin-top: 8px; font: inherit; cursor: pointer; }
+.ap-set-row b { display: block; font-weight: 600; } .ap-set-row small { color: var(--muted); font-size: 0.8125rem; }
+.ap-set-row:hover, .ap-set-row:focus-visible { border-color: var(--accent); background: var(--accent-soft); outline: none; }
+/* Import from Fillout */
+.ap-imp { max-width: 540px; width: calc(100% - 32px); }
+.ap-imp-sub { color: var(--muted); font-size: 0.8125rem; margin: -4px 0 14px; line-height: 1.5; }
+.ap-drop { position: relative; display: flex; flex-direction: column; align-items: center; gap: 2px; text-align: center; border: 2px dashed var(--border); border-radius: 14px; padding: 26px; cursor: pointer; }
+.ap-drop:hover, .ap-drop.over, .ap-drop:focus-within { border-color: var(--accent); background: var(--accent-soft); }
+.ap-drop > * { pointer-events: none; }
+.ap-drop-in { position: absolute; width: 1px; height: 1px; opacity: 0; }
+.ap-drop-ic { width: 46px; height: 46px; border-radius: 50%; background: var(--accent-soft); color: var(--accent); display: inline-flex; align-items: center; justify-content: center; margin-bottom: 8px; }
+.ap-drop small { color: var(--muted); font-size: 0.8125rem; } .ap-drop small span { color: var(--accent); font-weight: 600; }
+.ap-file { display: flex; align-items: center; gap: 12px; border: 1px solid var(--border); border-radius: 12px; padding: 10px 14px; }
+.ap-file > div { min-width: 0; flex: 1; } .ap-file b { display: block; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; } .ap-file small { color: var(--muted); }
+.ap-file-tag { background: #e6f4ea; color: #1c7a45; font-weight: 700; font-size: 0.6875rem; border-radius: 8px; padding: 10px 8px; }
+.ap-counts { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 10px; margin-top: 10px; }
+.ap-counts > div { background: var(--surface-2, #f5f6f8); border-radius: 12px; padding: 10px 14px; } .ap-counts b { display: block; font-size: 1.25rem; } .ap-counts small { color: var(--muted); font-size: 0.75rem; }
+.ap-bar { height: 8px; background: var(--surface-2, #eef0f3); border-radius: 99px; overflow: hidden; margin: 14px 0 8px; } .ap-bar i { display: block; height: 100%; background: var(--accent); transition: width .3s; }
+.ap-grow { flex: 1; }
 /* A flex parent shrinks a modal to its smallest content, so the width is set outright */
 .ap-rej { max-width: 28rem; }
-.ap-mailopt { margin: 0.25rem 0 0.75rem; padding: 0.625rem 0.75rem; border: 1px solid var(--border); border-radius: 0.75rem; }
+.ap-print { border-color: var(--accent); color: var(--accent); }
 .ap-chk { display: flex; gap: 0.5rem; align-items: center; font-size: 0.875rem; font-weight: 600; }
-.ap-mailopt .help { margin: 0.25rem 0 0; }
-.ap-mailopt summary { cursor: pointer; font-size: 0.8125rem; color: var(--accent); font-weight: 600; margin-top: 0.375rem; }
-.ap-mailprev { margin-top: 0.5rem; padding: 0.625rem 0.75rem; background: var(--bg); border-radius: 0.625rem; font-size: 0.8125rem; max-height: 14rem; overflow: auto; }
-.ap-mailcard { display: block; max-width: 100%; height: auto; margin-bottom: 0.375rem; }
-.ap-mailprev pre { margin: 0.375rem 0; white-space: pre-wrap; overflow-wrap: anywhere; font: inherit; line-height: 1.5; }
+/* Reject popup, two steps: the rejection, then the email on its own */
+.ap-rej.ap-rj { width: min(27.5rem, 100%); max-width: 27.5rem; }
+.ap-rej.ap-rj.wide { width: min(37.5rem, 100%); max-width: 37.5rem; }
+.ap-rj-head h2 { margin: 0; }
+.ap-rj-head .help { margin: 0.25rem 0 0; }
+.ap-rj-steps { display: flex; gap: 0.375rem; margin-top: 0.75rem; }
+.ap-rj-steps i { flex: 1; height: 0.25rem; border-radius: 99px; background: var(--border); }
+.ap-rj-steps i.on { background: var(--accent); }
+.ap-rj-form { display: flex; flex-direction: column; gap: 1rem; min-width: 0; margin-top: 1rem; }
+.ap-rj-form .field, .ap-rj-form .help { margin: 0; }
+.ap-rj-who { display: flex; align-items: center; gap: 0.75rem; padding: 0.75rem; border-radius: 0.75rem; background: var(--bg); }
+.ap-rj-who > div { display: grid; min-width: 0; overflow-wrap: anywhere; }
+.ap-rj-who small { color: var(--muted); font-size: 0.75rem; }
+.ap-rj-note label span { color: var(--muted); font-weight: 400; }
+.ap-rj-note textarea { width: 100%; height: 6rem; padding-top: 0.5rem; resize: vertical; }
+.ap-rj-mail { min-width: 0; margin-top: 1rem; padding: 0.875rem; border-radius: 0.75rem; background: var(--bg); }
+.ap-rj-bar { display: flex; justify-content: space-between; align-items: center; flex-wrap: wrap; gap: 0.5rem; font-size: 0.8125rem; font-weight: 600; }
+.ap-rj-only { color: var(--muted); font-weight: 400; }
+.ap-rj-mail .field { margin: 0.625rem 0 0; }
+.ap-rj-mail .field .input { width: 100%; }
+.ap-rj-mail .help { margin: 0.5rem 0 0; }
+.ap-rj-text { height: 20rem; padding-top: 0.5rem; line-height: 1.55; resize: vertical; }
+.ap-sent .ap-rj-letter { margin: 0; }
+.ap-sentbtn { display: block; margin: 0.25rem auto 0; padding: 0.125rem 0.25rem; border: 0; background: transparent; font: inherit; font-size: 0.75rem; font-weight: 600; color: var(--accent); text-decoration: underline; cursor: pointer; }
+.ap-rj-letter { margin-top: 0.625rem; background: var(--surface); border: 1px solid var(--border); border-radius: 0.75rem; overflow-wrap: anywhere; }
+.ap-rj-letter dl { display: grid; grid-template-columns: 4rem minmax(0, 1fr); gap: 0.25rem 0.5rem; margin: 0; padding: 0.75rem 1rem; border-bottom: 1px solid var(--border); font-size: 0.8125rem; }
+.ap-rj-letter dt { color: var(--muted); }
+.ap-rj-letter dd { margin: 0; }
+.ap-rj-body { padding: 1rem; font-family: Arial, Helvetica, sans-serif; font-size: 0.875rem; line-height: 1.6; }
+.ap-rj-body p { margin: 0; white-space: pre-wrap; }
+.ap-rj-body img { display: block; width: 100%; max-width: 30rem; height: auto; margin-top: 1.25rem; }
+.ap-rj-err { margin: 0.75rem 0 0; }
+.ap-rj .ap-rj-backbtn { margin-right: auto; }
+@media (min-width: 601px) {
+  /* no gap under the stuck buttons, or the message shows through below them */
+  .ap-rj-back { padding-bottom: 0; }
+  .ap-rej.ap-rj { padding: 0; margin-bottom: 1rem; }
+  .ap-rj-head { padding: 1.25rem 1.5rem 1rem; border-bottom: 1px solid var(--border); }
+  .ap-rj-form { padding: 1.25rem 1.5rem; margin: 0; }
+  .ap-rj-mail { padding: 1rem 1.5rem 1.25rem; margin: 0; border-radius: 0; }
+  .ap-rj-err { margin: 0.75rem 1.5rem 0; }
+  /* a long message scrolls the popup; the buttons stay in view */
+  .ap-rj .modal-foot { position: sticky; bottom: 0; margin: 0; padding: 0.875rem 1.5rem; flex-wrap: wrap; background: var(--surface); border-top: 1px solid var(--border); border-radius: 0 0 0.875rem 0.875rem; }
+}
 /* the reason drop-down fills the popup, and its list is as wide as the box */
 .ap-rej :deep(.op) { display: block; }
 .ap-rej :deep(.op-btn) { width: 100%; }
@@ -567,6 +843,7 @@ export default {
 .ap-card h3 { margin: 0 0 0.5rem; font-size: 0.9375rem; }
 .ap-card h4 { margin: 0.75rem 0 0.375rem; font-size: 0.8125rem; color: var(--text-2); }
 .ap-val { overflow-wrap: anywhere; white-space: pre-wrap; }
+.ap-val.short { flex: none; white-space: nowrap; }   /* or a long question squeezes Yes / No onto two lines */
 .ap-scroll { overflow-x: auto; border: 1px solid var(--border); border-radius: 0.625rem; }
 .ap-table { width: 100%; min-width: 34rem; border-collapse: collapse; font-size: 0.8125rem; }
 .ap-table th, .ap-table td { text-align: left; padding: 0.375rem 0.5rem; border-bottom: 1px solid var(--line); vertical-align: top; }

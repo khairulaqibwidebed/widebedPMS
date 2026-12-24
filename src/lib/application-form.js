@@ -103,7 +103,7 @@ export function isShown(form, q, a, all = false) {
   const ref = questions(form).find(x => x.id === q.showIf.id);
   if (!ref) return true;
   const v = answerOf(a, ref);
-  return Array.isArray(v) ? v.includes(q.showIf.value) : String(v).toLowerCase() === q.showIf.value.toLowerCase();
+  return Array.isArray(v) ? v.some(x => String(x).toLowerCase() === q.showIf.value.toLowerCase()) : String(v).toLowerCase() === q.showIf.value.toLowerCase();
 }
 
 const text = (v, max) => String(v ?? '').trim().slice(0, max);
@@ -130,6 +130,22 @@ export function cleanAnswers(form, a = {}, opts = {}) {
   const em = questions(form).find(q => q.type === 'email');
   if (em && em.id !== 'email' && out.email === undefined) out.email = out[em.id];   // "Applied before" and the HR page read it from here
   out.icKey = icKey(out.ic);
+  return out;
+}
+
+// Every answer in capitals before it is saved (22 Dec 2026), after problems() has checked the choices against the list.
+// Email addresses stay as typed: "Applied before" looks them up exactly. caps: true tells the screen and PDF to do Yes / No too.
+export function capsAnswers(form, answers) {
+  const up = v => (typeof v === 'string' ? v.toUpperCase() : v);
+  const out = { ...answers, medical: {}, caps: true };
+  for (const [id, m] of Object.entries(answers.medical || {})) out.medical[id] = { ...m, raw: up(m.raw) };
+  for (const q of questions(form)) {
+    if (!(q.id in out) || q.type === 'email') continue;
+    const v = out[q.id];
+    if (q.type === 'table') out[q.id] = v.map(r => Object.fromEntries(Object.entries(r).map(([k, x]) => [k, up(x)])));
+    else out[q.id] = Array.isArray(v) ? v.map(up) : up(v);
+    if (q.role) out[q.role] = out[q.id];
+  }
   return out;
 }
 

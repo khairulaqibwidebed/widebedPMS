@@ -8,6 +8,7 @@ import { collection, doc, getDoc, getDocs, query, where, orderBy, limit, getCoun
 import { dayOffset } from './format.js';
 import { scoped, scopedOrBlank, getScoped, mine } from './property-scope.js';
 import { STAGES, withIds } from '@/pages/Playbook/onboarding-stages.js';
+import { staffSnap } from '@/lib/staff-list.js';
 
 const ms = t => (t?.toMillis ? t.toMillis() : t?.toDate ? t.toDate().getTime() : 0);
 const rows = snap => snap.docs.map(d => ({ id: d.id, ...d.data() }));
@@ -91,7 +92,7 @@ function weekStart() {
 export async function loadIT(uid) {
   const [tickets, usersSnap, uploads, auditSnap] = await Promise.all([
     loadMyTickets('it', uid, { tagOnly: true }),
-    getDocs(collection(db, 'users')),
+    staffSnap(),
     loadUploads(5),
     // Index: auditLog role ASC, at DESC (fb/indexes_dash.json).
     getDocs(query(collection(db, 'auditLog'), where('role', '==', 'it'), orderBy('at', 'desc'), limit(10)))
@@ -117,17 +118,17 @@ const SOP_KEYS = [['attendance', 'Attendance SOP', '/HR/sops/attendance'], ['adv
   ['allowance', 'Allowance SOP', '/HR/sops/allowance'], ['socso', 'Claim SOCSO', '/HR/sops/socso']];
 export async function loadHR() {
   const cs = collection(db, 'complaints');
-  const [staffSnap, dirSnap, sopSnaps, progSnap, usersSnap, playbook] = await Promise.all([
+  const [complaintSnap, dirSnap, sopSnaps, progSnap, usersSnap, playbook] = await Promise.all([
     getDocs(query(cs, where('kind', '==', 'staff'))),
     // Only the Director complaints this HR person sent (Draft 0.38, 5 Nov 2026)
     getDocs(query(cs, where('kind', '==', 'director'), where('fromId', '==', auth.currentUser?.uid || '-'))),
     Promise.all(SOP_KEYS.map(([k]) => getDoc(doc(db, 'sops', k)))),
     getDocs(collection(db, 'onboardingProgress')),
-    getDocs(collection(db, 'users')),
+    staffSnap(),
     getDoc(doc(db, 'playbook', 'onboarding'))
   ]);
   const byNewest = (a, b) => ms(b.createdAt) - ms(a.createdAt) || (b.ref || '').localeCompare(a.ref || '');
-  const staff = rows(staffSnap).sort(byNewest), director = rows(dirSnap).sort(byNewest);
+  const staff = rows(complaintSnap).sort(byNewest), director = rows(dirSnap).sort(byNewest);
   // Subject only (private/main, HR and Directors). The sender's name is never read into the dashboard.
   const subjectOf = async c => { const p = await getDoc(doc(db, 'complaints', c.id, 'private', 'main')); return p.exists() ? p.data().subject || '' : ''; };
   const recentStaff = staff.slice(0, 5), recentDir = director.slice(0, 5);

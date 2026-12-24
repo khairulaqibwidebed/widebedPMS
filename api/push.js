@@ -113,6 +113,8 @@ export default async function handler(req, res) {
     const id = String(body.id || '');
     if (!/^[A-Za-z0-9]{10,40}$/.test(id)) throw new HttpError(400, 'Bad request.');
     const uid = await caller(req), key = adminKey(), tok = await googleToken(key);
+    const me = await getDoc(key, tok, `users/${uid}`);
+    if (!me || me.active === false || !me.role || me.role === 'ai') throw new HttpError(403, 'Only current staff can send notifications.');
 
     const n = await getDoc(key, tok, `notifications/${id}`);
     if (!n) throw new HttpError(404, 'Notification not found.');

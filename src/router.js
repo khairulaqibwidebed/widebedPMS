@@ -20,6 +20,8 @@ const ticked = (path, load, label, perm, extra = {}) => page(path, load, label, 
 
 const routes = [
   { path: '/', component: () => import('./pages/Login.vue'), meta: { public: true, title: 'Sign in' } },
+  // 23 Dec 2026: the link in a staff password email (api/password.js)
+  { path: '/set-password', component: () => import('./pages/SetPassword.vue'), meta: { public: true, title: 'Set your password' } },
 
   // Every role has a Dashboard: Director and Finance their own page, the others RoleDashboard (DashboardHome picks).
   page('/Dashboard', () => import('./pages/Dashboard/DashboardHome.vue'), 'Dashboard', ALL),
@@ -71,7 +73,7 @@ const routes = [
   { path: '/Operations/sales-leads', redirect: to => ({ path: '/Operations/offline-inquiries', query: to.query }) },
   // One address per form (tabs); the old /Operations/booking-forms opens the Utility tab. The old Reservation address goes to New booking.
   { path: '/Operations/booking-forms/reservation', redirect: to => ({ path: '/Portfolio/bookings/new', query: to.query }) },
-  ticked('/Operations/booking-forms/:form(utility|property)?', () => import('./pages/Operations/BookingForms.vue'), 'Utility Forms', 'bookingForms', { viewKey: 'utility-forms' }),
+  ticked('/Operations/booking-forms/:form(utility|property|bills)?', () => import('./pages/Operations/BookingForms.vue'), 'Utility Forms', 'bookingForms', { viewKey: 'utility-forms' }),
 
   // Owner Leads (13 Nov 2026: one page). Nothing open = every owner lead as a table or cards; one listing stage by stage:
   // /Procurement/listing-flow/new, /Procurement/listing-flow/NL-0001, /Procurement/listing-flow/NL-0001/payment.

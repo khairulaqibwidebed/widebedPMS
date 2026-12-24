@@ -27,6 +27,12 @@ export const PAGES = [
   // 2 Dec 2026 (Khairul): delete a payment for good (was Directors only). No role has it to start; also needs Offline Payments Full.
   // KEEP IN STEP WITH offlinePayments/{id} allow delete in firestore.rules (Draft 1.30).
   { key: 'offlinePayDelete', label: 'Delete payments',               group: 'Portfolio',   to: [], viewOnly: true, sub: true, subOf: 'Offline Payments' },
+  // 22 Dec 2026 (Khairul): Offline Payments > Settings > Payment methods (was Directors only). No role has it to start; also needs
+  // Offline Payments Full. KEEP IN STEP WITH config/paymentMethods in firestore.rules (Draft 1.74).
+  { key: 'payMethods',       label: 'Payment methods',               group: 'Portfolio',   to: [], viewOnly: true, sub: true, subOf: 'Offline Payments' },
+  // 23 Dec 2026 (Khairul): Offline Payments > Settings > Receipt templates. No role has it to start; also needs Offline
+  // Payments Full. KEEP IN STEP WITH receiptTemplates in firestore.rules (Draft 1.77).
+  { key: 'receiptTpl',       label: 'Receipt templates',             group: 'Portfolio',   to: [], viewOnly: true, sub: true, subOf: 'Offline Payments' },
   { key: 'bulkUpload',       label: 'Bulk Upload',                   group: 'Portfolio',   to: ['/Portfolio/bulk-upload'] },
   // 20 Nov 2026 (Khairul): end a stay early (Portfolio > Bookings > open a booking > Early termination). No page of its own.
   { key: 'earlyTermination', label: 'Early termination (end a stay early)', group: 'Portfolio', to: [], editOnly: true },
@@ -89,12 +95,14 @@ export const PAGES = [
 export const ROW_HELP = {
   performance: 'Quarters and Final Approval. Everyone still sees their own results without this.',
   owners: 'Base: names and contact. Full: add and edit owners.',
-  ownerCreds: 'See IC, date of birth, address and bank details. With Owners Full, change them.',
+  ownerCreds: 'See IC, date of birth, address and bank details. With Owners Full, change them and the owner\'s email.',
   ownerPayouts: 'The owner\'s units, carried forward and payout history.',
   portfolio: 'Base: see properties and units. Full: change them and open Fees & Rates.',
   bookings: 'Base: stay dates, deposit and payments. Full: change them and see guest details.',
   offlinePayments: 'Full also lets them change the finance data.',
   offlinePayDelete: 'Remove a payment for good. Needs Offline Payments Full too.',
+  payMethods: 'Add, remove and reorder the payment methods. Needs Offline Payments Full too.',
+  receiptTpl: 'Upload and arrange PDF receipt templates. Needs Offline Payments Full too.',
   earlyTermination: 'End a booking early and record the deposit refund. Needs Bookings too. Only Directors can undo it.',
   bookingSettings: 'The gear on Bookings: invoice header, default T&Cs and bank details.',
   tenantPortal: 'How many days before check-in and after check-out tenants can sign in to the tenant portal.',
@@ -114,7 +122,7 @@ export const ACCESS_ROWS = PAGES.filter(p => !p.aiOnly).map(p => ({ id: p.key, l
 // Left out for the AI: payments and finance (Khairul 17 Nov 2026: not needed), people's work or personal records, and
 // pages that would let it act (forms, uploads). The rules accept only AI_VIEW_PERMS on roles/ai.
 const AI_SKIP = ['agreements', 'renewals', 'ownerCreds', 'ownerPayouts', 'agents', 'bookingForms', 'bulkUpload', 'offlineInquiries', 'agreementSetup', 'performance', 'driveFolders',
-  'offlinePayments', 'offlinePayDelete', 'ezeeUpload', 'expenses', 'monthEnd', 'invoices', 'reports', 'inventory', 'tenantRequests', 'qcInspection'];   // inventory: 30 Nov 2026 (not in aiViewPerms)
+  'offlinePayments', 'offlinePayDelete', 'payMethods', 'receiptTpl', 'ezeeUpload', 'expenses', 'monthEnd', 'invoices', 'reports', 'inventory', 'tenantRequests', 'qcInspection'];   // inventory: 30 Nov 2026 (not in aiViewPerms)
 const aiPage = p => !p.editOnly && !AI_SKIP.includes(p.key);
 export const AI_ROWS = PAGES.filter(aiPage).map(p => ({ id: p.key, label: p.label, group: p.group, keys: [p.key], ai: true }));
 export const AI_GROUP_NOTES = {
@@ -237,7 +245,7 @@ export function permsOf(me) {
 // Directors (view only for Branch Directors, may change later). KEEP IN STEP WITH bdDenied() in firestore.rules.
 export const BRANCH_DIRECTOR = 'branchDirector';
 export const DIRECTOR_ROLES = ['director', BRANCH_DIRECTOR];
-export const BD_DENIED = ['bookingSettings.edit', 'agreementSetup.view', 'whatsNew.edit', 'playbook.edit', 'sops.edit', 'tenantPortal.edit'];   // tenantPortal: 2 Dec 2026 (screen and Owner Portal server only, not in bdDenied() in the rules)
+export const BD_DENIED = ['bookingSettings.edit', 'agreementSetup.view', 'whatsNew.edit', 'playbook.edit', 'sops.edit', 'tenantPortal.edit', 'payMethods.view', 'receiptTpl.view'];   // tenantPortal: 2 Dec 2026 (screen and Owner Portal server only, not in bdDenied() in the rules)
 // dirLike: Director or Branch Director (Director powers; what they see is limited by lib/property-scope.js).
 // isTopDirector: the real Director only (Roles, company-wide settings, making Directors, every branch).
 export const dirLike = me => !!me && DIRECTOR_ROLES.includes(me.role);

@@ -156,7 +156,6 @@ export function billMailLink(bill, place, tenant) {
 // 24 Nov 2026: one line of an offline payment (OfflinePayments.vue, components/PaymentLines.vue)
 export const newPayLine = (type = 'rental', x = {}) => ({ id: Math.random().toString(36).slice(2, 9), type, amount: Number(x.amount) > 0 ? r2(x.amount).toFixed(2) : '', forMonth: x.forMonth || '', note: x.note || '' });
 export const PILL = { unpaid: 'red', partly: 'amber', paid: 'green' };
-export const PAY_MODES = ['Bank transfer', 'Cash', 'Card', 'Online banking / QR', 'Cheque', 'Other'];
 
 // ---------- the Utilities part of an offline payment (OfflinePayments.vue, components/UtilityPart.vue) ----------
 // u = { bills, ticks: { billId: true }, amount, touched, was: { billId: amount this payment already pays }, add: { on, id, <kind>, <kind>From, <kind>To, driveFolder } }

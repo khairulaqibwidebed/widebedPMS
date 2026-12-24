@@ -5,6 +5,7 @@
 // If HR changes the Word file: save it as PDF over that file, then check the positions in AT below still sit on the lines.
 // f = advances/{id}/form/main, frozen when HR reviews (pages/HR/advances.js).
 import { loadPdfKit } from './statement-pdf.js';
+import { whitenPaper } from './white-paper.js';
 
 const TEMPLATE_URL = '/templates/advance-form.pdf';
 const FULL_MONTHS = ['January', 'February', 'March', 'April', 'May', 'June', 'July', 'August', 'September', 'October', 'November', 'December'];
@@ -96,6 +97,7 @@ export async function buildAdvancePdf(f, staffSig = null) {
   const SIG_END = 405;
   const putSig = async (dataUrl, x, y, maxH) => {
     try {
+      dataUrl = await whitenPaper(dataUrl);
       const img = /^data:image\/png/i.test(dataUrl) ? await pdf.embedPng(dataUrl) : await pdf.embedJpg(dataUrl);
       const k = Math.min((SIG_END - x) / img.width, maxH / img.height);
       // Multiply: a signature's white background drops out

@@ -92,7 +92,7 @@
           <StageSetup v-else-if="tab === 'setup'" :d="d" :c="c" :can-edit="editable" :can-see-contact="canSeeContact" :n="numberOf('setup')" />
           <StageMarketing v-else-if="tab === 'marketing'" :d="d" :can-edit="editable" :busy="busy" :mk-task="mkTask" :tasks-error="tasksError" :tasks-loading="tasksLoading"
             :n="numberOf('marketing')" @go-live="goLive" @refresh-tasks="loadTasks" />
-          <StageLive v-else-if="tab === 'live'" :d="d" :portfolio="l.portfolio || null" :can-edit="editable" :busy="busy" :can-add-portfolio="canAddPortfolio"
+          <StageLive v-else-if="tab === 'live'" :d="d" :portfolio="l.portfolio || null" :can-edit="editable" :busy="busy" :can-add-portfolio="canAddPortfolio" :can-add-owner="canAddOwner"
             :can-see-contact="canSeeContact" :mk-task="mkTask" :n="numberOf('live')" @mark-live="markLive" @to-portfolio="toPortfolio" />
         </div>
 
@@ -314,6 +314,7 @@ import { useSession } from '@/stores/session.js';
 import { can } from '@/lib/access.js';
 import { loadBranches } from '@/lib/branches.js';
 import { leadsForMe } from '@/lib/owner-leads.js';
+import { ownersFull } from '@/lib/portfolio-access.js';
 import { liveMixin } from '@/lib/use-live.js';
 import { askConfirm } from '@/lib/confirm.js';
 import { isUpdating, peekDraft } from '@/lib/drafts.js';
@@ -380,7 +381,7 @@ export default {
       webLeads: [], startContact: { ownerPhone: '', ownerEmail: '' }, webNo: false, webNoReason: '',   // website owner leads (1 Dec 2026)
       startLead: null, startForm: {}, startError: '', npOpen: false, npReason: '', delOpen: false, delReason: '', delTyped: '',
       canEdit: can(me, 'newOwnerListings.edit'), hasInbox: ['director', 'branchDirector', 'procurement'].includes(me.role),
-      canAddPortfolio: PORTFOLIO_ADDERS.includes(me.role), canSeeContact: CONTACT_READERS.includes(me.role),
+      canAddPortfolio: PORTFOLIO_ADDERS.includes(me.role), canAddOwner: ownersFull(me), canSeeContact: CONTACT_READERS.includes(me.role),
       whose: ['director', 'branchDirector'].includes(me.role) ? 'everyone' : 'mine',
       listings: [], listLoading: true, properties: [], owners: [], migrateOpen: false,
       moreOpen: false,     // the header's ⋯ menu (Not proceeding, Reopen)

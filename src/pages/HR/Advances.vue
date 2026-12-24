@@ -33,6 +33,7 @@
           </table>
         </div>
       </Paged>
+      <LoadOlder v-if="hasOlder" :busy="olderBusy" :text="`Every open request, plus the newest ${recentN}. Older closed ones are not in this list.`" :buttons="[{ key: 200, label: 'Load older closed' }]" @pick="loadOlder" />
       <p class="help" style="margin-top:12px">{{ isHR ? 'Open a request to review it, approve it once signed, or mark it paid.' : 'View only: HR moves requests on.' }} Salaries and IC numbers are set on Staff accounts &gt; <RouterLink to="/Settings/staff-hr">HR details</RouterLink>. Nothing here is deleted.</p>
     </section>
 
@@ -276,6 +277,7 @@ import { myStaffUids } from '@/lib/property-scope.js';
 import OptionPicker from '@/components/OptionPicker.vue';
 import Avatar from '@/components/Avatar.vue';
 import ImageDrop from '@/components/ImageDrop.vue';
+import { whitenPaper } from '@/lib/white-paper.js';
 
 const me = useSession();
 const FILTERS = [['all', 'All statuses'], ...Object.entries(STATUS).map(([k, v]) => [k, v[0]])];
@@ -295,10 +297,13 @@ function deductText(s, amount) {
 
 import { liveMixin } from '@/lib/use-live.js';
 import DateInput from '@/components/DateInput.vue';
+import { doc, getDoc } from 'firebase/firestore';
+import { db } from '@/lib/firebase.js';
+import LoadOlder from '@/components/LoadOlder.vue';
 
 export default {
   mixins: [liveMixin],
-  components: { DateInput, OptionPicker, Avatar, ImageDrop },
+  components: { LoadOlder, DateInput, OptionPicker, Avatar, ImageDrop },
   props: { tab: { type: String, default: 'requests' } },
   // 4 Dec 2026 (lib/drafts.js): after a reload or update the open request comes back with what was typed (note, approved
   // amount and deduction text, reject reason, payment date and type), and so does the "Make a form" popup. Pictures picked
@@ -330,7 +335,7 @@ export default {
     discard() { if (this.sel) this.open(this.sel); if (this.nf.open) this.openNew(); }
   },
   data() {
-    return {
+    return { recentN: 100, hasOlder: false, olderBusy: false,
       STATUS, STEP, PAY_TYPES, SIGN_METHOD, myUid: me.user.uid, isHR: me.role === 'hr', isDirector: ['director', 'branchDirector'].includes(me.role),
       list: [], loading: true, error: '', q: '', filter: 'all', sel: null, hr: null, dept: '', notes: [], fuLoading: false,
       busy: false, actErr: '', rjOpen: false, histOpen: false, noteText: '', apAmount: '', apNote: DEDUCT_START, apTold: false, rjReason: '', paidDate: '', payType: '',
@@ -341,13 +346,17 @@ export default {
     };
   },
   computed: {
-    filterOptions() { return FILTERS.map(([k, label]) => ({ value: k, label: `${label} (${k === 'all' ? this.list.length : this.list.filter(a => a.status === k).length})` })); },
+    filterOptions() { return FILTERS.map(([k, label]) => ({ value: k, label: `${label} (${k === 'all' ? this.list.length : this.list.filter(a => a.status === k).length}${this.hasOlder && ['all', 'paid', 'rejected', 'withdrawn'].includes(k) ? '+' : ''})` })); },
     signer() { return this.sig?.signerName || DEFAULT_SIGNER; },
     canAct() { return this.isHR && this.sel && this.sel.uid !== this.myUid; },
     nfStaff() { return this.nf.staff.find(s => s.id === this.nf.uid) || null; },
     nfLimit() { return this.nfStaff ? limitOf(this.nfStaff.hr.salary) : 0; }
   },
   watch: {
+    // A newly chosen signature photo: white paper in the preview and in what is saved
+    sigImage(v) {
+      if (v && !v.white) whitenPaper(v.data).then(data => { if (this.sigImage === v) this.sigImage = { ...v, data, white: true }; });
+    },
     apAmount(v) { this.apNote = withAmount(this.apNote, v); },
     'nf.amount'(v) { this.nf.desc = withAmount(this.nf.desc, v); },
     tab(t) { if (t === 'signature') this.sigErr = ''; if (t === 'log') this.openLog(); }
@@ -357,7 +366,12 @@ export default {
     this.loadSig();
     if (this.tab === 'log') this.openLog();
     // From a notification (?tab=requests&id=...): open that request
-    const id = this.tab === 'requests' && this.$route.query.id, a = id && this.list.find(x => x.id === id);
+    const id = this.tab === 'requests' && this.$route.query.id;
+    let a = id && this.list.find(x => x.id === id);
+    if (id && !a && this.hasOlder) {   // an older, closed one a notification points at
+      const d = await getDoc(doc(db, 'advances', id)).catch(() => null);
+      if (d?.exists()) a = { id, ...d.data() };
+    }
     if (a) { this.filter = 'all'; this.open(a); }
   },
   methods: {
@@ -452,13 +466,15 @@ export default {
       if (this.liveStops.list) return Promise.resolve();
       // Branch Directors (24 Nov 2026): only requests from staff in their branches
       return myStaffUids().catch(() => null).then(ok => new Promise(resolve => {
-        this.liveUse('list', watchAdvances(rows => {
+        this.liveUse('list', watchAdvances((rows, hasOlder) => {
+          this.hasOlder = hasOlder; this.olderBusy = false;
           const old = new Map(this.list.map(a => [a.id, a]));
           this.list = rows.filter(r => !ok || ok.has(r.uid)).map(r => { const o = old.get(r.id); return o ? Object.assign(o, r) : r; });
           this.loading = false; resolve();
-        }, e => { this.error = e.friendly || friendlyError(e, 'load the requests'); this.loading = false; resolve(); }));
+        }, e => { this.error = e.friendly || friendlyError(e, 'load the requests'); this.loading = false; this.olderBusy = false; resolve(); }, this.recentN));
       }));
     },
+    loadOlder(more) { this.recentN += Number(more); this.olderBusy = true; this.stopLive('list'); this.load(); },
     shown() {
       const q = this.q.trim().toLowerCase();
       return this.list.filter(a => (this.filter === 'all' || a.status === this.filter) && (!q || [a.ref, a.name].some(v => String(v || '').toLowerCase().includes(q))));
@@ -515,7 +531,7 @@ export default {
     // ---- Signature ----
     async loadSig() {
       this.sigLoading = true;
-      try { this.sig = await loadSignature(); this.sigName = this.sig?.signerName || DEFAULT_SIGNER; this.sigLoaded = true; }
+      try { const s = await loadSignature(); if (s?.image) s.image = await whitenPaper(s.image); this.sig = s; this.sigName = this.sig?.signerName || DEFAULT_SIGNER; this.sigLoaded = true; }
       catch (e) { this.sigErr = friendlyError(e, 'load the signature'); }
       this.sigLoading = false;
     },

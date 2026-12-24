@@ -468,10 +468,18 @@ export default {
 /* List | Map (24 Dec 2026): the page coming back eases in, only after the switch has been used */
 .pf-in { animation: pf-in var(--slow) var(--ease); }
 @keyframes pf-in { from { opacity: 0; translate: 0 .75rem; } }
-/* The title gives way before the buttons, so they stay on one line; on a half screen or phone they get a full row that starts at the left edge */
-.page-head > div:first-child { flex: 1 1 0; min-width: 15rem; }
-@media (max-width: 1100px) { .page-head > .head-tools { flex: 1 0 100%; margin-left: 0; justify-content: flex-start; } }
-@media (max-width: 640px) { .pf-view { width: 100%; } .pf-layout { width: 100%; } .page-head > .head-tools > :not(.pf-layout) { flex: 1 1 auto; } }
+/* Beside the title when there is room. Without room the buttons take a full row: List | Map on the left edge, Add property on the right edge */
+.pf .page-head > div:first-child { flex: 999 1 23rem; }
+.pf .page-head > .head-tools { flex: 1 0 auto; max-width: 100%; margin-left: 0; }
+.pf .head-tools > .btn-primary { margin-left: auto; }
+@media (max-width: 640px) {   /* phone: List | Map across the top, then two equal columns; a button left alone takes the row */
+  .pf-view, .pf-layout { width: 100%; }
+  .pf .page-head > .head-tools { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); width: 100%; }
+  .pf .head-tools > * { width: 100%; min-width: 0; margin-left: 0; } .pf .head-tools > .btn { padding-inline: .375rem; justify-content: center; text-align: center; font-size: .875rem; white-space: normal; line-height: 1.2; }
+  .pf .head-tools :deep(.mp-btn) { width: 100%; min-width: 0; font-size: .875rem; }
+  .no-state-note { flex-wrap: nowrap; } .no-state-note .btn { flex: none; }
+  .pf .head-tools > .pf-layout, .pf .head-tools > :last-child:nth-child(even) { grid-column: 1 / -1; }
+}
 .off-acts { white-space: nowrap; }
 .off-acts .btn + .btn { margin-left: 6px; }
 .off-del { color: var(--red, #c0392b); border-color: currentColor; }

@@ -11,6 +11,7 @@ import { db, BUILTIN_ROLES, CUSTOM_ROLES, ROLE_LABEL } from '@/lib/firebase.js';
 import { notifyRole, notifyUser } from '@/services/notificationService';
 import { uploadFile, removeFile } from '@/lib/drive.js';
 import { listen } from '@/lib/use-live.js';
+import { staffSnap } from '@/lib/staff-list.js';
 
 export const KIND = 'announcements';
 export const MAX_FILES = 10;
@@ -83,7 +84,7 @@ export async function countViews(id) {
   return (await getCountFromServer(collection(db, 'announcements', id, 'views'))).data().count;
 }
 export async function loadActiveStaff() {
-  const snap = await getDocs(collection(db, 'users'));
+  const snap = await staffSnap();
   return snap.docs.map(d => ({ uid: d.id, ...d.data() })).filter(u => u.active !== false && u.role)
     .map(u => ({ uid: u.uid, name: u.displayName || u.email || 'Staff', role: u.role }));
 }

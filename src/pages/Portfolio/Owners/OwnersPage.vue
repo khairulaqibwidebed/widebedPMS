@@ -15,7 +15,7 @@
         <MonthPicker :ahead="1" v-model="asOf" @change="reload()" v-if="!acc.viewOnly" />
         <RefreshButton @refresh="go()" />
         <!-- 25 Nov 2026 (Khairul): moved up from the list card, as on Properties -->
-        <button class="btn btn-primary" type="button" @click="openOwner(null)" v-if="acc.canAdd">+ Add owner</button>
+        <button class="btn btn-primary" type="button" @click="openOwner(null)" v-if="acc.canAddOwner">+ Add owner</button>
         <!-- 16 Nov 2026: one-off for Directors, so Owners Base can read names and contact (private/contact) -->
         <button class="btn" v-if="acc.isTopDirector && splitTodo" @click="splitContacts()" :disabled="busy" title="Copies names and contact details (owners, tenants, booking guests) into the part Owners Base and the AI Agent can read. IC, passport, address and bank details stay where they are.">Set up contact details</button>
       </div>
@@ -126,8 +126,8 @@ export default {
     },
     openOwner(own, prefill = null) {
       this.okMsg = '';
-      // View-only roles open an owner only to add one (or Marketing, to edit)
-      if (!own && !this.acc.canAdd) return;
+      // Adding needs Owners Full
+      if (!own && !this.acc.canAddOwner) return;
       // Owners Base open an owner read-only (names and contact); no Owners access, nothing to open
       if (own && this.acc.ownerLevel === 'none') return;
       this.drawer = { owner: own, prefill };
@@ -153,7 +153,7 @@ export default {
     // Create owner on a new owner listing: open the add form filled in from it (lib/handoff.js). The person checks it and saves.
     pickUpHandoff() {
       const h = peekHandoff();
-      if (!h || h.kind !== 'owner' || !this.acc.canAdd || this.error) return;
+      if (!h || h.kind !== 'owner' || !this.acc.canAddOwner || this.error) return;
       takeHandoff();
       this.openOwner(null, { fullName: h.ownerName || '', phone: h.ownerPhone || '', email: h.ownerEmail || '', fromListing: h });
     }

@@ -31,7 +31,7 @@ export default {
   emits: ['add', 'remove', 'folder', 'busy'],   // busy(+1 | -1): an upload started or finished
   data() { return { drag: false, busy: false, pct: 0, error: '' }; },
   methods: {
-    view(f) { this.$refs.viewer.open({ ...f, kind: this.kind, download: true }); },
+    view(f) { this.$refs.viewer.open({ ...f, kind: this.kind, recordId: this.claimId, download: true }); },
     pick(e) { const l = [...e.target.files]; e.target.value = ''; return this.send(l); },
     drop(e) { this.drag = false; return this.send([...e.dataTransfer.files]); },
     async send(list) {

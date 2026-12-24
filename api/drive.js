@@ -21,6 +21,7 @@
 // Older options: GOOGLE_SERVICE_ACCOUNT_JSON (company: Shared Drive) or GOOGLE_OAUTH_CLIENT_ID/_SECRET/_REFRESH_TOKEN (testing on one person's Drive), DRIVE_ROOT_FOLDER_ID, FIREBASE_API_KEY. The folder must sit in a Shared Drive
 // the service account is a member of. Anyone with a PMS login may use it; the files themselves stay inside the Shared Drive.
 import { createSign } from 'node:crypto';
+import { can } from '../src/lib/access.js';
 
 const KINDS = { 'offline-payments': 'Offline Payments', 'utility-bills': 'Utility Bills',
   expenses: 'Expenses', issues: 'Issues', listings: 'New Owner Listings', sops: 'HR SOPs', 'owner-payments': 'Owner Payments',
@@ -41,7 +42,7 @@ const acctOf = kind => ACCOUNT[kind] || (FINANCE.has(kind) && process.env.DRIVE_
 // the company Drive); uploads go to the Accounting Drive only.
 const storesOf = kind => (acctOf(kind) === 'finance' ? ['finance', 'main'] : [acctOf(kind)]);
 // Areas where only some roles may upload or remove (5 Nov 2026). Everyone signed in may still view and download.
-const WRITERS = { 'check-in': ['operations', 'director', 'branchDirector'], announcements: ['hr', 'director'], 'claim-slips': ['finance', 'director', 'branchDirector'] };   // claim-slips: 30 Nov 2026 (only Finance and Directors attach payment slips)
+const WRITERS = { 'check-in': ['operations', 'director', 'branchDirector'], announcements: ['hr', 'director'] };
 // 1 Dec 2026: areas that share one folder per record, with a subfolder per kind and no month folder:
 // Claims / CL-0002 (<last 5 of id>) / Receipt | Payslip. The record folder takes the claim ref once it is known.
 const SUB = { claims: 'Receipt', 'claim-slips': 'Payslip' };
@@ -438,6 +439,10 @@ async function checkComplaint(user, recordId, action, area) {
   return f;
 }
 
+// 23 Dec 2026: web pages, SVG and scripts are handed out as plain files, so opening one here can't run it
+const MAX_UPLOAD = 200 * 1024 * 1024;
+const safeType = t => (!t || /html|svg|xml|javascript|ecmascript/i.test(t) && !/officedocument/i.test(t) ? 'application/octet-stream' : t);
+
 // ---- For other server functions (2 Dec 2026). Was used by api/cleaning.js (the old tenant cleaning link, removed 2 Dec 2026); no caller now. ----
 // The caller checks who may upload (there: a valid tenant link). Company Drive only.
 // Opens an upload into <kind>/<month>/"<label> (<last 5 of recordId>)"; the browser PUTs the file to uploadUrl.
@@ -502,20 +507,113 @@ export async function applicationDrive(ref, sub) {
   };
 }
 
+// ---------- Who may use each file area (23 Dec 2026) ----------
+// The same page ticks as the screens (lib/access.js): the person's own list, else their role's saved list (Roles page),
+// else the preset. Directors and Branch Directors have every tick. complaints, dcomplaints, applications and
+// company-property are checked separately in the handler.
+async function personOf(user, role) {
+  const list = f => (f?.perms?.arrayValue ? (f.perms.arrayValue.values || []).map(v => v.stringValue) : null);
+  let perms = list(await readDoc(user, `users/${user.uid}`));
+  if (!perms && role !== 'director' && role !== 'branchDirector') perms = list(await readDoc(user, `roles/${role}`));
+  return { role, perms };
+}
+const director = me => me.role === 'director' || me.role === 'branchDirector';
+const any = (me, ...ticks) => director(me) || ticks.some(t => can(me, t));
+// view = open and list; write = upload and remove. A kind with no entry here is open to all staff.
+const PAYMENTS = {
+  view: me => any(me, 'offlinePayments.view', 'bookings.view', 'bookingForms.view', 'offlineInquiries.view'),
+  write: me => any(me, 'offlinePayments.edit', 'bookings.edit', 'bookingForms.view', 'offlineInquiries.view')
+};
+const AREA = {
+  'offline-payments': PAYMENTS,
+  'utility-bills': PAYMENTS,
+  expenses: { view: me => any(me, 'expenses.view'), write: me => any(me, 'expenses.edit') },
+  'owner-payments': { view: me => any(me, 'monthEnd.view', 'invoices.view'), write: me => me.role === 'finance' || any(me, 'monthEnd.edit', 'invoices.edit') },
+  'agent-commissions': { view: me => me.role === 'finance' || any(me, 'agents.edit'), write: me => me.role === 'finance' || any(me, 'agents.edit') },
+  terminations: { view: me => any(me, 'bookings.view'), write: me => any(me, 'bookings.edit', 'earlyTermination.edit') },
+  listings: { view: me => me.role === 'finance' || any(me, 'newOwnerListings.view'), write: me => me.role === 'finance' || any(me, 'newOwnerListings.edit') },
+  agents: { view: me => any(me, 'agents.view'), write: me => any(me, 'agents.edit') },
+  claims: { view: me => any(me, 'claims.view'), write: me => any(me, 'claims.edit') },
+  'claim-slips': { view: me => any(me, 'claims.view'), write: me => any(me, 'claims.edit') },
+  'cleaning-cash': { view: me => me.role === 'finance' || me.role === 'operations' || director(me), write: director },
+  'cleaning-photos': { write: director },
+  'cleaning-reviews': { write: () => false },
+  sops: { write: me => can(me, 'sops.edit') },
+  'property-photos': { write: me => any(me, 'portfolio.edit') },
+  'qc-inspections': { view: me => any(me, 'qcInspection.view'), write: me => any(me, 'qcInspection.view') }
+};
+const WRITE_ACTIONS = ['session', 'remove'];
+
+// Someone without the tick may still reach their own records. Every read is with their own sign-in, so the Firestore
+// rules decide. Returns null (no) or { onlyMine, folder }: onlyMine = only files this person uploaded (a claim not
+// sent yet); folder = a file must sit in this record's folder.
+async function ownAccess(user, b) {
+  const id = String(b.recordId || ''), writing = WRITE_ACTIONS.includes(b.action);
+  if (b.kind === 'claims') {
+    if (b.action === 'file' && !id) return { onlyMine: true };
+    if (b.action === 'remove') return { onlyMine: true };
+    if (!SAFE.test(id)) return null;
+    const c = await readDoc(user, `claims/${id}`);
+    if (c && c.uid?.stringValue === user.uid) return writing ? null : { folder: id };
+    // No claim of theirs by this id: a form still being filled in. They see only what they uploaded themselves.
+    return c ? null : { onlyMine: true };
+  }
+  if (b.kind === 'claim-slips') {
+    if (writing || !SAFE.test(id)) return null;
+    const c = await readDoc(user, `claims/${id}`);
+    if (c) return c.uid?.stringValue === user.uid ? { folder: id } : null;
+    return await inMyGroup(user, id) ? { folder: id } : null;   // a group's one slip is filed under the group id
+  }
+  // The housekeeper on the job (and Operations), by the cleaning request itself
+  if (b.kind === 'cleaning-cash' || b.kind === 'cleaning-photos') {
+    if (b.action === 'remove') return { onlyMine: true };
+    return SAFE.test(id) && await readDoc(user, `cleaningRequests/${id}`) ? {} : null;
+  }
+  return null;
+}
+async function inMyGroup(user, groupId) {
+  const is = (field, value) => ({ fieldFilter: { field: { fieldPath: field }, op: 'EQUAL', value: { stringValue: value } } });
+  const r = await fetch(`https://firestore.googleapis.com/v1/projects/${projectId()}/databases/(default)/documents:runQuery`, {
+    method: 'POST', headers: { Authorization: `Bearer ${user.idToken}`, 'Content-Type': 'application/json' },
+    body: JSON.stringify({ structuredQuery: { from: [{ collectionId: 'claims' }], where: { compositeFilter: { op: 'AND', filters: [is('uid', user.uid), is('groupId', groupId)] } }, limit: 1 } }) });
+  return r.ok && (await r.json()).some(x => x.document);
+}
+// { } = the whole area; { onlyMine } / { folder } = their own only; throws when neither
+async function allowed(user, role, b) {
+  const rule = AREA[b.kind];
+  const need = rule && (WRITE_ACTIONS.includes(b.action) ? rule.write : rule.view);
+  if (!need || need(await personOf(user, role))) return {};
+  const own = await ownAccess(user, b);
+  if (own) return own;
+  throw new HttpError(403, WRITE_ACTIONS.includes(b.action) ? 'You cannot add or remove files here.' : 'You cannot open these files.');
+}
+// The file sits in the folder of this record: "<label> (<last 5 of id>)", above Receipt / Payslip
+async function inRecord(tok, parents, recordId) {
+  const up = async id => (await (await g(`${API}/files/${id}?fields=name,parents&supportsAllDrives=true`, tok)).json());
+  if (!parents?.[0]) return false;
+  const sub = await up(parents[0]);
+  const rec = sub.parents?.[0] && await up(sub.parents[0]);
+  return !!rec && String(rec.name || '').endsWith(`(${recordId.slice(-5)})`);
+}
+
 export default async function handler(req, res) {
   try {
     if (req.method !== 'POST') throw new HttpError(405, 'POST only.');
     const user = await checkUser(req);
+    // 23 Dec 2026: a sign-in alone is not enough. Every request needs an active staff record with a role (not the AI account).
+    const role = await roleOf(user);
+    if (!role || role === 'ai') throw new HttpError(403, 'Only current staff can use these files.');
     const b = typeof req.body === 'string' ? JSON.parse(req.body || '{}') : (req.body || {});
-    if (WRITERS[b.kind] && (b.action === 'session' || b.action === 'remove') && !WRITERS[b.kind].includes(await roleOf(user)))
+    if (WRITERS[b.kind] && WRITE_ACTIONS.includes(b.action) && !WRITERS[b.kind].includes(role))
       throw new HttpError(403, 'You cannot add or remove files here.');
+    const scope = ['session', 'list', 'file', 'remove'].includes(b.action) ? await allowed(user, role, b) : {};
     let acct = acctOf(b.kind);
     if (b.kind === 'applications') {
       // 9 Dec 2026: applicants' files: HR and Directors only open them; nothing is uploaded or removed from the PMS
-      if (b.action !== 'file' || !['hr', 'director', 'branchDirector'].includes(await roleOf(user))) throw new HttpError(403, 'Only HR and Directors can open application files.');
+      if (b.action !== 'file' || !['hr', 'director', 'branchDirector'].includes(role)) throw new HttpError(403, 'Only HR and Directors can open application files.');
     } else if (b.kind === 'company-property') {
       // 16 Dec 2026: item photos and signed forms (they show the NRIC): HR and Directors only, for everything
-      if (!['session', 'file', 'remove'].includes(b.action) || !['hr', 'director', 'branchDirector'].includes(await roleOf(user))) throw new HttpError(403, 'Only HR and Directors can open company property files.');
+      if (!['session', 'file', 'remove'].includes(b.action) || !['hr', 'director', 'branchDirector'].includes(role)) throw new HttpError(403, 'Only HR and Directors can open company property files.');
     } else if (acct === 'hr') {
       // Staff complaints: nothing is removed, and the folder is named by the ref only (never the sender)
       if (!['session', 'list', 'file'].includes(b.action)) throw new HttpError(403, 'Complaint files cannot be removed.');
@@ -533,7 +631,7 @@ export default async function handler(req, res) {
     // which holds pictures of the pages, not text. Drive reads the text (OCR) when the PDF is saved as a Google Doc; the
     // Doc is read as plain text and deleted at once. Accounting and Directors only (the people who may cancel eZee bookings).
     if (b.action === 'ocr') {
-      if (!['director', 'finance'].includes(await roleOf(user))) throw new HttpError(403, 'Only Accounting and Directors can read cancellation reports.');
+      if (!['director', 'finance'].includes(role)) throw new HttpError(403, 'Only Accounting and Directors can read cancellation reports.');
       const data = String(b.data || '');
       if (!data || data.length > 4200000) throw new HttpError(400, 'The PDF is too big to read (3 MB at most). Print fewer pages at a time.');
       const bytes = Buffer.from(data, 'base64');
@@ -650,6 +748,7 @@ export default async function handler(req, res) {
       const meta = await (await g(`${API}/files/${b.fileId}?fields=parents,appProperties&supportsAllDrives=true`, tok)).json();
       const ok = meta.appProperties?.pms === b.kind || (await insideKind(tok, meta.parents, kindId) && await inSub(tok, b.kind, meta.parents));
       if (!ok) throw new HttpError(403, 'That file is not in this area.');
+      if (scope.onlyMine && meta.appProperties?.by !== user.uid) throw new HttpError(403, 'You can remove only files you uploaded.');
       await g(`${API}/files/${b.fileId}?supportsAllDrives=true`, tok, { method: 'PATCH', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ trashed: true }) });
       return res.status(200).json({ ok: true });
     }
@@ -667,6 +766,8 @@ export default async function handler(req, res) {
       // A file the PMS uploaded to this area (tagged, e.g. issue photos in Owner Files), or one inside <root>/<kind>/
       const ok = (acct !== 'hr' && meta.appProperties?.pms === b.kind) || (await insideKind(tok, meta.parents, kindId) && await inSub(tok, b.kind, meta.parents));
       if (!ok) throw new HttpError(403, 'That file is not in this area.');
+      if (scope.onlyMine && meta.appProperties?.by !== user.uid) throw new HttpError(403, 'You cannot open this file.');
+      if (scope.folder && !await inRecord(tok, meta.parents, scope.folder)) throw new HttpError(403, 'That file is not on this record.');
       // A resized copy, asked for with w (photos only; a GIF would lose its movement)
       if (WIDTHS.has(b.w) && /^image\/(?!gif|svg)/.test(meta.mimeType || '')) {
         const small = await resized(tok, meta.thumbnailLink, b.w);
@@ -689,12 +790,12 @@ export default async function handler(req, res) {
         res.setHeader('Content-Type', 'application/octet-stream');
         res.setHeader('X-File-Size', String(size));
         res.setHeader('X-File-Parts', String(parts));
-        res.setHeader('X-File-Type', meta.mimeType || 'application/octet-stream');
+        res.setHeader('X-File-Type', safeType(meta.mimeType));
         return res.status(200).send(Buffer.from(await r.arrayBuffer()));
       }
       if (+meta.size > 4 * 1024 * 1024) throw new HttpError(413, 'Too large to preview here. Open it in Drive.');
       const data = Buffer.from(await (await g(`${API}/files/${b.fileId}?alt=media&supportsAllDrives=true`, tok)).arrayBuffer());
-      res.setHeader('Content-Type', meta.mimeType || 'application/octet-stream');
+      res.setHeader('Content-Type', safeType(meta.mimeType));
       return res.status(200).send(data);
     }
     if (b.action === 'setup') { // makes every page folder and this month's folder inside it
@@ -719,14 +820,15 @@ export default async function handler(req, res) {
     const folderLink = `https://drive.google.com/drive/folders/${folderId}`;
     if (b.action === 'issueFolder') return res.status(200).json({ folderId, folderLink, note });
     if (b.action === 'session') {
-      const name = String(b.name || 'file').replace(/[\\/]/g, '_').slice(0, 200);
+      const name = String(b.name || 'file').replace(/[\\/]/g, '_').slice(0, 200), size = Number(b.size);
+      if (!(size > 0 && size <= MAX_UPLOAD)) throw new HttpError(400, size === 0 ? 'That file is empty.' : size > MAX_UPLOAD ? 'That file is too big (200 MB at most).' : 'Refresh the page and try the upload again.');
       const r = await g(`${UPLOAD}/files?uploadType=resumable&supportsAllDrives=true&fields=id,name,mimeType,size,webViewLink`, tok, { method: 'POST',
-        headers: { 'Content-Type': 'application/json; charset=UTF-8', 'X-Upload-Content-Type': b.mimeType || 'application/octet-stream', ...(req.headers.origin ? { Origin: req.headers.origin } : {}) },
-        body: JSON.stringify({ name, parents: [folderId], appProperties: { pms: b.kind } }) });
+        headers: { 'Content-Type': 'application/json; charset=UTF-8', 'X-Upload-Content-Type': b.mimeType || 'application/octet-stream', 'X-Upload-Content-Length': String(size), ...(req.headers.origin ? { Origin: req.headers.origin } : {}) },
+        body: JSON.stringify({ name, parents: [folderId], appProperties: { pms: b.kind, by: user.uid } }) });
       return res.status(200).json({ uploadUrl: r.headers.get('location'), folderId, folderLink, note });
     }
     if (b.action === 'list') {
-      const inFolder = async (t, id) => (await (await g(`${API}/files?q=${encodeURIComponent(`'${id}' in parents and trashed=false`)}&fields=files(id,name,mimeType,size,webViewLink,createdTime)&orderBy=createdTime desc&pageSize=100&supportsAllDrives=true&includeItemsFromAllDrives=true`, t)).json()).files || [];
+      const inFolder = async (t, id) => (await (await g(`${API}/files?q=${encodeURIComponent(`'${id}' in parents and trashed=false`)}&fields=files(id,name,mimeType,size,webViewLink,createdTime,appProperties)&orderBy=createdTime desc&pageSize=100&supportsAllDrives=true&includeItemsFromAllDrives=true`, t)).json()).files || [];
       let files = [], filled = '';
       if (FINANCE.has(b.kind) && b.recordId) {
         // Accounting records: every month's folder, in both Drives; the link goes to the first folder that has files
@@ -740,6 +842,7 @@ export default async function handler(req, res) {
         }
         files.sort((x, y) => String(y.createdTime || '').localeCompare(String(x.createdTime || '')));
       } else files = await inFolder(tok, folderId);
+      if (scope.onlyMine) files = files.filter(f => f.appProperties?.by === user.uid);
       return res.status(200).json({ folderLink: filled || folderLink, files: files.map(f => ({ id: f.id, name: f.name, mimeType: f.mimeType, size: +f.size || 0, link: f.webViewLink })) });
     }
     throw new HttpError(400, 'Unknown action.');

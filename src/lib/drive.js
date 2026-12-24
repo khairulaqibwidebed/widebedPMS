@@ -24,7 +24,7 @@ export const ticketFolder = (recordId, label = '', extra = {}) => call({ ...extr
 const parse = t => { try { return JSON.parse(t); } catch { return {}; } };
 // extra (17 Nov 2026, Issues): { propertyId, unit, date } so the file goes to the unit's Maintenance folder in Owner Files
 export async function uploadFile(kind, recordId, file, onProgress = () => {}, label = '', extra = {}) {
-  const { uploadUrl, folderLink, note } = await call({ ...extra, action: 'session', kind, recordId, name: file.name, mimeType: file.type, label });
+  const { uploadUrl, folderLink, note } = await call({ ...extra, action: 'session', kind, recordId, name: file.name, mimeType: file.type, size: file.size, label });
   const file_ = await new Promise((resolve, reject) => {
     const x = new XMLHttpRequest();
     x.open('PUT', uploadUrl);
@@ -43,8 +43,23 @@ export async function fileBlob(kind, fileId, recordId = '', w = 0) {
   const user = getAuth().currentUser;
   if (!user) throw new Error('Sign in again.');
   const r = await fetch('/api/drive', { method: 'POST', headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${await user.getIdToken()}` }, body: JSON.stringify({ action: 'file', kind, fileId, recordId, w }) });
-  if (!r.ok) { let j = {}; try { j = await r.json(); } catch { /* ignore */ } throw new Error(j.error || `Could not open the file (${r.status}).`); }
+  if (!r.ok) { let j = {}; try { j = await r.json(); } catch { /* ignore */ } throw Object.assign(new Error(j.error || `Could not open the file (${r.status}).`), { status: r.status }); }
   return URL.createObjectURL(await r.blob());
+}
+
+// The viewer's copy (23 Dec 2026): as fileBlob, but a video, PDF or photo over the 4 MB preview limit comes in parts
+// (up to 50 MB, since all of it has to arrive before it shows). large: false for types that can't be shown anyway.
+// onProgress gets 0..100; wanted() false (popup closed) stops the loading.
+const PREVIEW_MAX = 50 * 1024 * 1024;
+export async function previewBlob(kind, fileId, recordId, { large = true, onProgress = () => {}, wanted = () => true } = {}) {
+  try { return await fileBlob(kind, fileId, recordId, 1600); }
+  catch (e) { if (e.status !== 413 || !large) throw e; }
+  onProgress(0);
+  return URL.createObjectURL(await fetchFile(kind, fileId, recordId, (done, parts, size) => {
+    if (size > PREVIEW_MAX) throw new Error('Too large to preview here (over 50 MB).');
+    if (!wanted()) throw new Error('Closed.');
+    onProgress(Math.round((done / parts) * 100));
+  }));
 }
 
 // Uploads files into this month's folder of this kind (inside a record folder when recordId is given) and gives back [{ name, url }] for pages that keep links.
@@ -69,12 +84,17 @@ async function filePart(kind, fileId, recordId, part) {
   if (!user) throw new Error('Sign in again.');
   const r = await fetch('/api/drive', { method: 'POST', headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${await user.getIdToken()}` }, body: JSON.stringify({ action: 'file', kind, fileId, recordId, part }) });
   if (!r.ok) { let j = {}; try { j = await r.json(); } catch { /* ignore */ } throw new Error(j.error || `Could not download the file (${r.status}).`); }
-  return { blob: await r.blob(), parts: +r.headers.get('X-File-Parts') || 1, type: r.headers.get('X-File-Type') || '' };
+  return { blob: await r.blob(), parts: +r.headers.get('X-File-Parts') || 1, size: +r.headers.get('X-File-Size') || 0, type: r.headers.get('X-File-Type') || '' };
 }
 // The whole file as a Blob, however big (18 Dec 2026: also used to zip claim attachments)
-export async function fetchFile(kind, fileId, recordId = '') {
+// onPart(done, parts, size) is called after each part; it may throw to stop
+export async function fetchFile(kind, fileId, recordId = '', onPart = null) {
   const first = await filePart(kind, fileId, recordId, 0), bits = [first.blob];
-  for (let i = 1; i < first.parts; i++) bits.push((await filePart(kind, fileId, recordId, i)).blob);
+  if (onPart) onPart(1, first.parts, first.size);
+  for (let i = 1; i < first.parts; i++) {
+    bits.push((await filePart(kind, fileId, recordId, i)).blob);
+    if (onPart) onPart(i + 1, first.parts, first.size);
+  }
   return new Blob(bits, { type: first.type || 'application/octet-stream' });
 }
 export async function downloadFile(kind, fileId, name, recordId = '') {

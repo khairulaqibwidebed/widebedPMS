@@ -7,7 +7,8 @@ import { can, dirLike } from '../lib/access.js';
 import { portfolioAccess } from '../lib/portfolio-access.js';
 
 const acc = me => portfolioAccess(me.role, me);
-const canAdd = me => acc(me).canAdd;                                        // + Add owner / property / unit
+const canAdd = me => acc(me).canAdd;                                        // + Add property / unit
+const canAddOwner = me => acc(me).canAddOwner;                              // + Add owner (Owners Full)
 const canEditProperty = me => !acc(me).viewOnly || acc(me).canEdit;
 const seesFees = me => !acc(me).viewOnly;
 const canEditFees = me => dirLike(me) || me.role === 'finance' || can(me, 'portfolio.edit');
@@ -100,7 +101,7 @@ export const PAGE_TUTORIALS = [
 
   // ---------- Portfolio ----------
   {
-    id: 'add-owner', need: canAdd, version: 2, dept: 'portfolio', route: '/Portfolio/owners', minutes: 6, level: 'beginner',
+    id: 'add-owner', need: canAddOwner, version: 2, dept: 'portfolio', route: '/Portfolio/owners', minutes: 6, level: 'beginner',
     title: 'Add an owner',
     description: 'Add a unit owner with their contact, IC and bank details, and link them to their units.',
     steps: [
@@ -691,7 +692,7 @@ export const PAGE_TUTORIALS = [
       { target: 'btn:All stages', title: 'Filter', body: 'Filter by stage (new, interview, offer…), position and month.', placement: 'bottom' },
       { target: 'main.content .table-wrap thead, main.content .table-wrap', title: 'Open one', body: 'Each row: ref, name, position, phone, when it was received and its stage. Click one to read it.', placement: 'top',
         more: ['Inside: every answer, their files (CV, IC), and earlier applications from the same person.', 'Move it to the next stage; some stages email the applicant for you (it shows “Email sent to the applicant”).', 'HR notes: for example “Called on 10 Dec, can attend next week”, then Save notes.', 'Reject: pick a reason and choose whether to send a rejection email. Reopen brings it back.'] },
-      { target: 'btn:Manage ▾, btn:Import from Fillout', title: 'Manage', body: 'Edit the form, email settings (the emails sent at each stage), copy the form link to post on job sites, or import older applications from Fillout.', placement: 'bottom' }
+      { target: 'btn:⚙ Settings, btn:Copy form link', title: 'Settings and form link', body: 'Settings has Edit the form, email settings (the emails sent at each stage) and importing older applications from Fillout. Copy form link gives the link to post on job sites.', placement: 'bottom' }
     ]
   },
   {

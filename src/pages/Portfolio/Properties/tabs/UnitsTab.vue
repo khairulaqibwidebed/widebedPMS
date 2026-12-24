@@ -15,12 +15,19 @@
       <div class="toolbar">
         <input class="input" type="search" placeholder="Search unit or owner" v-model="search" aria-label="Search unit">
         <!-- 16 Nov 2026 (Khairul): filter by the term of today's booking (Type of rent on the booking form), or vacant -->
-        <OptionPicker class="uf-pick" v-if="!acc.viewOnly && view === 'unit'" v-model="term" :options="termOptions" label="Filter units" />
-        <div class="seg slide light inline uv-view" role="group" aria-label="Order of units" v-if="!acc.viewOnly">
+        <OptionPicker class="uf-pick" v-if="!acc.viewOnly && view === 'unit' && !ranged" v-model="term" :options="termOptions" label="Filter units" />
+        <!-- 22 Dec 2026 (Khairul): pick the stay in one calendar and every unit is marked Free or Taken -->
+        <DateRange class="uv-range" v-if="!acc.viewOnly" v-model:from="from" v-model:to="to" :min="today" />
+        <!-- 22 Dec 2026 (Khairul, mockup A): with dates picked, the order switch gives way to All / Free / Taken -->
+        <div class="seg slide light inline uv-view" role="group" aria-label="Show free or taken units" v-if="!acc.viewOnly && ranged">
+          <button type="button" v-for="o in availOptions" :key="o.key" :class="{ on: avail === o.key }" :aria-pressed="avail === o.key" @click="avail = o.key">{{ o.label }} <span class="uv-n">{{ o.n }}</span></button>
+        </div>
+        <div class="seg slide light inline uv-view" role="group" aria-label="Order of units" v-else-if="!acc.viewOnly">
           <button type="button" :class="{ on: view === 'unit' }" :aria-pressed="view === 'unit'" @click="view = 'unit'">Unit number</button>
           <button type="button" :class="{ on: view === 'soon' }" :aria-pressed="view === 'soon'" @click="view = 'soon'">Soonest move</button>
         </div>
       </div>
+      <p class="uv-free" v-if="ranged && !acc.viewOnly && (!occReady || occError)" aria-live="polite">{{ occError ? 'Some bookings could not be read, so availability is not shown.' : 'Reading the bookings…' }}</p>
       <Paged v-if="acc.viewOnly" :items="shown" v-slot="{ pageRows }">
       <div class="table-wrap">
         <table class="table uf-table">
@@ -41,6 +48,36 @@
       </div>
       </Paged>
       <!-- 22 Dec 2026: two views of the same units. Unit number = one table; Soonest move = a table per group. Phones get cards. -->
+      <Paged v-else-if="ranged" :key="'free' + avail + show + from + to" :items="shown" v-slot="{ pageRows }">
+      <div class="uv-list">
+        <div class="uv-group" v-for="g in freeGroups(pageRows)" :key="g.name">
+          <h3 class="uv-ghead">{{ g.name }} <span class="muted">· {{ g.count }}</span></h3>
+          <div class="table-wrap uv-wide">
+            <table class="table uf-table uv-table">
+              <colgroup><col style="width:26%"><col style="width:33%"><col style="width:16%"><col style="width:17%"><col style="width:8%"></colgroup>
+              <thead><tr><th class="uv-gname"><b>{{ g.name }}</b> · {{ g.count }}</th><th>{{ g.head }}</th><th class="uv-mid">Status</th><th>Current rent</th><th></th></tr></thead>
+              <tbody>
+                <tr class="clickable" v-for="row in g.rows" :key="row.id" @click="$emit('open', row)">
+                  <td class="strong">{{ row.unitCode }}<div class="owner-sub">{{ labelOf(row.ownerId) || 'No owner linked' }}</div></td>
+                  <td><b class="uv-main">{{ freeOf(row).main }}</b><span class="uv-tag" :class="freeOf(row).tagCls" v-if="freeOf(row).tag">{{ freeOf(row).tag }}</span></td>
+                  <td class="uv-mid"><span class="pill" :class="freeOf(row).cls">{{ freeOf(row).label }}</span></td>
+                  <td><template v-if="occReady && rentText(occOf(row).now)">{{ rentText(occOf(row).now) }}</template><span class="dash" v-else>—</span></td>
+                  <td class="num nw"><button type="button" class="editlink" :aria-label="`Edit ${row.unitCode}`" @click.stop="$emit('open', row)">Edit</button></td>
+                </tr>
+              </tbody>
+            </table>
+          </div>
+          <div class="uv-cards">
+            <div class="uv-card" v-for="row in g.rows" :key="row.id" @click="$emit('open', row)">
+              <div class="uv-chead"><button type="button" class="uv-code" :aria-label="`Edit ${row.unitCode}`" @click.stop="$emit('open', row)">{{ row.unitCode }}</button>
+                <span class="pill" :class="freeOf(row).cls">{{ freeOf(row).label }}</span></div>
+              <b class="uv-main">{{ freeOf(row).main }}</b><span class="uv-tag" :class="freeOf(row).tagCls" v-if="freeOf(row).tag">{{ freeOf(row).tag }}</span>
+            </div>
+          </div>
+        </div>
+        <p class="muted uv-none" v-if="!shown.length">{{ loading ? 'Reading the units…' : 'No units match.' }}</p>
+      </div>
+      </Paged>
       <Paged v-else :key="view + show + term" :items="shown" v-slot="{ pageRows }">
       <div class="uv-list" :class="view">
         <div class="uv-group" v-for="g in groupsOf(pageRows)" :key="g.name">
@@ -145,13 +182,14 @@ import { collection, getDocs, query, where } from 'firebase/firestore';
 import { db } from '@/lib/firebase.js';
 import { amt, monthName, stamp, dayOffset } from '@/lib/format.js';
 import OptionPicker from '@/components/OptionPicker.vue';
+import DateRange from '@/components/DateRange.vue';
 import { termOf } from '@/lib/rent-term.js';
-import { occupancy, soonestOf, groupOf, GROUPS, SOON_DAYS, daysTo, nightsOf, dayName, dayShort, weekText, leftText, agoText } from '@/lib/unit-moves.js';   // 22 Dec 2026
+import { occupancy, availability, soonestOf, groupOf, GROUPS, SOON_DAYS, daysTo, nightsOf, dayName, dayShort, weekText, leftText, agoText } from '@/lib/unit-moves.js';   // 22 Dec 2026
 const TERM_LABEL = { short: 'Daily Lease', mid: 'Monthly Lease', long: 'Yearly Lease' };   // 20 Nov 2026 (Khairul)
 import { UNIT_FILTERS, matchArrangement, arrLabel, isFixedTerms, shortName, prevMonth, changeList, ownerLabel } from '@/lib/portfolio-data.js';
 
 export default {
-  components: { OptionPicker },
+  components: { OptionPicker, DateRange },
   props: {
     property: { type: Object, required: true },
     units: { type: Array, required: true },
@@ -169,10 +207,21 @@ export default {
   data() { return { UNIT_FILTERS, TERM_LABEL, search: '', term: 'all', today: dayOffset(0), occ: {}, occReady: false, occError: '', occSeq: 0,
     view: 'unit',   // 22 Dec 2026: 'unit' (number order) or 'soon' (soonest move first)
     show: 'all',    // the count box picked: all | out | in | tenanted | vacant
+    from: '', to: '',   // 22 Dec 2026: the stay being checked for free units
+    stays: [],         // every booking read for this property, confirmed owner bookings included
+    avail: 'all',      // with dates picked: all | free | taken
     move: null };   // the move date whose booking is open: { unitCode, head, b, from }
   },
-  watch: { 'property.id': { immediate: true, handler() { if (!this.acc.viewOnly) this.loadOcc(); } } },
+  watch: { ranged(v) { if (!v) this.avail = 'all'; }, 'property.id': { immediate: true, handler() { if (!this.acc.viewOnly) this.loadOcc(); } } },
   computed: {
+    ranged() { return !!this.from && !!this.to && this.to > this.from; },
+    free() { return this.ranged ? availability(this.stays, this.from, this.to) : {}; },
+    freeCount() { return this.units.filter(x => this.free[x.id]?.free !== false).length; },
+    availOptions() {
+      const known = this.occReady && !this.occError, free = this.freeCount;
+      return [['all', 'All', this.units.length], ['free', 'Free', free], ['taken', 'Taken', this.units.length - free]].map(([key, label, n]) => ({ key, label, n: known || key === 'all' ? n : '…' }));
+    },
+    rangeNights() { return nightsOf({ arrival: this.from, departure: this.to }); },
     // All · Short / Mid / Long term (today's booking) · Vacant only, with counts once the bookings are read
     termOptions() {
       // Not set up (16 Nov 2026): units with no arrangement/fee yet; counted straight away (doesn't need the bookings)
@@ -189,7 +238,12 @@ export default {
     shown() {
       const q = this.search.trim().toLowerCase();
       const list = this.units.filter(x => (!q || x.unitCode.toLowerCase().includes(q) || this.labelOf(x.ownerId).toLowerCase().includes(q))
-        && (this.acc.viewOnly || (this.showMatch(x, this.show) && (this.view !== 'unit' || this.termMatch(x, this.term)))));
+        && (this.acc.viewOnly || (this.showMatch(x, this.show) && (this.ranged || this.view !== 'unit' || this.termMatch(x, this.term)))));
+      if (!this.acc.viewOnly && this.ranged) {
+        const taken = x => (this.free[x.id]?.free === false ? 1 : 0), end = x => (taken(x) ? this.free[x.id].end : '');
+        return list.filter(x => this.avail === 'all' || taken(x) === (this.avail === 'taken' ? 1 : 0))
+          .sort((a, b) => taken(a) - taken(b) || end(a).localeCompare(end(b)));
+      }
       if (this.acc.viewOnly || this.view === 'unit') return list;
       const n = x => soonestOf(this.occOf(x), this.today) ?? Infinity;
       return list.map((x, i) => [x, n(x), i]).sort((a, b) => (a[1] === b[1] ? a[2] - b[2] : a[1] - b[1])).map(r => r[0]);
@@ -202,7 +256,7 @@ export default {
     // Each unit's booking today (now) and the next one after today (next): eZee and offline, cancelled left out
     async loadOcc() {
       const pid = this.property?.id, seq = ++this.occSeq;
-      this.occReady = false; this.occError = ''; this.today = dayOffset(0);
+      this.occReady = false; this.occError = ''; this.today = dayOffset(0); this.stays = [];
       if (!pid) return;
       const months = []; let y = +this.today.slice(0, 4), m = +this.today.slice(5, 7);
       for (let i = 0; i < 30; i++) { months.push(`${y}-${String(m).padStart(2, '0')}`); m++; if (m > 12) { m = 1; y++; } }
@@ -211,14 +265,38 @@ export default {
       // 16 Nov 2026: and the 12 months before, for "Vacant since" (the last stay that ended)
       const past = []; y = +this.today.slice(0, 4); m = +this.today.slice(5, 7);
       for (let i = 0; i < 12; i++) { m--; if (m < 1) { m = 12; y--; } past.push(`${y}-${String(m).padStart(2, '0')}`); }
-      const [ez, ezPast, off] = await Promise.all([
+      const [ez, ezPast, off, own] = await Promise.all([
         read(query(collection(db, 'bookings'), where('propertyId', '==', pid), where('departureMonth', 'in', months)), 'ezee'),
         read(query(collection(db, 'bookings'), where('propertyId', '==', pid), where('departureMonth', 'in', past)), 'ezee'),
-        read(query(collection(db, 'offlineBookings'), where('propertyId', '==', pid)), 'offline')]);
+        read(query(collection(db, 'offlineBookings'), where('propertyId', '==', pid)), 'offline'),
+        // Confirmed owner bookings hold the unit too, as on the Booking Form; no access to them just means none
+        getDocs(query(collection(db, 'ownerBookingRequests'), where('propertyId', '==', pid), where('status', '==', 'confirmed')))
+          .then(s => s.docs.map(d => ({ ...d.data(), status: '' }))).catch(() => [])]);
       if (seq !== this.occSeq) return;
+      this.stays = [...ez, ...ezPast, ...off, ...own];
       this.occ = occupancy([...ez, ...ezPast, ...off], this.today); this.occReady = true;
     },
     occOf(row) { return this.occ[row.id] || { now: null, next: null, last: null }; },
+    // One unit over the picked dates: the pill, the bold line and the small tag under it
+    freeOf(row) {
+      if (!this.occReady || this.occError) return { cls: 'grey', label: '…', main: '…', tag: '', tagCls: '' };
+      const f = this.free[row.id], day = iso => dayShort(iso, this.today), all = this.rangeNights;
+      const whole = `All ${all} night${all === 1 ? '' : 's'}`;
+      if (!f || f.free) {
+        const next = f?.nextIn ? `next check-in ${day(f.nextIn)}` : 'No bookings ahead';
+        return { cls: 'green', label: 'Free', main: whole, tag: f?.freeFrom && f.freeFrom >= this.today ? `Free from ${day(f.freeFrom)} · ${next}` : next, tagCls: 'free' };
+      }
+      const left = all - f.booked;
+      return { cls: 'amber', label: 'Taken', main: f.start > this.from ? `Booked ${day(f.start)} to ${day(f.end)}` : day(f.end),
+        tag: left ? `${left} of ${all} nights free` : 'No nights free', tagCls: 'out' };
+    },
+    // Free and Taken tables for the rows on this page, with the property-wide counts of what is listed
+    freeGroups(rows) {
+      const taken = x => this.free[x.id]?.free === false, count = list => `${list.length} unit${list.length === 1 ? '' : 's'}`;
+      if (!this.occReady || this.occError) return rows.length ? [{ name: 'Units', head: 'Availability', rows, count: count(this.shown) }] : [];
+      return [['Free', 'Free for your dates', x => !taken(x)], ['Taken', 'Free again', taken]]
+        .map(([name, head, is]) => ({ name, head, rows: rows.filter(is), count: count(this.shown.filter(is)) })).filter(g => g.rows.length);
+    },
     soon(iso) { return daysTo(iso, this.today) <= SOON_DAYS; },
     showMatch(x, k) {
       if (k === 'all') return true;
@@ -278,6 +356,12 @@ export default {
 .uf-vacant { height: 40px; display: inline-flex; align-items: center; gap: 8px; padding: 0 12px; border: 1px solid var(--border); border-radius: 8px; background: var(--surface); font-size: 13px; cursor: pointer; white-space: nowrap; }
 .uf-vacant:hover { border-color: var(--accent); }
 .uf-vacant input { width: 16px; height: 16px; margin: 0; accent-color: var(--accent); cursor: pointer; }
+/* 22 Dec 2026: the free-unit date picker in the search row */
+.uv-range { width: 280px; flex: none; }
+.uv-free { margin: 0 0 8px; color: var(--muted); }
+.uv-n { margin-left: 4px; color: var(--muted); }
+.uv-main { display: block; font-size: 15px; font-weight: 700; }
+.uv-tag.free { padding: 1px 7px; border-radius: 5px; background: var(--green-soft); color: var(--green); }
 /* 22 Dec 2026: the two unit views */
 .uv-tiles { display: grid; grid-template-columns: repeat(5, minmax(0, 1fr)); gap: 10px; margin-bottom: 16px; }
 .uv-tile { text-align: left; padding: 12px 16px; border: 1px solid var(--border); border-radius: 12px; background: var(--surface); color: var(--text); font: inherit; cursor: pointer; }
@@ -348,6 +432,7 @@ export default {
   .uv-tile { padding: 10px; } .uv-tile b { font-size: 20px; } .uv-tile span { font-size: 12px; line-height: 1.25; }
   .uv-tile small, .uv-tile.tenanted { display: none; }
   .uv-view { margin-left: 0; width: 100%; }
+  .uv-range { width: 100%; }
   .uv-wide { display: none; }
   .uv-ghead { display: block; margin: 0 0 8px; font-size: 15px; }
   .uv-cards { display: grid; gap: 10px; }

@@ -12,7 +12,7 @@
     </div>
     <!-- Each form stays loaded once opened, so switching tabs keeps what was typed (nothing is saved as a draft) -->
     <div v-for="t in TABS" :key="t.key" v-show="tab === t.key" role="tabpanel">
-      <component :is="t.form" v-if="seen[t.key]" :key="t.key" @dirty="v => dirty[t.key] = v" />
+      <component :is="t.form" v-if="seen[t.key] && (!t.fresh || tab === t.key)" :key="t.key" @dirty="v => dirty[t.key] = v" />
     </div>
   </main>
 </template>
@@ -27,7 +27,9 @@ import { askConfirm } from '@/lib/confirm.js';
 
 const TABS = [
   { key: 'utility', label: 'Utility Lodgment Form', form: markRaw(defineAsyncComponent(() => import('./booking-forms/UtilityForm.vue'))) },
-  { key: 'property', label: 'Property Inspection Form', form: markRaw(defineAsyncComponent(() => import('./booking-forms/PropertyInspectionForm.vue'))) }
+  { key: 'property', label: 'Property Inspection Form', form: markRaw(defineAsyncComponent(() => import('./booking-forms/PropertyInspectionForm.vue'))) },
+  // 22 Dec 2026 (Khairul): a list, not a form; re-read each time the tab is opened
+  { key: 'bills', label: 'All bills', fresh: true, form: markRaw(defineAsyncComponent(() => import('./booking-forms/AllBills.vue'))) }
 ];
 const BASE = '/Operations/booking-forms';
 

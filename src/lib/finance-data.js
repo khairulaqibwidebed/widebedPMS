@@ -56,14 +56,17 @@ export function loadUnits(propertyId) {
 }
 
 // Units with every terms version (so the settings panel can show history), plus the property rate version for the month.
-export async function loadSetup(propertyId, month) {
+// savedTerms: unit terms may be up to 10 minutes old (exports only). Anything that works out or saves money reads them fresh.
+// They are kept under units:<property>, so whatever forgets the units forgets these too.
+export async function loadSetup(propertyId, month, { savedTerms = false } = {}) {
+  const termsOf = async id => (await getDocs(collection(db, 'units', id, 'terms'))).docs.map(d => ({ id: d.id, ...d.data() }));
   const [units, rateSnap] = await Promise.all([
     loadUnits(propertyId).then(list => list.map(u => ({ ...u }))),   // copies: terms are added below, and the saved list is shared
     getDocs(collection(db, 'properties', propertyId, 'rateVersions'))
   ]);
-  const termSnaps = await Promise.all(units.map(u => getDocs(collection(db, 'units', u.id, 'terms'))));
+  const terms = await Promise.all(units.map(u => (savedTerms ? cached(`units:${propertyId}:terms:${u.id}`, TTL.mid, () => termsOf(u.id)) : termsOf(u.id))));
   units.forEach((u, i) => {
-    u.termHistory = termSnaps[i].docs.map(d => ({ id: d.id, ...d.data() }));
+    u.termHistory = terms[i];
     u.terms = latestVersion(u.termHistory, month);
   });
   // The property's rate versions with the shared Fees & Rates worked in (lib/shared-rates.js, 12 Nov 2026)
@@ -132,8 +135,10 @@ export function download(filename, data, type = 'text/csv') {
   document.body.appendChild(a); a.click(); a.remove();
   setTimeout(() => URL.revokeObjectURL(a.href), 4000);
 }
+// A cell starting like a formula is kept as text, so Excel never runs it (plain numbers and phone numbers are left alone)
+const noFormula = v => (typeof v === 'string' && /^[=+\-@\t\r]/.test(v) && !/^[+-]?[\d\s.,()-]*$/.test(v) ? "'" + v : v);
 export function toCSV(aoa) {
-  return '﻿' + aoa.map(r => r.map(v => { const s = v == null ? '' : String(v); return /[",\n\r]/.test(s) ? '"' + s.replace(/"/g, '""') + '"' : s; }).join(',')).join('\r\n');
+  return '﻿' + aoa.map(r => r.map(v => { const s = v == null ? '' : String(noFormula(v)); return /[",\n\r]/.test(s) ? '"' + s.replace(/"/g, '""') + '"' : s; }).join(',')).join('\r\n');
 }
 
 // SheetJS (with cell styles), loaded only when a page needs to read or write xlsx.

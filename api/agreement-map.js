@@ -26,7 +26,7 @@ async function caller(req) {
   const f = d.ok ? (await d.json()).fields || {} : {};
   const role = f.active?.booleanValue === false ? '' : f.role?.stringValue || '';
   const perms = f.perms?.arrayValue?.values?.map(v => v.stringValue) || PRESETS[role] || [];
-  if (role !== 'director' && !perms.includes('agreementSetup.view')) throw new HttpError(403, 'Only people with Agreement Setup can use auto-place.');
+  if (!role || (role !== 'director' && !perms.includes('agreementSetup.view'))) throw new HttpError(403, 'Only people with Agreement Setup can use auto-place.');
 }
 
 const SYSTEM = `You place form fields on a printed tenancy / service agreement (often English and Chinese side by side).

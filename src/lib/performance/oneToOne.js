@@ -15,6 +15,7 @@ import { useSession } from '@/stores/session.js';
 import { listParticipants } from './quarters.js';
 import { listQuestions, listAllForQuarter, loadAssignment } from './coh.js';
 import { ratersOf } from '@/lib/housekeeping.js';
+import { staffSnap } from '@/lib/staff-list.js';
 
 export const COMPANY = '1 World Short Stay Sdn Bhd';
 export const TOPIC = 'Performance Evaluation / Confirmation';
@@ -178,7 +179,7 @@ const positionOf = (u, hr) => String(hr?.position || '').trim() || `${ROLE_LABEL
 // Everything the page shows for a quarter: its questions and one row per active participant.
 export async function loadSession(quarterId) {
   const [participants, questions, evaluations, usersSnap, { pairs, general }] = await Promise.all([
-    listParticipants(quarterId), listQuestions(quarterId), listAllForQuarter(quarterId), getDocs(collection(db, 'users')), loadAssignment(quarterId)]);
+    listParticipants(quarterId), listQuestions(quarterId), listAllForQuarter(quarterId), staffSnap(), loadAssignment(quarterId)]);
   const users = Object.fromEntries(usersSnap.docs.map(d => [d.id, d.data()]));
   // Positions HR saved (staffHR). Not everyone who opens this page may read them: then the role name is used.
   let hr = {};

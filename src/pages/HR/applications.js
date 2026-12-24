@@ -6,8 +6,8 @@ import { DEFAULT_FORM, cleanForm } from '@/lib/application-form.js';
 import { listen } from '@/lib/use-live.js';
 import { audit } from '@/lib/finance-data.js';
 
-export const watchApplications = (onRows, onError) =>
-  listen(query(collection(db, 'applications'), orderBy('receivedAt', 'desc'), limit(2000)), onRows, { onError });
+export const watchApplications = (onRows, onError, n = 200) =>
+  listen(query(collection(db, 'applications'), orderBy('receivedAt', 'desc'), limit(n)), onRows, { onError });
 
 const stamp = me => ({ updatedAt: serverTimestamp(), updatedBy: me.user.uid, updatedByName: me.name || '' });
 
@@ -32,11 +32,16 @@ export async function saveNotes(me, a, notes) {
 
 // The questions an application was answered against (version 0 or none = the original Fillout form). Saved versions never change, so they are kept.
 const formCache = new Map([[0, DEFAULT_FORM]]);
-export async function loadForm(version) {
+// strict (printing): a saved version that is gone is an error, not the original form
+export async function loadForm(version, strict = false) {
   const v = Number(version) || 0;
   if (formCache.has(v)) return formCache.get(v);
   const d = await getDoc(doc(db, 'applicationForms', String(v)));
-  const form = d.exists() ? cleanForm(d.data().form) : DEFAULT_FORM;
+  if (!d.exists()) {
+    if (strict) throw Object.assign(new Error(`Version ${v} of the form, which this application was answered on, was not found. No PDF was made.`), { plain: true });
+    return DEFAULT_FORM;
+  }
+  const form = cleanForm(d.data().form);
   formCache.set(v, form);
   return form;
 }
@@ -53,7 +58,8 @@ export async function saveEmailSettings(me, data) {
   await b.commit();
 }
 // Emails the applicant of a rejected application (the server checks everything again)
-export const sendRejectEmail = id => call({ id }, 'rejectEmail');
+// mail: { subject, text } edited for this applicant; left out = the template
+export const sendRejectEmail = (id, mail) => call({ id, ...mail }, 'rejectEmail');
 // What passes and what does not for the two email scripts (the server tries each one and says which step fails)
 export const checkEmailConnections = () => call({}, 'checkEmail');
 

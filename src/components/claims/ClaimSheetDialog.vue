@@ -42,7 +42,7 @@
                 <tr v-for="(x, i) in lines(m)" :key="i" class="cs-c">
                   <td class="cs-g">{{ i + 1 }}</td><td class="cs-g">{{ dmy(x.date) }}</td><td class="cs-g">{{ x.supplier }}</td><td class="cs-g">{{ x.einvoice }}</td>
                   <td class="cs-g">{{ x.under }}</td><td class="cs-g">{{ dmy(x.einvoiceDate) }}</td><td class="cs-g">{{ x.origin }}</td><td class="cs-g">{{ x.invoiceNo }}</td>
-                  <td class="cs-g">{{ x.description }}</td><td class="cs-g">{{ x.unit }}</td><td class="cs-g">{{ x.cost == null ? '' : money(x.cost) }}</td>
+                  <td class="cs-g">{{ x.description }}</td><td class="cs-g">{{ x.unit }}</td><td class="cs-g">{{ typeof x.cost === 'string' ? x.cost : x.cost == null ? '' : money(x.cost) }}</td>
                   <td class="cs-g">{{ x.purpose }}</td><td class="cs-g cs-amt">{{ x.amount == null ? '' : money(x.amount) }}</td>
                 </tr>
                 <tr><td class="cs-g" v-for="n in 12" :key="n" style="height:20px"></td><td class="cs-g cs-amt"></td></tr>

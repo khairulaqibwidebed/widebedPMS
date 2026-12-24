@@ -3,12 +3,11 @@
     <div class="card-head"><h2>{{ `Owners · ${shownOwners.length}` }}</h2>
       <!-- 16 Nov 2026: the same switch as Table / Cards on Bookings -->
       <div class="seg slide st-seg" role="radiogroup" aria-label="Show owners"><button type="button" role="radio" :aria-checked="String(!showInactive)" :class="{ on: !showInactive }" @click="showInactive = false">{{ `Active (${activeCount})` }}</button><button type="button" role="radio" :aria-checked="String(showInactive)" :class="{ on: showInactive }" @click="showInactive = true">{{ `Deactivated (${offCount})` }}</button></div></div>
-    <p class="card-intro" v-if="acc.canEdit && !acc.ownerFull">Owner names and contact details are personal data (PDPA). Click an owner to change their name and contact. IC, date of birth, address and bank details need Owners Full access.</p>
-    <p class="card-intro" v-else-if="acc.viewOnly && acc.ownerNames && !acc.ownerFull">Owner details are personal data (PDPA). Click an owner to see their contact details. IC, date of birth, address and bank details need Owners Full access.</p>
+    <p class="card-intro" v-if="acc.viewOnly && acc.ownerNames && !acc.ownerFull">Owner details are personal data (PDPA). Click an owner to see their contact details. IC, date of birth, address and bank details need Owners Full access.</p>
     <p class="card-intro" v-else-if="acc.viewOnly && !acc.ownerNames">Owner names, contact and bank details are personal data (PDPA). This list shows each owner's units only.</p>
     <p class="card-intro" v-else>Owner names and bank details are personal data (PDPA). Only Accounting and Directors can see the full details; this list shows the owner's name and the last 4 digits of the bank account.</p>
     <!-- 25 Nov 2026 (Khairul): on the Owners page + Add owner is in the page header (addInHeader); Search then fills the row -->
-    <div class="toolbar tb-split"><input class="input" :class="{ 'ol-search': addInHeader }" type="search" placeholder="Search owner name or unit" v-model="ownerSearch" aria-label="Search owner"><button class="btn btn-primary" @click="$emit('add')" v-if="acc.canAdd && !addInHeader">+ Add owner</button></div>
+    <div class="toolbar tb-split"><input class="input" :class="{ 'ol-search': addInHeader }" type="search" placeholder="Search owner name or unit" v-model="ownerSearch" aria-label="Search owner"><button class="btn btn-primary" @click="$emit('add')" v-if="acc.canAddOwner && !addInHeader">+ Add owner</button></div>
     <Paged :items="shownOwners" v-slot="{ pageRows }">
     <div class="table-wrap">
       <table class="table">

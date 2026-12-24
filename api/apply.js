@@ -6,7 +6,8 @@
 //       step 'check' { filloutIds } | 'rows' { rows } -> { items: [{ filloutId, id, pending: [file numbers] }] }
 //       step 'file' { id, index }   copies one old Fillout file into the applicant's folder in HR's Drive
 //   { action: 'form' }                public -> { version, form }   the questions to show
-//   { action: 'rejectEmail', id }     HR or Director (Bearer token): emails the applicant of a rejected application (from hr@widebed.com)
+//   { action: 'rejectEmail', id, subject?, text? }   HR or Director (Bearer token): emails the applicant of a rejected application (from
+//       hr@widebed.com). subject + text replace the template for this applicant only; what was sent is kept on the application.
 //   { action: 'checkEmail' }          HR or Director (Bearer token): what passes and what does not for the two email scripts
 //   { action: 'saveForm', form }      HR or Director (Bearer token) -> { version, form }   saves a new version of the questions
 // applications/{id} is written only here, with the service account (FIREBASE_ADMIN_JSON, as api/push.js).
@@ -15,8 +16,8 @@ import { createSign, createHash } from 'node:crypto';
 import { audienceOf } from './_audience.js';
 import { applicationDrive } from './drive.js';
 import { FILE_KINDS, FILE_MAX, FILE_MB, FILE_EXT } from '../src/lib/application-fields.js';
-import { cleanAnswers, problems, cleanForm, fileKinds, DEFAULT_FORM } from '../src/lib/application-form.js';
-import { rejectMail, validEmail, mailHtml, signatureParts } from '../src/lib/application-email.js';
+import { cleanAnswers, capsAnswers, problems, cleanForm, fileKinds, DEFAULT_FORM } from '../src/lib/application-form.js';
+import { rejectMail, validEmail, mailHtml, signatureParts, MAIL_LIMITS } from '../src/lib/application-email.js';
 
 class HttpError extends Error { constructor(status, message) { super(message); this.status = status; } }
 const b64 = v => Buffer.from(typeof v === 'string' ? v : JSON.stringify(v)).toString('base64url');
@@ -232,10 +233,18 @@ async function rejectEmail(req, b) {
   if (!validEmail(a.email)) throw new HttpError(400, 'This applicant did not give a valid email address.');
   const s = await db.get('applicationSettings/rejectEmail');
   if (s && s.enabled === false) throw new HttpError(409, 'The rejection email is switched off in the email settings.');
-  const m = rejectMail(s, a);
+  let m = rejectMail(s, a);
+  // Edited for this applicant in the Reject popup (23 Dec 2026). The address still comes only from the application.
+  if (b.subject !== undefined || b.text !== undefined) {
+    const subject = String(b.subject || '').replace(/[\r\n]+/g, ' ').trim(), text = String(b.text || '').replace(/\r\n/g, '\n').trim();
+    if (!subject || !text) throw new HttpError(400, 'The email needs a subject and a message.');
+    if (subject.length > MAIL_LIMITS.subject || text.length > MAIL_LIMITS.body) throw new HttpError(400, 'The subject or the message is too long.');
+    m = { subject, text };
+  }
   const card = signatureParts(s?.signature);
   await hrScriptMail({ to: String(a.email).trim(), subject: m.subject, text: m.text, html: mailHtml(m.text, !!card), ...(card ? { image: card } : {}) });
-  await db.transaction(async (read, write) => write(`applications/${id}`, { rejectEmailAt: new Date(), rejectEmailBy: uid }, ['rejectEmailAt', 'rejectEmailBy']));
+  await db.transaction(async (read, write) => write(`applications/${id}`,
+    { rejectEmailAt: new Date(), rejectEmailBy: uid, rejectEmailSent: m }, ['rejectEmailAt', 'rejectEmailBy', 'rejectEmailSent']));
   return { sent: true };
 }
 
@@ -298,7 +307,7 @@ async function submit(req, b) {
   for (const m of Object.values(answers.medical)) m.raw = '';
   await limitSender(db, req);
   const id = newId(), now = new Date();
-  const record = await createApplication(db, id, { ...answers, status: 'new', source: 'form', formVersion: at.version, files: [], uploadStarts: 0,
+  const record = await createApplication(db, id, { ...capsAnswers(at.form, answers), status: 'new', source: 'form', formVersion: at.version, files: [], uploadStarts: 0,
     notes: '', history: [], receivedAt: now, updatedAt: now });
   await tellHr(db, id, record).catch(e => console.error('[apply] notification', e.message));
   await mailHr(id, record).catch(e => console.error('[apply] email', e.message));   // a failed email never fails the application
@@ -389,7 +398,7 @@ async function importOld(req, b) {
         .map(f => ({ kind: f.kind, name: String(f.name || 'file').replace(/[\\/]/g, '_').slice(-150), id: '', sourceUrl: oldUrl(f.url) }));
       // The id comes from the Fillout Submission ID, so the same file imported twice changes nothing
       // Imported answers always use the original Fillout questions (version 0), whatever the form is now
-      const record = await createApplication(db, `fo_${filloutId}`, { ...cleanAnswers(DEFAULT_FORM, row.answers, { all: true }), filloutId, status: 'new', source: 'fillout', formVersion: 0,
+      const record = await createApplication(db, `fo_${filloutId}`, { ...capsAnswers(DEFAULT_FORM, cleanAnswers(DEFAULT_FORM, row.answers, { all: true })), filloutId, status: 'new', source: 'fillout', formVersion: 0,
         files, notes: '', history: [], receivedAt: Number.isNaN(received.getTime()) ? new Date() : received, updatedAt: new Date() });
       items.push(item(`fo_${filloutId}`, record));
     }

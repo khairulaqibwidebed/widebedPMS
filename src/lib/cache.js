@@ -71,6 +71,8 @@ export async function clearCache(prefix = '') {
   for (const k of [...inflight.keys()]) if (k.startsWith(start)) inflight.delete(k);
   await run('readwrite', s => s.delete(IDBKeyRange.bound(start, start + '￿')));
   cacheState.loadedAt = 0;
+  // Refresh and Log out (everything forgotten): lists kept only in memory drop theirs too (lib/staff-list.js)
+  if (!prefix && typeof window !== 'undefined') window.dispatchEvent(new Event('wb-cache-cleared'));
 }
 
 // Per-record copies kept with the stamp they were read for (19 Nov 2026, Firestore reads): e.g. each owner's private

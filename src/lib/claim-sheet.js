@@ -5,7 +5,7 @@
 // 101 and 102 dates as dd/mm/yyyy whatever the PC's setting, 103 unused). Column M is 17 wide (10.66 in the original) so the account number fits). Rows 7 to 12 of the template are the expense rows (12 is the
 // closing row); more than 5 expenses push everything under them down. Rows 28 to 35 are the supplier / TIN list, grown the same way.
 // claimSheet(c) gives the values (also drawn by ClaimSheetDialog.vue as the preview); claimXlsx(c) gives the .xlsx file.
-import { ORIGINS, UNDER, TYPES } from '@/lib/claims.js';
+import { COST_OF, ORIGINS, UNDER, TYPES } from '@/lib/claims.js';
 import { readZip, writeZip, zipText } from '@/lib/zip-lite.js';
 import { safeFileName } from '@/lib/agreements/bytes.js';
 
@@ -34,7 +34,7 @@ export function claimSheet(c) {
     invoiceNo: x.invoiceNo || '',
     description: x.description || '',
     unit: x.unit || '',
-    cost: num(x.cost) || null,   // an empty cost is saved as 0; the popup shows N/A, so the sheet leaves it empty
+    cost: COST_OF[x.cost] || num(x.cost) || null,   // Owner or Tenant; an amount on older claims; empty when neither
     purpose: x.purpose || '',
     amount: num(x.amount) || 0,
   }));
@@ -137,7 +137,7 @@ function fillSheet(sheet, m) {
       cNum(`A${r}`, 48, i + 1),
       cDay(`B${r}`, 101, x?.date), cStr(`C${r}`, 92, x?.supplier), cStr(`D${r}`, 80, x?.einvoice), cStr(`E${r}`, 88, x?.under),
       cDay(`F${r}`, 101, x?.einvoiceDate), cStr(`G${r}`, 88, x?.origin), cStr(`H${r}`, 100, x?.invoiceNo), cStr(`I${r}`, 92, x?.description),
-      cStr(`J${r}`, 85, x?.unit), cNum(`K${r}`, 98, x?.cost ?? null), cStr(`L${r}`, 99, x?.purpose), cNum(`M${r}`, 53, x ? x.amount : null),
+      cStr(`J${r}`, 85, x?.unit), typeof x?.cost === 'string' ? cStr(`K${r}`, 98, x.cost) : cNum(`K${r}`, 98, x?.cost ?? null), cStr(`L${r}`, 99, x?.purpose), cNum(`M${r}`, 53, x ? x.amount : null),
     ].join('') + '</row>');
   }
   const closing = shift(rows.get(12), d);

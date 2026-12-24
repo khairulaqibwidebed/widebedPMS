@@ -23,9 +23,8 @@ export function portfolioAccess(role, me = null) {
     viewOnly,
     isDirector: role === 'director',
     isTopDirector: top,                                              // the Director only (company-wide one-off tools)
-    canAdd: ADDERS.includes(role),                                   // + Add property / unit / owner
-    // Marketing also open and edit properties, units and owners (Khairul 27 Oct): details and contact only, no money,
-    // owner link, status or bank details.
+    canAdd: ADDERS.includes(role),                                   // + Add property / unit (owners: canAddOwner below)
+    // Marketing also open and edit properties and units (Khairul 27 Oct): details only, no money, owner link or status.
     canEdit: role === 'marketing',
     // May read owner names (12 Nov 2026: Operations too, so the Owner list on a unit shows names). Contact and bank
     // details stay hidden on screen for view-only roles.
@@ -48,6 +47,7 @@ export function levelAccess(me) {
   return {
     ownerLevel: full ? 'edit' : me && can(me, 'owners.view') ? 'view' : 'none',
     ownerFull: full,
+    canAddOwner: full,   // 23 Dec 2026: by the Owners Full tick only, never by role (the owner's email opens the Owner Portal)
     // 20 Nov 2026 (Khairul): one permission per tab of the owner form.
     //   Contact info (BASE)  = ownerNames: names, email, phone, WhatsApp, WeChat (owners.view or more)
     //   Credentials          = ownerCreds: IC, date of birth, address, bank details

@@ -1,5 +1,5 @@
 <template>
-  <div class="pm-wrap">
+  <div class="pm-wrap" :style="{ '--top': top + 'px' }">
     <section class="card pm">
       <div class="pm-panel">
         <div class="pm-tools">
@@ -34,7 +34,7 @@
 
           <Transition name="pm-tab" mode="out-in">
             <div key="props" v-if="!active || tab === 'props'">
-              <div class="notice error pm-err" v-if="error">{{ error }}</div>
+              <div class="notice error pm-err" v-if="error"><b>Your properties could not load.</b> Search, stations and facilities still work.<small>{{ error }}</small><button type="button" class="link" @click="load(true)">Try again</button></div>
               <div class="pm-count" v-else><span aria-live="polite">{{ countText }}</span><label><input type="checkbox" v-model="vacantOnly"> Vacant only</label></div>
               <SkeletonRows v-if="loading && !rows.length" />
               <TransitionGroup tag="div" name="pm-rows" class="pm-list">
@@ -123,16 +123,17 @@ export default {
       rows: [], loading: true, error: '', q: '', open: false, act: -1, places: [], placeMsg: '', vacantOnly: false,
       stops: had.stops || [], activeId: had.activeId || '', radius: had.radius || 2, tab: had.tab || 'props', cats: had.cats || { rail: true, mall: true },
       sel: null, spots: null, spotsError: '', more: {}, trip: null, tripState: '', tripMsg: '', drives: {},
-      engine: '', zoom: 12, moved: 0, mapMsg: 'Loading the map…', mapFailed: false };
+      engine: '', zoom: 12, moved: 0, mapMsg: 'Loading the map…', mapFailed: false, top: 256 };
   },
   created() { this.map = null; this.marks = new Map(); this.off = {}; this.seq = 0; this.planSeq = 0; this.timer = 0; this.driveTimer = 0; this.gone = false; },   // map objects stay out of Vue's data
   async mounted() {
     document.addEventListener('click', this.outside); window.addEventListener('gm-auth-failure', this.refused);
+    this.sizer = new ResizeObserver(() => this.measure()); this.sizer.observe(this.$el.parentElement); this.measure();
     this.loadSpots(); if (this.stops.length > 1) this.plan();
     await Promise.all([this.load(), this.startMap()]);
   },
   beforeUnmount() {
-    this.gone = true; clearTimeout(this.timer); clearTimeout(this.driveTimer); document.removeEventListener('click', this.outside); window.removeEventListener('gm-auth-failure', this.refused);
+    this.gone = true; this.sizer?.disconnect(); clearTimeout(this.timer); clearTimeout(this.driveTimer); document.removeEventListener('click', this.outside); window.removeEventListener('gm-auth-failure', this.refused);
     kept = { who: this.me.user?.uid, stops: this.stops, activeId: this.activeId, radius: this.radius, tab: this.tab, cats: this.cats };
     this.closeMap();
   },
@@ -280,6 +281,7 @@ export default {
     },
 
     // ---- the map ----
+    measure() { let y = 0; for (let e = this.$el; e; e = e.offsetParent) y += e.offsetTop; if (y) this.top = y; },   // where the map starts on the page: the header above can be one row or two
     closeMap() { this.marks.forEach(m => m.pin.remove()); this.marks.clear(); Object.values(this.off).forEach(f => f?.()); this.off = {}; this.map?.destroy(); this.map = null; },
     refused() { this.closeMap(); this.startMap(true); },   // Google refused the key: carry on with OpenStreetMap
     async startMap(free = false) {
@@ -342,7 +344,7 @@ export default {
 /* Sized by the space the map really has (the sidebar may be open or closed), not by the window */
 .pm-wrap { container-type: inline-size; animation: pm-in var(--slow) var(--ease); }
 @keyframes pm-in { from { opacity: 0; translate: 0 .75rem; } }
-.pm { padding: 0; margin: 0; display: grid; grid-template-columns: 24rem minmax(0, 1fr); height: max(34rem, calc(100dvh - 16rem)); overflow: hidden; }
+.pm { padding: 0; margin: 0; display: grid; --panel: 24rem; grid-template-columns: var(--panel) minmax(0, 1fr); height: max(32rem, calc(100dvh - var(--top) - 4.75rem)); overflow: hidden; }
 .pm-panel { display: flex; flex-direction: column; min-height: 0; min-width: 0; border-right: 1px solid var(--border); }
 .pm b { font-weight: 600; } .pm small { font-size: .8125rem; color: var(--muted); }
 .pm .link { border: 0; background: none; padding: 0; color: var(--accent); font-size: .8125rem; font-weight: 500; }
@@ -356,9 +358,10 @@ export default {
 .pm-drop button { display: block; width: 100%; text-align: left; border: 0; background: none; color: var(--text); padding: .5rem .625rem; border-radius: .5rem; transition: background var(--fast); }
 .pm-drop button.act { background: var(--hover); } .pm-drop b, .pm-drop small { display: block; overflow-wrap: anywhere; } .pm-drop p { margin: .5rem .625rem; font-size: .8125rem; color: var(--muted); }
 
-.pm-scroll { flex: 1; min-height: 0; overflow: auto; overscroll-behavior: contain; scrollbar-gutter: stable; }
+.pm-scroll { flex: 1; min-height: 0; overflow: auto; overflow-x: hidden; overscroll-behavior: contain; scrollbar-width: thin; }
+.pm-scroll > * { width: calc(var(--panel) - 1px); }   /* the scrollbar sits in the side padding, so everything lines up with the search box */
 .pm-around { padding: 1rem 1rem .25rem; animation: pm-in var(--slow) var(--ease); } .pm-around h2 { margin: 0 0 .75rem; font-size: 1rem; font-weight: 600; overflow-wrap: anywhere; } .pm-around .seg { margin: 0 0 .5rem; }
-.pm-err { margin: 1rem; }
+.pm-err { margin: 1rem; width: auto; display: block; } .pm-err small { display: block; margin: .375rem 0; color: inherit; overflow-wrap: anywhere; }
 .pm-count { display: flex; justify-content: space-between; align-items: center; gap: .75rem; margin: 0; padding: .625rem 1rem; font-size: .8125rem; color: var(--text-2); } .pm-count label { flex: none; display: flex; gap: .375rem; align-items: center; cursor: pointer; } .pm-count input { accent-color: var(--accent); }
 .pm-list { position: relative; }
 .pm-row { display: flex; gap: .75rem; align-items: center; width: 100%; min-height: 3.5rem; text-align: left; border: 0; border-top: 1px solid var(--line); background: none; color: var(--text); padding: .625rem 1rem; transition: background var(--med) var(--ease); }
@@ -414,13 +417,15 @@ export default {
 .pm-canvas :deep(.leaflet-bar) { border: 1px solid var(--border); border-radius: .625rem; overflow: hidden; box-shadow: 0 2px 8px rgba(0, 0, 0, .12); } .pm-canvas :deep(.leaflet-bar a) { width: 2.25rem; height: 2.25rem; line-height: 2.25rem; background: var(--surface); color: var(--text); border-color: var(--border); }
 .pm-canvas :deep(.leaflet-control-attribution) { font-size: .6875rem; background: color-mix(in srgb, var(--surface) 85%, transparent); color: var(--text-2); } .pm-canvas :deep(.leaflet-control-attribution a) { color: inherit; }
 
-/* Half screen: a slimmer panel and one sliding row of map buttons */
-@container (max-width: 1020px) { .pm { grid-template-columns: 20rem minmax(0, 1fr); } .pm-chips { flex-wrap: nowrap; right: 0; padding-right: 3.75rem; overflow-x: auto; scrollbar-width: none; pointer-events: auto; padding-bottom: .5rem; mask-image: linear-gradient(90deg, #000 calc(100% - 5.5rem), transparent calc(100% - 3.25rem)); } }
+/* Half screen: a slimmer panel; the map buttons wrap into neat rows */
+@container (max-width: 1020px) { .pm { --panel: 20rem; } .pm-chips { gap: .375rem; } }
 /* Phone: search, map, then the stops and lists, all in the page's own scroll */
 @container (max-width: 700px) {
   .pm { display: flex; flex-direction: column; height: auto; overflow: visible; } .pm-panel { display: contents; }
-  .pm-tools { order: 1; padding: .75rem; } .pm-map { order: 2; height: min(26rem, 52vh); border-bottom: 1px solid var(--border); } .pm-scroll { order: 3; overflow: visible; scrollbar-gutter: auto; }
-  .pm-chips { top: .5rem; left: .5rem; } .pm-card { left: .5rem; bottom: 1.625rem; width: calc(100% - 1rem); padding: .875rem; } .pm-legend { left: .5rem; bottom: 1.625rem; }
+  .pm-tools { order: 1; } .pm-map { order: 2; height: min(26rem, 52vh); border-bottom: 1px solid var(--border); } .pm-scroll { order: 3; overflow: visible; } .pm-scroll > * { width: 100%; }
+  .pm-chips { top: .5rem; left: 0; right: 0; padding: 0 .5rem .5rem; flex-wrap: nowrap; overflow-x: auto; scrollbar-width: none; pointer-events: auto; } .pm-chips button { flex: none; }
+  .pm-canvas.google ~ .pm-chips { right: 3.25rem; } .pm-canvas :deep(.leaflet-top.leaflet-right) { top: auto; bottom: 1.625rem; }   /* zoom moves down, out of the buttons' way */
+  .pm-card { left: .5rem; bottom: 1.625rem; width: calc(100% - 1rem); padding: .875rem; } .pm-legend { left: .5rem; bottom: 1.625rem; }
 }
 @media (pointer: coarse) { .pm-chips button { height: 2.5rem; } .pm .link { min-height: 2.5rem; display: inline-flex; align-items: center; } }
 </style>
