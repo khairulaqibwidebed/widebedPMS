@@ -14,6 +14,11 @@ export const ALL_PTABS = [{ key: 'overview', label: 'Overview' }, { key: 'units'
 // 12 Nov 2026 (Khairul): a view-only role whose ticks include Portfolio Edit (Roles page or Staff ticks) works here like
 // Finance: full access to owners, properties, units and bookings, fees and bank details included. The rules already
 // allow it (portfolioEditor() = can('portfolio.edit')). Directors stay Directors.
+// Who may read statements and expenses. KEEP IN STEP with staff() in firebase/firestore.rules.
+const FIGURES = ['ezeeUpload', 'expenses', 'monthEnd', 'invoices', 'offlinePayments'];
+const readsFigures = (role, me) => ['director', 'branchDirector', 'it', 'finance'].includes(role) && !me ? true
+  : !!me && (['director', 'branchDirector', 'it'].includes(me.role) || can(me, 'reports.view') || FIGURES.some(k => can(me, `${k}.view`) || can(me, `${k}.edit`)));
+
 export function portfolioAccess(role, me = null) {
   const top = role === 'director';
   if (role === 'branchDirector') role = 'director';   // 24 Nov 2026: Branch Directors work as Directors (their own branches only)
@@ -21,6 +26,8 @@ export function portfolioAccess(role, me = null) {
   const viewOnly = VIEWERS.includes(role);
   return {
     viewOnly,
+    // 24 Dec 2026: Portfolio Full without a Finance page edits like Finance but is not shown (or made to read) statements
+    figures: !viewOnly && readsFigures(role, me),
     isDirector: role === 'director',
     isTopDirector: top,                                              // the Director only (company-wide one-off tools)
     canAdd: ADDERS.includes(role),                                   // + Add property / unit (owners: canAddOwner below)
@@ -32,7 +39,7 @@ export function portfolioAccess(role, me = null) {
     canBook: ['director', 'finance', 'operations'].includes(role),     // + New booking (direct, no inquiry)
     canOpenInquiry: ['director', 'finance', 'operations'].includes(role),
     guestOnTenant: ['director', 'finance'].includes(role),             // may change guest details kept on a tenant record
-    PTABS: viewOnly ? ALL_PTABS.slice(0, 3) : ALL_PTABS,
+    PTABS: viewOnly ? ALL_PTABS.slice(0, 3) : readsFigures(role, me) ? ALL_PTABS : ALL_PTABS.filter(t => t.key !== 'audit'),   // auditLog: same readers as statements
     // 16 Nov 2026 (Khairul): Owners and Bookings follow their own access levels (Settings > Roles / Staff accounts).
     ...levelAccess(me)
   };

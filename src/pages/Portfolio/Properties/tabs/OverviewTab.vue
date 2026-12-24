@@ -5,7 +5,7 @@
       <button type="button" class="card kpi kpi-link" v-if="acc.viewOnly" @click="$emit('tab', 'owners')"><div class="label">Owners</div><div class="value">{{ new Set(units.map(x => x.ownerId).filter(Boolean)).size }}</div><div class="hint">Linked to these units</div></button>
       <template v-else>
         <button type="button" class="card kpi kpi-link" @click="$emit('units', 'fixed')"><div class="label">Fixed rent a month</div><div class="value small">{{ `RM ${amt(fixedTotal)}` }}</div><div class="hint">{{ `${units.filter(x => isFixedTerms(x.terms)).length} fixed-rent units` }}</div></button>
-        <RouterLink class="card kpi kpi-link" :to="`/Finance/month-end?property=${property.id}&month=${asOf}`" title="Open Month-end payout"><div class="label">{{ `${monthOnly(asOf)} statements` }}</div><div class="value small">{{ done ? 'Completed' : 'Open' }}</div><div class="hint">Month-end payout</div></RouterLink>
+        <RouterLink class="card kpi kpi-link" v-if="acc.figures" :to="`/Finance/month-end?property=${property.id}&month=${asOf}`" title="Open Month-end payout"><div class="label">{{ `${monthOnly(asOf)} statements` }}</div><div class="value small">{{ done ? 'Completed' : 'Open' }}</div><div class="hint">Month-end payout</div></RouterLink>
         <button type="button" class="card kpi kpi-link" @click="$emit('units', 'none')"><div class="label">Needs attention</div><div class="value" :class="{ alert: units.filter(x => !x.terms).length }">{{ units.filter(x => !x.terms).length }}</div><div class="hint">Units not set up</div></button>
       </template>
     </section>
@@ -18,6 +18,11 @@
           <div class="kv"><span>Short code</span><span>{{ property.code || '—' }}</span></div>
           <div class="kv"><span>Address</span><span>{{ info.address || '—' }}</span></div>
           <div class="kv"><span>City · State</span><span>{{ [info.city, info.state].filter(Boolean).join(' · ') || '—' }}</span></div>
+          <!-- 24 Dec 2026: the spot on the Property Map -->
+          <div class="kv"><span>Map location</span><span>
+            <a class="ext-link" v-if="hasSpot" :href="`https://www.google.com/maps?q=${property.location.lat},${property.location.lng}`" target="_blank" rel="noopener">{{ property.location.approx ? 'Approximate ↗' : 'Open map ↗' }}</a><template v-else>Not set</template>
+            <button type="button" class="link uf-btn" v-if="canSetSpot" @click="spotOpen = true">{{ hasSpot ? 'Change' : 'Set location' }}</button></span></div>
+          <p class="help" v-if="spotOld">Address changed since the location was set. Check the location.</p>
         </div>
         <div>
           <div class="kv"><span>eZee account number</span><span>{{ info.ezeeAccount || '—' }}</span></div>
@@ -68,6 +73,7 @@
         </div>
       </div>
     </section>
+    <SetLocations v-if="spotOpen" :properties="[property]" :only="property" @close="spotOpen = false" @saved="spotOpen = false; $emit('saved', `Location of ${property.name} saved.`)" />
   </div>
 </template>
 
@@ -82,8 +88,12 @@ import { askConfirm } from '@/lib/confirm.js';
 import { friendlyError } from '@/lib/finance-data.js';
 import { loadDriveUnits, saveDriveUnits, canSetUpStates } from '@/lib/drive-states.js';
 import { useSession } from '@/stores/session.js';
+import { defineAsyncComponent } from 'vue';
+import { canSetLocations } from '@/lib/property-map.js';
+import { validSpot } from '@/lib/geo.js';
 
 export default {
+  components: { SetLocations: defineAsyncComponent(() => import('../../Map/SetLocations.vue')) },
   props: {
     property: { type: Object, required: true },
     units: { type: Array, required: true },
@@ -94,7 +104,7 @@ export default {
   emits: ['units', 'tab', 'edit', 'saved'],
   data() {
     return { driveLink: '', driveMsg: 'Checking…', own: null, unitsEdit: false, unitsPaste: '', unitsBusy: false, unitsErr: '',
-      photoUrl: '', photoMsg: '', photoBusy: false, photoPct: null, photoErr: '' };
+      photoUrl: '', photoMsg: '', photoBusy: false, photoPct: null, photoErr: '', spotOpen: false, canSetSpot: canSetLocations(useSession()) };
   },
   watch: {
     'property.id': { immediate: true, handler() { this.findDrive(); } },
@@ -103,6 +113,8 @@ export default {
   beforeUnmount() { if (this.photoUrl) URL.revokeObjectURL(this.photoUrl); },
   computed: {
     info() { return this.property.info || {}; },
+    hasSpot() { return validSpot(this.property.location); },
+    spotOld() { return this.hasSpot && (this.property.location.address || '') !== (this.info.address || ''); },
     canSetUnits() { return canSetUpStates(useSession()); },
     fixedTotal() { return this.units.filter(x => isFixedTerms(x.terms)).reduce((s, x) => s + (Number(x.terms.fixedRentAmount) || 0), 0); }
   },
