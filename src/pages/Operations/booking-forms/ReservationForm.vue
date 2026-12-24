@@ -423,7 +423,6 @@ import { sourcesForForms, feesForForms, sourceOptions, isAgentSource, normSource
 import { loadAgents } from '@/pages/Marketing/agents.js';
 import { lineRef, bookingLines, loadBookingLines, writeChange, writeChanges, commissionRequired, commHint, withCommission, commType, rateOn, loadHistory, todayYmd } from '@/lib/agent-commission.js';
 import { listStaff } from '@/lib/agreements/data.js';
-import MonthPicker from '@/components/MonthPicker.vue';
 import BookedDateField from '@/components/BookedDateField.vue';
 // 20 Nov 2026 (Khairul): the Sales person list. Base setting = Operations only (['operations']); opened to all staff for now (null)
 const SALES_ROLES = null;
@@ -436,9 +435,6 @@ const GENDERS = ['Male', 'Female', 'Other'].map(x => ({ value: x, label: x }));
 const RENTAL_STATUSES = [{ value: 'Paid', label: 'Paid' }, { value: 'Unpaid', label: 'Unpaid' }];
 // 16 Nov 2026: shown as Short / Mid / Long term; saved as Daily / Monthly / Yearly (lib/rent-term.js)
 const RENT_TYPES = RENT_TERMS.map(x => ({ value: x.value, label: x.label }));
-const YEARS = Array.from({ length: 10 }, (_, i) => ({ value: String(i + 1), label: `${i + 1} year${i ? 's' : ''}` }));   // Yearly Lease (20 Nov 2026)
-// YYYY-MM-01 plus n years (the check-out of a Yearly Lease)
-const plusYears = (iso, n) => `${+iso.slice(0, 4) + (+n || 1)}${iso.slice(4, 7)}-01`;
 // The Type of rent value (Daily / Monthly / Yearly) for a stay's nights or dates (termOf in lib/rent-term.js)
 const termValue = b => RENT_TERMS.find(x => x.key === termOf({ nights: b.nights, arrival: b.arrival, departure: b.departure }))?.value || '';
 // 25 Nov 2026: OTA = paid through the booking site (Agoda, Booking.com...); its receipt is optional
@@ -462,7 +458,6 @@ const firstMonthFees = d => {
 // offline booking (own BK id and booking no.), all with the same groupId (the first booking's id) and groupSize.
 // 4 Dec 2026: n months as 'YYYY-MM', starting `start` months from this month (start -1 = last month)
 const monthsAhead = (start, n) => Array.from({ length: n }, (_, i) => { const d = new Date(); d.setDate(1); d.setMonth(d.getMonth() + start + i); return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}`; });
-const MAX_UNITS = Infinity;   // 25 Nov 2026 (Khairul): no limit on units in one booking
 const newExtra = propertyId => ({ key: `u${Date.now()}${Math.random().toString(36).slice(2, 6)}`, propertyId: propertyId || '', unitId: '',
   rental: '', monthlyRent: '', securityDeposit: '', agentCommission: '', ...Object.fromEntries(FEES.map(f => [f.key, ''])), othersNote: '', customFees: {},
   amount: '', mainPasscode: '', currentExpiry: '', nextPasscode: '', nextExpiry: '', payId: doc(collection(db, 'offlinePayments')).id });
@@ -492,7 +487,7 @@ const STEP_OF = [[/tenant|phone|email|IC or passport|gender/i, 'tenant'], [/type
   [/amount paid|mode of payment|purpose|receipt/, 'payment'], [/passcode/, 'handover']];
 
 export default {
-  components: { PropertyPicker, OptionPicker, DriveFiles, FormField, StepStrip, FormSaved, InvoiceDialog, MonthPicker, BookedDateField },
+  components: { PropertyPicker, OptionPicker, DriveFiles, FormField, StepStrip, FormSaved, InvoiceDialog, BookedDateField },
   // resumeId (16 Nov 2026): an Awaiting payment booking (offlineBookings status 'pending') opened to finish it
   // prefill (24 Nov 2026): a row from Bulk Upload > New bookings (eZee), opened in this form so it is saved like any booking
   // made in the PMS: { ezeeNo, name, propertyId, unitId, arrival, departure, source, total, note }. The form starts filled in
@@ -527,7 +522,7 @@ export default {
   },
   data() {
     return {
-      GENDERS, RENTAL_STATUSES, RENT_TYPES, YEARS, PAY_MODES, FEES, MAX_UNITS,
+      GENDERS, RENTAL_STATUSES, RENT_TYPES, PAY_MODES, FEES,
       unitLists: {}, extraAuto: {}, clashes: {}, clashTimer: null, bookedMap: {},   // bookedMap: 4 Dec 2026, booked stays by 'propertyId|unitId'
        savedGroup: [], invIdx: 0, invoiceId: '',   // 25 Nov 2026: several units (unit lists by extra unit key)
       sources: normSources(null), feeSet: boxFees(normFees(null)), invoiceFees: normFees(null), autoFees: {},   // 23 Nov 2026: Booking settings (read once per visit)
@@ -648,18 +643,12 @@ export default {
     },
     // 16 Dec 2026: the nights the lease term goes by (a whole calendar month under 30 nights, 31 Jan - 28 Feb, counts as 30)
     termNights() { return leaseNights(this.bk.arrival, this.bk.departure); },
-    // Both dates set and check-out not before check-in (a same-day check-out, 0 nights, is allowed)
-    yearly() { return this.bk.rentType === 'Yearly'; },
-    // The last day of a Yearly Lease (the day before check-out): 1 Jan 2027, 1 year -> 31 Dec 2027
-    leaseEnd() { const d = this.bk.departure; if (!d) return ''; const t = new Date(Date.parse(d) - 864e5); return t.toISOString().slice(0, 10); },
     hasStay() { return !!(this.bk.arrival && this.bk.departure) && this.nights >= 0; },
     longTerm() { return this.termNights >= LONG_TERM_NIGHTS; },
     isOta() { return this.bk?.payMode === 'OTA'; },   // 25 Nov 2026: paid through the booking site, receipt optional
     // 20 Nov 2026: 2 months of rent is worked out for a Long-term lease (365+ nights) only; an amount typed in the box wins.
     // Monthly term and Short term: only what is typed (empty = no deposit).
     autoDeposit() { return leaseTerm(this.termNights) === 'long'; },
-    autoDepositAmt() { return this.autoDepOf(this.bk); },
-    depositChanged() { return this.depChanged(this.bk); },
     deposit() { return this.depositOf(this.bk); },   // 25 Nov 2026: per unit in depositOf(u)
     // Other fees on the Rent & deposit step (not the rental or security deposit); 3 decimals in the sum, 2 on screen
     // 16 Nov 2026: the total on Rent & deposit = rental + security deposit + other fees (same amounts the booking saves)
@@ -675,8 +664,6 @@ export default {
     // 23 Nov 2026: the deposit, then every fee with an amount (built-in and custom) in the Other fees order, on the first month.
     // Khairul: fees go on the first month only; other months get theirs with + on the booking's Payments tab.
     formCharges() { return this.chargesOf(this.bk); },
-    grandTotal() { return this.unitTotal(this.bk); },
-    feesTotal() { return this.feesTotalOf(this.bk); },
     dirty() { return this.ready && !this.saved && typed(this.bk) !== this.start; },
     // The steps and what each needs, taken from the checks in saveBooking() (which still runs on Save)
     // 16 Nov 2026 (Khairul): the steps follow Rental status. Unpaid: Invoice, no Payment or Handover (saved as Awaiting payment,
@@ -785,8 +772,6 @@ export default {
       if (!this.hasStay || n <= 0) return;
       if (!this.bk.rentType) this.bk.rentType = termValue({ nights: n, arrival: this.bk.arrival, departure: this.bk.departure });
     },
-    // Yearly Lease: the move-in moves to the 1st of its month and check-out follows the number of years
-    // 20 Nov 2026 (Khairul): Yearly Lease no longer sets the dates from a month + years (setYearly kept, unused)
     'steps.length'(n) { if (this.step > n - 1) this.step = Math.max(0, n - 1); },
     dirty: { handler(v) { this.$emit('dirty', v); }, immediate: true },
     // Name search: waits until typing stops (one query per pause, not per key), only while no tenant has been picked
@@ -950,23 +935,6 @@ export default {
       if (pid === this.bk.propertyId && this.units.length) return this.units;
       return loadUnits(pid);
     },
-    addProperty() {
-      if (!this.canMulti || this.allUnits.length >= MAX_UNITS) return;
-      if (!Array.isArray(this.bk.propRows)) this.bk.propRows = [];
-      this.bk.propRows.push({ key: `r${Date.now()}${Math.random().toString(36).slice(2, 6)}`, propertyId: '' });
-    },
-    removeProperty(i) {
-      const [r] = this.bk.propRows.splice(i, 1);
-      if (!r) return;
-      this.bk.extraUnits = (this.bk.extraUnits || []).filter(x => x.row !== r.key);
-      const l = { ...this.unitLists }; delete l[r.key]; this.unitLists = l;
-    },
-    async changeRowProperty(r) {
-      this.bk.extraUnits = (this.bk.extraUnits || []).filter(x => x.row !== r.key);
-      this.unitLists = { ...this.unitLists, [r.key]: [] };
-      try { const l = await this.listFor(r.propertyId); this.unitLists = { ...this.unitLists, [r.key]: l }; }
-      catch { this.formError = 'Could not load the units. Check your connection and try again.'; }
-    },
     // Draft opened: the unit lists of the other property rows (their ticked units stay)
     async loadExtraLists() {
       this.bk.extraUnits = fixExtras(this.bk.extraUnits);
@@ -993,13 +961,6 @@ export default {
         if (x.nextPasscode.trim() && !x.nextExpiry) return `Add the expiry date of the next door passcode for ${n}.`;
       }
       return '';
-    },
-    // Yearly Lease: move-in on the 1st of the month picked, check-out on the 1st after the last year (1 Jan 2027 + 1 year = 1 Jan 2028)
-    setYearly(month) {
-      const b = this.bk;
-      if (!b.years) b.years = '1';
-      if (!/^\d{4}-\d{2}$/.test(month || '')) { b.arrival = ''; b.departure = ''; return; }
-      b.arrival = `${month}-01`; b.departure = plusYears(b.arrival, b.years);
     },
     leaseHint(n) { return LEASE_HINT[leaseTerm(n)]; },
     short(iso) { if (!iso) return ''; const [, m, dd] = iso.slice(0, 10).split('-'); return `${+dd} ${MON[+m - 1]}`; },
@@ -1765,7 +1726,6 @@ export default {
 .fld-pick :deep(.op-btn) { width: 100%; min-height: 2.5rem; overflow: hidden; }
 .fld-pick :deep(.op-val) { display: block; max-width: 100%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; padding-right: 1.125rem; }   /* 25 Nov 2026: long text stays inside the box */
 .fld-pick :deep(.op-pop) { max-width: none; width: 100%; }
-.readonly { display: flex; align-items: center; background: var(--chip); color: var(--text); }
 .miss { margin: 0.375rem 0 0; padding-left: 1.125rem; }
 .miss li { margin: 0.125rem 0; }
 .miss .editlink { font-weight: 600; }
@@ -1788,11 +1748,6 @@ export default {
 .hit span { font-size: 0.75rem; color: var(--muted); }
 .link-btn { background: none; border: 0; padding: 0; font: inherit; color: var(--accent); font-weight: 600; cursor: pointer; }
 /* 25 Nov 2026: several units on one booking */
-.xu-row { margin-top: 0.25rem; }
-.xu-lab { display: flex; justify-content: space-between; align-items: baseline; gap: 0.5rem; }
-.xu-lab .link-btn { font-size: 0.75rem; font-weight: 500; }
-.xu-add { display: flex; align-items: center; gap: 0.75rem; flex-wrap: wrap; margin: 0.25rem 0 0.875rem; }
-.xu-add .help { margin: 0; }
 .xu-block { border-top: 1px solid var(--border); margin-top: 0.875rem; padding-top: 0.75rem; }
 .xu-head { font-size: 0.875rem; font-weight: 700; color: var(--accent); margin: 0.875rem 0 0.25rem; }
 .xu-grand { border: 1px solid var(--border); border-radius: var(--radius); padding: 0.625rem 0.875rem; margin-top: 1rem; background: var(--head); }
