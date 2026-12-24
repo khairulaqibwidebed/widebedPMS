@@ -10,6 +10,7 @@ import { audit } from '@/lib/finance-data.js';
 import { loadPdfKit } from '@/lib/statement-pdf.js';
 import { drawOnTemplate } from '@/lib/receipt-template-pdf.js';
 import { loadTemplateFile } from '@/lib/receipt-templates.js';
+import { chargeColumns } from '@/lib/owner-charges.js';
 
 // Letterhead, as on the reference receipt
 const NAME = 'WIDEBED Property Rental Management';
@@ -75,9 +76,9 @@ export async function newReceipt(me, rows, { first = false } = {}) {
     // 23 Dec 2026: the payment's own receipt template; what it used is kept with the receipt, so it reprints the same
     // Templates are for owner payments only (24 Dec 2026, Khairul): the one picked, else the changed default
     // (receiptTemplates/default). Every other receipt, and an owner one with neither, is the built-in layout below.
-    const own = fresh[0]?.data(), owner = own?.kind === 'owner';
-    const tplId = owner ? own.receiptTemplate || '' : '';
-    const tpl = owner ? (await tx.get(doc(db, 'receiptTemplates', tplId || 'default'))).data() || null : null;
+    const own = fresh[0]?.data(), isOwner = own?.kind === 'owner';
+    const tplId = isOwner ? own.receiptTemplate || '' : '';
+    const tpl = isOwner ? (await tx.get(doc(db, 'receiptTemplates', tplId || 'default'))).data() || null : null;
     if (tplId && !tpl) throw new Error("This payment's receipt template was deleted. Edit the payment and pick another one.");
     // A template with its own numbering prints prefix + number (e.g. CSS72323); the RC number stays the record's id.
     // Read here: a transaction reads everything before it writes.
@@ -149,9 +150,15 @@ export function amountWords(v) {
 // the person making the receipt may not read owners.
 export function templateValues(rows, rc, owner = {}) {
   const r = rows[0] || {};
+  // SST is typed on an owner payment; the payment's amount includes it. No SST: its three fields stay blank and
+  // "Amount before SST" is the whole amount.
+  const total = rows.reduce((t, x) => t + (Number(x.amount) || 0), 0), sst = rows.reduce((t, x) => t + (Number(x.sst) || 0), 0);
   return {
+    ...chargeColumns({ items: r.items, purpose: r.purpose, amount: total, sst, sstRate: r.sstRate, renoCost: r.renoCost }),
+    reno: r.renovationId || '',
+    net: money(total - sst), sstLabel: sst > 0 ? `SST ${r.sstRate || 8}%` : '', sstRate: sst > 0 ? `${r.sstRate || 8}%` : '', sstAmount: sst > 0 ? money(sst) : '',
     issued: dmy(new Intl.DateTimeFormat('en-CA', { timeZone: 'Asia/Kuala_Lumpur' }).format(rc.at)),
-    bankRef: r.bankRef || '', words: amountWords(rows.reduce((t, x) => t + (Number(x.amount) || 0), 0)),
+    bankRef: r.bankRef || '', words: amountWords(total),
     payCode: uniq(rows.map(x => x.remarks)).join(', '), checkedBy: r.verifiedByName || '', checkedOn: dmy(r.verifiedDate),
     email: owner.email || '', phone: owner.phone || owner.whatsapp || '', joint: uniq((owner.coOwners || []).map(c => c.fullName)).join(', '),
     property: uniq(rows.map(x => x.propertyName)).join(', '), unit: uniq(rows.map(x => x.unitCode)).join(', ')

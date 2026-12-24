@@ -1,6 +1,6 @@
 // Receipt templates (23 Dec 2026, Khairul): a PDF of your own with the receipt's values placed on it, picked per owner payment
 // (offlinePayments.receiptTemplate; '' = the standard Widebed receipt drawn in lib/receipt-pdf.js).
-//   receiptTemplates/{id}          { name, fileId, fileName, fields, prefix, numbered, digits, updatedAt, updatedBy, updatedByName }
+//   receiptTemplates/{id}          { name, fileId, fileName, fields, prefix, numbered, digits, payFor, sstRate, maxLines, updatedAt, updatedBy, updatedByName }
 //   counters/rt_{id}               { next }  only for a template with its own numbering (else receipts print RC-xxxx)
 //   receiptTemplateFiles/{fileId}  { data, name, createdAt, createdBy }  the PDF itself. Never changed or deleted: a receipt
 //                                  keeps the fileId and fields it was made with, so it reprints the same.
@@ -55,7 +55,9 @@ export async function saveTemplate(me, t, upload, setNext = null) {
     fileId = f.id; fileName = upload.name;
   }
   const data = { name: t.name.trim().slice(0, NAME_MAX), fileId, fileName, fields: t.fields,
-    prefix: t.numbered ? (t.prefix || '').trim() : '', numbered: !!t.numbered, digits: t.numbered ? t.digits || 1 : 1 };
+    prefix: t.numbered ? (t.prefix || '').trim() : '', numbered: !!t.numbered, digits: t.numbered ? t.digits || 1 : 1,
+    payFor: (t.payFor || []).map(o => ({ name: String(o.name || '').trim().slice(0, 120), sst: !!o.sst, reno: !!o.reno, pct: o.reno ? Math.min(Math.max(Number(o.pct) || 0, 0), 100) : 0 })).filter(o => o.name),
+    sstRate: Math.min(Math.max(Number(t.sstRate) || 0, 0), 100), maxLines: Math.min(Math.max(Math.round(Number(t.maxLines)) || 5, 1), 8) };
   if (t.numbered && setNext) batch.set(doc(db, 'counters', `rt_${ref.id}`), { next: setNext });
   batch.set(ref, { ...data, updatedAt: serverTimestamp(), updatedBy: me.user.uid, updatedByName: me.name || '' });
   audit(batch, me, { action: 'offlinePayment.template', entity: `receiptTemplates/${ref.id}`, changes: [{ field: 'name', old: t.id ? t.name : null, new: data.name }] });

@@ -1,4 +1,7 @@
 rules_version = '2';
+// Draft 1.82, 24 Dec 2026 (Khairul): renovations/{RN-0001} and counters/renovations (owner billing by % of the cost).
+// Draft 1.81, 24 Dec 2026 (Khairul): Operations may save an owner payment's charges (`items`, `sstRate`).
+// Draft 1.80, 24 Dec 2026 (Khairul): Operations may save `sst` on an owner payment.
 // Draft 1.79, 24 Dec 2026 (Khairul): a receipt template's own numbering (counters/rt_<templateId>).
 // Draft 1.78, 23 Dec 2026 (Khairul): same rules as 1.77, made smaller (request.resource.data written as nd() everywhere).
 //   Use nd() in new rules: the compiled size is close to the 256000 limit.
@@ -1068,7 +1071,7 @@ service cloud.firestore {
       // Draft 1.62: Operations add money received from an owner, always Pending, linked to no booking or bill.
       allow create: if role() == 'operations' && nd().createdBy == request.auth.uid && nd().kind == 'owner' && nd().status == 'Pending'
         && newKeysOnly(['state', 'kind', 'ownerId', 'date', 'amount', 'propertyId', 'propertyName', 'unitCode', 'guest', 'purpose', 'mode', 'bankRef', 'docsLink',
-          'remarks', 'status', 'verifiedByName', 'verifiedDate', 'createdAt', 'createdBy', 'submittedByName', 'receiptTemplate'])
+          'remarks', 'status', 'verifiedByName', 'verifiedDate', 'createdAt', 'createdBy', 'submittedByName', 'receiptTemplate', 'sst', 'items', 'sstRate', 'renovationId', 'renoCost'])
         && nd().ownerId is string && nd().amount is number && nd().amount > 0 && nd().verifiedByName == '' && nd().remarks == '';
       // Draft 1.03: the people who lodge utility bills (Operations) record a payment that pays bills, as Pending (Accounting checks it).
       allow create: if (finOrDir() || isOps() || can('bookingForms.view')) && nd().createdBy == request.auth.uid
@@ -1109,6 +1112,14 @@ service cloud.firestore {
     // A file is never changed or deleted: receipts keep using it.
     match /receiptTemplates/{id}     { allow read: if anyStaff(); allow write: if can('receiptTpl.view'); }
     match /receiptTemplateFiles/{id} { allow read: if anyStaff(); allow create: if can('receiptTpl.view'); }
+    // Draft 1.82: an owner's renovation and its cost (lib/renovations.js). Never deleted.
+    function renoUser() { return can('offlinePayments.edit') || role() == 'operations'; }
+    match /renovations/{id} { allow read: if anyStaff(); allow create, update: if renoUser(); }
+    match /counters/renovations {
+      allow read: if renoUser();
+      allow create: if renoUser() && nd().next == 2;
+      allow update: if renoUser() && nd().next == resource.data.next + 1;
+    }
     // Draft 1.25: Housekeeping. See the top of this file. KEEP IN STEP WITH lib/cleaning-access.js and lib/cleaning.js.
     function hkAdmin()   { return isDirector() || opsRole(); }
     function isHK()      { return role() == 'housekeeping'; }
