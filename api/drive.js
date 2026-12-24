@@ -604,7 +604,9 @@ export default async function handler(req, res) {
     const role = await roleOf(user);
     if (!role || role === 'ai') throw new HttpError(403, 'Only current staff can use these files.');
     const b = typeof req.body === 'string' ? JSON.parse(req.body || '{}') : (req.body || {});
-    if (WRITERS[b.kind] && WRITE_ACTIONS.includes(b.action) && !WRITERS[b.kind].includes(role))
+    // 24 Dec 2026: check-in guide files may also be changed with Portfolio Base or Full (as the guide itself, lib/checkin.js)
+    if (WRITERS[b.kind] && WRITE_ACTIONS.includes(b.action) && !WRITERS[b.kind].includes(role)
+      && !(b.kind === 'check-in' && any(await personOf(user, role), 'portfolio.view', 'portfolio.edit')))
       throw new HttpError(403, 'You cannot add or remove files here.');
     const scope = ['session', 'list', 'file', 'remove'].includes(b.action) ? await allowed(user, role, b) : {};
     let acct = acctOf(b.kind);
