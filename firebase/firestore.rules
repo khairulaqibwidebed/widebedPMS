@@ -1,4 +1,6 @@
 rules_version = '2';
+// Draft 1.84, 24 Dec 2026 (Khairul): applicationSettings/rejectDesign (the rejection email's HTML): Directors, or HR with the
+//   'mailDesign.view' tick.
 // Draft 1.83, 24 Dec 2026 (Khairul): check-in guides may also be read and written with Portfolio Base or Full (own properties).
 // Draft 1.82, 24 Dec 2026 (Khairul): renovations/{RN-0001} and counters/renovations (owner billing by % of the cost).
 // Draft 1.81, 24 Dec 2026 (Khairul): Operations may save an owner payment's charges (`items`, `sstRate`).
@@ -139,7 +141,7 @@ service cloud.firestore {
     function isTopDirector() { return role() == 'director'; }
     function isBD()       { return role() == 'branchDirector'; }
     function myBranches() { return myRec().get('branches', []); }
-    function bdDenied()   { return ['bookingSettings.edit', 'agreementSetup.view', 'whatsNew.edit', 'playbook.edit', 'sops.edit', 'payMethods.view', 'receiptTpl.view']; }
+    function bdDenied()   { return ['bookingSettings.edit', 'agreementSetup.view', 'whatsNew.edit', 'playbook.edit', 'sops.edit', 'payMethods.view', 'receiptTpl.view', 'mailDesign.view']; }
     function isIT()       { return role() == 'it'; }
     function isHR()       { return role() == 'hr'; }
     function opsRole()    { return role() == 'operations'; }
@@ -3114,6 +3116,8 @@ service cloud.firestore {
         && nd().get('signature', '') is string && nd().get('signature', '').size() <= 400000
         && nd().enabled is bool
         && sMax(nd().subject, 150) && sMax(nd().body, 3000);
+      allow create, update: if hrOrDir() && id == 'rejectDesign' && can('mailDesign.view')
+        && newKeysOnly(['html', 'updatedAt', 'updatedBy', 'updatedByName']) && sMax(nd().html, 20000);
       allow delete: if false;
     }
     // Draft 1.51: the application form's questions. applicationForms/current and the saved versions 1, 2, 3...

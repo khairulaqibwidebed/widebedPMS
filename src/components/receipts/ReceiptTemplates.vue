@@ -59,7 +59,7 @@
             <label>SST %<input class="input" type="number" min="0" max="100" v-model="t.sstRate"></label>
             <label>Max charges per receipt<input class="input" type="number" min="1" max="8" v-model="t.maxLines"></label>
           </div>
-          <p class="help">Owner payments with this template choose from this list. SST, when added, is worked out on the items ticked SST. Reno items can be billed as a % of the renovation cost; the box is the usual %.</p>
+          <p class="help">Owner payments with this template choose from this list. Items ticked SST are labelled with the rate in the list; each charge on a payment has its own "Add SST" tick. Reno items can be billed as a % of the renovation cost; the box is the usual %.</p>
           <template v-for="g in groups" :key="g.name">
             <h4>{{ g.name }}</h4>
             <button type="button" class="rt-field" v-for="f in g.fields" :key="f.k" :class="{ on: cur?.k === f.k, free: !count(f.k) }"

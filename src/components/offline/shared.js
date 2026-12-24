@@ -101,7 +101,7 @@ export default {
     // The mouse wheel over a focused number box would change the amount: let it scroll the form instead
     noWheel(e) { if (e.target.type === 'number' && e.target === document.activeElement) e.target.blur(); },
     // What the charges and the renovation are made of, to tell whether Edit changed them
-    chargeState(e) { return [e.items, e.sstOn, e.receiptTemplate, e.renoId, String(e.renoCost)]; },
+    chargeState(e) { return [e.items, e.receiptTemplate, e.renoId, String(e.renoCost)]; },
     chargeText(r) { return (r.items || []).map(x => `${x.for}${x.pct ? ` ${x.pct}%` : ''}${x.note ? ` (${x.note})` : ''}: RM ${Number(x.amount).toFixed(2)}`).concat(r.sst ? [`SST: RM ${Number(r.sst).toFixed(2)}`] : []).join('\n'); },
     // Billing past the renovation cost is allowed, after a warning
     async okOverCost(form, c) {

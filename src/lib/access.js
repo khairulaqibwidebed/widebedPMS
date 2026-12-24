@@ -81,6 +81,10 @@ export const PAGES = [
   // 14 Dec 2026: Staff Center > QC Site Inspection. Fill in the paper QC form on screen and download it as a PDF. Nothing is
   // saved (no Firestore data), so firestore.rules need no change. HR has it to start; Directors always; anyone else when ticked.
   { key: 'qcInspection',     label: 'QC Site Inspection',            group: 'Staff Center', to: ['/HR/qc-inspection'], viewOnly: true },
+  // 24 Dec 2026 (Khairul): the HTML layout of the rejection email (HR > Applications > Email settings > Edit design). No role
+  // has it to start; Directors always. Needs an HR account: the page is HR and Directors only.
+  // KEEP IN STEP WITH applicationSettings/rejectDesign in firestore.rules (Draft 1.84) and api/apply.js testDesign.
+  { key: 'mailDesign',       label: 'Rejection email design',        group: 'Staff Center',     to: [], viewOnly: true },
   // 17 Nov 2026: shown only on the AI Agent role (aiOnly). Everyone else reads these through their role.
   { key: 'aiIssues',         label: 'Issues (tickets and replies)',  group: 'AI Agent only', to: [], viewOnly: true, aiOnly: true },
   { key: 'aiAnnouncements',  label: 'Announcements',                 group: 'AI Agent only', to: [], viewOnly: true, aiOnly: true },
@@ -114,7 +118,8 @@ export const ROW_HELP = {
   tenantRequests: 'Base: read tenant requests and chats. Full: reply, make tickets and decline. Own properties only.',
   bookingForms: 'Fill in the utility and property inspection forms, and add new bookings.',
   inventory: 'Base: stock, item pages and the movement log. Full: receive, hand over, count and edit items.',
-  qcInspection: 'Fill in the QC site inspection form and download it as a PDF. Nothing is saved.'
+  qcInspection: 'Fill in the QC site inspection form and download it as a PDF. Nothing is saved.',
+  mailDesign: 'Edit the HTML layout of the rejection email. Only works for HR accounts.'
 };
 export const ACCESS_ROWS = PAGES.filter(p => !p.aiOnly).map(p => ({ id: p.key, label: p.label, group: p.group, keys: [p.key], sub: !!p.sub, help: ROW_HELP[p.key] || '' }));
 // The AI Agent's rows (17 Nov 2026): every page that has a view level (not the Content edit-only rows), plus the AI-only rows.
@@ -122,7 +127,7 @@ export const ACCESS_ROWS = PAGES.filter(p => !p.aiOnly).map(p => ({ id: p.key, l
 // Left out for the AI: payments and finance (Khairul 17 Nov 2026: not needed), people's work or personal records, and
 // pages that would let it act (forms, uploads). The rules accept only AI_VIEW_PERMS on roles/ai.
 const AI_SKIP = ['agreements', 'renewals', 'ownerCreds', 'ownerPayouts', 'agents', 'bookingForms', 'bulkUpload', 'offlineInquiries', 'agreementSetup', 'performance', 'driveFolders',
-  'offlinePayments', 'offlinePayDelete', 'payMethods', 'receiptTpl', 'ezeeUpload', 'expenses', 'monthEnd', 'invoices', 'reports', 'inventory', 'tenantRequests', 'qcInspection'];   // inventory: 30 Nov 2026 (not in aiViewPerms)
+  'offlinePayments', 'offlinePayDelete', 'payMethods', 'receiptTpl', 'ezeeUpload', 'expenses', 'monthEnd', 'invoices', 'reports', 'inventory', 'tenantRequests', 'qcInspection', 'mailDesign'];   // inventory: 30 Nov 2026 (not in aiViewPerms)
 const aiPage = p => !p.editOnly && !AI_SKIP.includes(p.key);
 export const AI_ROWS = PAGES.filter(aiPage).map(p => ({ id: p.key, label: p.label, group: p.group, keys: [p.key], ai: true }));
 export const AI_GROUP_NOTES = {
@@ -245,7 +250,7 @@ export function permsOf(me) {
 // Directors (view only for Branch Directors, may change later). KEEP IN STEP WITH bdDenied() in firestore.rules.
 export const BRANCH_DIRECTOR = 'branchDirector';
 export const DIRECTOR_ROLES = ['director', BRANCH_DIRECTOR];
-export const BD_DENIED = ['bookingSettings.edit', 'agreementSetup.view', 'whatsNew.edit', 'playbook.edit', 'sops.edit', 'tenantPortal.edit', 'payMethods.view', 'receiptTpl.view'];   // tenantPortal: 2 Dec 2026 (screen and Owner Portal server only, not in bdDenied() in the rules)
+export const BD_DENIED = ['bookingSettings.edit', 'agreementSetup.view', 'whatsNew.edit', 'playbook.edit', 'sops.edit', 'tenantPortal.edit', 'payMethods.view', 'receiptTpl.view', 'mailDesign.view'];   // tenantPortal: 2 Dec 2026 (screen and Owner Portal server only, not in bdDenied() in the rules)
 // dirLike: Director or Branch Director (Director powers; what they see is limited by lib/property-scope.js).
 // isTopDirector: the real Director only (Roles, company-wide settings, making Directors, every branch).
 export const dirLike = me => !!me && DIRECTOR_ROLES.includes(me.role);
