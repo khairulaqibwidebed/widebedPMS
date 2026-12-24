@@ -11,8 +11,12 @@
         </div>
       </div>
       <div class="head-tools">
+        <div class="seg slide pf-layout" role="radiogroup" aria-label="Show as">
+          <button type="button" role="radio" :aria-checked="layout === 'list'" :class="{ on: layout === 'list' }" @click="swap('list')">List</button>
+          <button type="button" role="radio" :aria-checked="layout === 'map'" :class="{ on: layout === 'map' }" @click="swap('map')">Map</button>
+        </div>
         <MonthPicker :ahead="1" v-model="asOf" @change="reload()" v-if="!acc.viewOnly" />
-        <RefreshButton @refresh="go()" />
+        <RefreshButton @refresh="go(); $refs.pmap?.load(true)" />
         <button class="btn" type="button" v-if="isTop" @click="stampOpen = true">Link owners and tenants</button>
         <!-- 25 Nov 2026 (Khairul): moved up from the bar above the list (that bar is gone; Search is inside the card) -->
         <button class="btn btn-primary" type="button" @click="openAdd(null)" v-if="acc.canAdd">+ Add property</button>
@@ -25,7 +29,16 @@
       <button class="btn btn-primary btn-sm" type="button" @click="openStates()">Set them now</button>
     </div>
 
-    <section class="kpis">
+    <!-- Property Map (24 Dec 2026): each property needs its spot set once -->
+    <div class="notice warn no-state-note" v-if="layout === 'map' && canSet && noSpot.length">
+      <span>{{ `${noSpot.length} ${noSpot.length === 1 ? 'property has' : 'properties have'} no location, so the map leaves ${noSpot.length === 1 ? 'it' : 'them'} out.` }}</span>
+      <button class="btn btn-sm" type="button" @click="spotsOpen = true">Set them now</button>
+    </div>
+
+    <PropertyMap ref="pmap" v-if="layout === 'map'" :local="properties" />
+    <SetLocations v-if="spotsOpen" :properties="properties" @close="spotsOpen = false" @saved="onSpot" />
+
+    <section class="kpis" :class="{ 'pf-in': swapped }" v-show="layout === 'list'">
       <button type="button" class="card kpi kpi-link" :class="{ on: !propAttn }" @click="propAttn = false; toList()"><div class="label">Properties</div><div class="value">{{ properties.length }}</div><div class="hint">Widebed manages</div></button>
       <button type="button" class="card kpi kpi-link" @click="propAttn = false; toList()"><div class="label">Units</div><div class="value">{{ allUnits.length }}</div><div class="hint">Across all properties</div></button>
       <template v-if="!acc.viewOnly">
@@ -35,7 +48,7 @@
         <button type="button" class="card kpi kpi-link" :class="{ on: propAttn }" @click="propAttn = !propAttn; toList()" title="Show only properties with units not set up"><div class="label">Needs attention</div><div class="value" :class="{ alert: notSetUp }">{{ notSetUp }}</div><div class="hint">{{ propAttn ? 'Showing these properties · click to show all' : 'Units not set up yet' }}</div></button>
       </template>
     </section>
-    <section class="card" ref="propList">
+    <section class="card" :class="{ 'pf-in': swapped }" ref="propList" v-show="layout === 'list'">
       <!-- 25 Nov 2026 (Khairul): Directors switch the list between active and switched-off properties, in the card header -->
       <div class="pf-head">
         <h2 class="t">{{ view === 'off' ? `Switched off (${switchedOff.length})` : acc.viewOnly ? 'Properties' : `Properties · ${monthName(asOf)}` }}</h2>
@@ -198,6 +211,9 @@ import StampStates from '@/components/StampStates.vue';
 import { STATES, stateOf, normState } from '@/lib/states.js';
 import { setPropertyState, forgetProperties, loadSwitchedOff, setPropertyActive, propertyRefs, deleteProperty } from '@/lib/portfolio-data.js';
 import { propertyLinks } from '@/lib/drive.js';
+import { defineAsyncComponent } from 'vue';
+import { canSetLocations } from '@/lib/property-map.js';
+import { validSpot } from '@/lib/geo.js';
 
 // 17 Nov 2026: each property's Drive folder status for the dot before its name, kept 10 minutes
 let driveCache = null;
@@ -207,17 +223,19 @@ const me = useSession();
 export default {
   popups: true,   // 16 Nov 2026: shown inside PropertiesRoute, so it opts in to the corner popups (lib/page-popups.js)
   mixins: [liveMixin],
-  components: { MonthPicker, RefreshButton, PropertyDrawer, StampStates },
+  components: { MonthPicker, RefreshButton, PropertyDrawer, StampStates,
+    PropertyMap: defineAsyncComponent(() => import('../Map/PropertyMap.vue')), SetLocations: defineAsyncComponent(() => import('../Map/SetLocations.vue')) },   // loaded only when opened
   // 4 Dec 2026 (lib/drafts.js): after a reload or update the Add property drawer opens again (it puts back its own
   // typing) and the search, "needs attention" and active / switched-off view come back.
   draft: {
     name: 'properties-page', quiet: true,
-    when() { return !!(this.adding || this.propSearch || this.propAttn || this.view !== 'active'); },
-    save() { return { adding: this.adding ? { prefill: this.adding.prefill || null } : null, q: this.propSearch, attn: this.propAttn, view: this.view }; },
+    when() { return !!(this.adding || this.propSearch || this.propAttn || this.view !== 'active' || this.layout !== 'list'); },
+    save() { return { adding: this.adding ? { prefill: this.adding.prefill || null } : null, q: this.propSearch, attn: this.propAttn, view: this.view, layout: this.layout }; },
     ready() { return !this.loading; },
     restore(d) {
       this.propSearch = d.q || ''; this.propAttn = !!d.attn;
       if (d.view === 'off' && this.switchedOff.length) this.view = 'off';
+      if (d.layout === 'map') this.layout = 'map';
       if (d.adding) this.adding = { prefill: d.adding.prefill };
     }
   },
@@ -236,6 +254,7 @@ export default {
       stampOpen: false,
       switchedOff: [], offAct: null, view: 'active',   // view: 'active' | 'off' (toolbar toggle, 25 Nov 2026)
         // Directors: switched-off properties; { p, kind: 'on' | 'delete', reason, busy, error }
+      layout: 'list', swapped: false, spotsOpen: false, canSet: canSetLocations(me),   // List | Map (24 Dec 2026)
       driveStatus: {}   // id -> 'linked' | 'missing' | 'state' (green dot = has a Drive folder)
     };
   },
@@ -243,6 +262,7 @@ export default {
     notSetUp() { return this.allUnits.filter(x => !x.terms).length; },
     // Properties with no state (neither the top-level field nor the form's), or only the form's (not stamped yet)
     noState() { return this.properties.filter(p => !normState(p.state)); },
+    noSpot() { return this.properties.filter(p => !validSpot(p.location)); },
     stillOpen() { return this.properties.filter(p => !this.isDone(p.id)).length; },
     // Completion is per unit: a 'partial' month document counts its completed units
     completedUnits() { return this.properties.reduce((n, p) => n + (this.isDone(p.id) ? this.unitsOf(p.id).length : (this.monthDocs[p.id]?.completedUnits || 0)), 0); },
@@ -397,11 +417,13 @@ export default {
     },
     // Summary cards: scroll to the list they filter.
     toList() { this.$nextTick(() => this.$refs.propList?.scrollIntoView({ behavior: 'smooth', block: 'start' })); },
+    onSpot(id, location) { this.properties = this.properties.map(p => (p.id === id ? { ...p, location } : p)); },
     openAdd(prefill) { this.okMsg = ''; this.adding = { prefill }; },
     onCreated(id) {
       this.adding = null;
       this.openPropertyPage(id);
     },
+    swap(to) { this.swapped = true; this.layout = to; },
     // Create property / Create unit on a new owner listing (lib/handoff.js). A property opens the add drawer filled in;
     // a unit moves to its property's Units tab, where PropertyPage opens the unit drawer.
     pickUpHandoff() {
@@ -442,7 +464,14 @@ export default {
 .pf-head .t { margin: 0; }
 .pf-search { width: 100%; height: 38px; margin-bottom: 14px; }
 .pf-view { margin: 0; width: 300px; flex: none; }
-@media (max-width: 640px) { .pf-view { width: 100%; } }
+.pf-layout { margin: 0; width: 150px; }
+/* List | Map (24 Dec 2026): the page coming back eases in, only after the switch has been used */
+.pf-in { animation: pf-in var(--slow) var(--ease); }
+@keyframes pf-in { from { opacity: 0; translate: 0 .75rem; } }
+/* The title gives way before the buttons, so they stay on one line; on a half screen or phone they get a full row that starts at the left edge */
+.page-head > div:first-child { flex: 1 1 0; min-width: 15rem; }
+@media (max-width: 1100px) { .page-head > .head-tools { flex: 1 0 100%; margin-left: 0; justify-content: flex-start; } }
+@media (max-width: 640px) { .pf-view { width: 100%; } .pf-layout { width: 100%; } .page-head > .head-tools > :not(.pf-layout) { flex: 1 1 auto; } }
 .off-acts { white-space: nowrap; }
 .off-acts .btn + .btn { margin-left: 6px; }
 .off-del { color: var(--red, #c0392b); border-color: currentColor; }

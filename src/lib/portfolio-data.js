@@ -826,6 +826,18 @@ export async function setPropertyPhoto(me, id, fileId, oldFileId = '') {
     changes: [{ field: 'photoFileId', old: oldFileId || null, new: fileId || null }], reason: fileId ? 'Building photo for the owner portal' : 'Building photo removed' });
   await b.commit();
 }
+// 24 Dec 2026: a property's spot on the Property Map. Its own field, never inside info: the rules allow only fixed keys there
+// for Marketing's edits. Same people as Edit property (portfolioEditor). Returns what was saved.
+export async function setPropertyLocation(me, p, { lat, lng, approx, source }) {
+  const text = l => (l ? `${l.lat}, ${l.lng}${l.approx ? ' (approximate)' : ''}` : null);
+  const location = { lat, lng, approx: !!approx, source: source === 'osm' ? 'osm' : 'manual', address: p.info?.address || '' };   // address: to notice a later change
+  const b = writeBatch(db);
+  b.update(doc(db, 'properties', p.id), { location: { ...location, setBy: me.user.uid, setAt: serverTimestamp() }, updatedAt: serverTimestamp(), updatedBy: me.user.uid });
+  audit(b, me, { action: 'property.location', entity: `properties/${p.id}`, propertyId: p.id,
+    changes: [{ field: 'location', old: text(p.location), new: text(location) }], reason: 'Location on the Property Map' });
+  await b.commit();
+  return location;
+}
 // A new property starts with the standard OTA rates.
 export async function createProperty(me, id, { name, code, info }) {
   const b = writeBatch(db);

@@ -18,6 +18,11 @@
           <div class="kv"><span>Short code</span><span>{{ property.code || '—' }}</span></div>
           <div class="kv"><span>Address</span><span>{{ info.address || '—' }}</span></div>
           <div class="kv"><span>City · State</span><span>{{ [info.city, info.state].filter(Boolean).join(' · ') || '—' }}</span></div>
+          <!-- 24 Dec 2026: the spot on the Property Map -->
+          <div class="kv"><span>Map location</span><span>
+            <a class="ext-link" v-if="hasSpot" :href="`https://www.google.com/maps?q=${property.location.lat},${property.location.lng}`" target="_blank" rel="noopener">{{ property.location.approx ? 'Approximate ↗' : 'Open map ↗' }}</a><template v-else>Not set</template>
+            <button type="button" class="link uf-btn" v-if="canSetSpot" @click="spotOpen = true">{{ hasSpot ? 'Change' : 'Set location' }}</button></span></div>
+          <p class="help" v-if="spotOld">Address changed since the location was set. Check the location.</p>
         </div>
         <div>
           <div class="kv"><span>eZee account number</span><span>{{ info.ezeeAccount || '—' }}</span></div>
@@ -68,6 +73,7 @@
         </div>
       </div>
     </section>
+    <SetLocations v-if="spotOpen" :properties="[property]" :only="property" @close="spotOpen = false" @saved="spotOpen = false; $emit('saved', `Location of ${property.name} saved.`)" />
   </div>
 </template>
 
@@ -82,8 +88,12 @@ import { askConfirm } from '@/lib/confirm.js';
 import { friendlyError } from '@/lib/finance-data.js';
 import { loadDriveUnits, saveDriveUnits, canSetUpStates } from '@/lib/drive-states.js';
 import { useSession } from '@/stores/session.js';
+import { defineAsyncComponent } from 'vue';
+import { canSetLocations } from '@/lib/property-map.js';
+import { validSpot } from '@/lib/geo.js';
 
 export default {
+  components: { SetLocations: defineAsyncComponent(() => import('../../Map/SetLocations.vue')) },
   props: {
     property: { type: Object, required: true },
     units: { type: Array, required: true },
@@ -94,7 +104,7 @@ export default {
   emits: ['units', 'tab', 'edit', 'saved'],
   data() {
     return { driveLink: '', driveMsg: 'Checking…', own: null, unitsEdit: false, unitsPaste: '', unitsBusy: false, unitsErr: '',
-      photoUrl: '', photoMsg: '', photoBusy: false, photoPct: null, photoErr: '' };
+      photoUrl: '', photoMsg: '', photoBusy: false, photoPct: null, photoErr: '', spotOpen: false, canSetSpot: canSetLocations(useSession()) };
   },
   watch: {
     'property.id': { immediate: true, handler() { this.findDrive(); } },
@@ -103,6 +113,8 @@ export default {
   beforeUnmount() { if (this.photoUrl) URL.revokeObjectURL(this.photoUrl); },
   computed: {
     info() { return this.property.info || {}; },
+    hasSpot() { return validSpot(this.property.location); },
+    spotOld() { return this.hasSpot && (this.property.location.address || '') !== (this.info.address || ''); },
     canSetUnits() { return canSetUpStates(useSession()); },
     fixedTotal() { return this.units.filter(x => isFixedTerms(x.terms)).reduce((s, x) => s + (Number(x.terms.fixedRentAmount) || 0), 0); }
   },
