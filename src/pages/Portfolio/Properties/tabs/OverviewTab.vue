@@ -5,7 +5,7 @@
       <button type="button" class="card kpi kpi-link" v-if="acc.viewOnly" @click="$emit('tab', 'owners')"><div class="label">Owners</div><div class="value">{{ new Set(units.map(x => x.ownerId).filter(Boolean)).size }}</div><div class="hint">Linked to these units</div></button>
       <template v-else>
         <button type="button" class="card kpi kpi-link" @click="$emit('units', 'fixed')"><div class="label">Fixed rent a month</div><div class="value small">{{ `RM ${amt(fixedTotal)}` }}</div><div class="hint">{{ `${units.filter(x => isFixedTerms(x.terms)).length} fixed-rent units` }}</div></button>
-        <RouterLink class="card kpi kpi-link" :to="`/Finance/month-end?property=${property.id}&month=${asOf}`" title="Open Month-end payout"><div class="label">{{ `${monthOnly(asOf)} statements` }}</div><div class="value small">{{ done ? 'Completed' : 'Open' }}</div><div class="hint">Month-end payout</div></RouterLink>
+        <RouterLink class="card kpi kpi-link" v-if="acc.figures" :to="`/Finance/month-end?property=${property.id}&month=${asOf}`" title="Open Month-end payout"><div class="label">{{ `${monthOnly(asOf)} statements` }}</div><div class="value small">{{ done ? 'Completed' : 'Open' }}</div><div class="hint">Month-end payout</div></RouterLink>
         <button type="button" class="card kpi kpi-link" @click="$emit('units', 'none')"><div class="label">Needs attention</div><div class="value" :class="{ alert: units.filter(x => !x.terms).length }">{{ units.filter(x => !x.terms).length }}</div><div class="hint">Units not set up</div></button>
       </template>
     </section>

@@ -5,9 +5,11 @@
 //   file = { fileId, name, mimeType, size }. Files are in Drive, area 'check-in' (api/drive.js).
 import { doc, getDoc, getDocs, setDoc, deleteDoc, collection, query, where, serverTimestamp } from 'firebase/firestore';
 import { db } from '@/lib/firebase.js';
+import { can } from '@/lib/access.js';
 
 export const MAX_STEPS = 20, MAX_IMAGES = 5, MAX_VIDEO_MB = 100, MAX_VIDEO_SECONDS = 120;
-export const canCheckIn = role => ['director', 'branchDirector', 'operations'].includes(role);
+// 24 Dec 2026: also anyone with Portfolio Base or Full (never the AI Agent). KEEP IN STEP with firestore.rules and api/drive.js.
+export const canCheckIn = me => !!me && me.role !== 'ai' && (['director', 'branchDirector', 'operations'].includes(me.role) || can(me, 'portfolio.view') || can(me, 'portfolio.edit'));
 
 // { '': property guide or undefined, <unitId>: unit guide }
 export async function loadGuides(propertyId) {

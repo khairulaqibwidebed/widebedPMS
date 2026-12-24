@@ -109,8 +109,8 @@ export default {
   },
   data() {
     const q = this.$route.query, base = portfolioAccess(me.role, me);
-    // 10 Dec 2026: the Check-in guide tab, for Directors and Operations
-    const acc = canCheckIn(me.role) ? { ...base, PTABS: [...base.PTABS, { key: 'checkin', label: 'Check-in guide' }] } : base;
+    // 10 Dec 2026: the Check-in guide tab, for Directors, Operations and (24 Dec) anyone with Portfolio access
+    const acc = canCheckIn(me) ? { ...base, PTABS: [...base.PTABS, { key: 'checkin', label: 'Check-in guide' }] } : base;
     const asOf = q.month || monthOffset(0);
     const months = Array.from({ length: 25 }, (_, i) => monthOffset(1 - i));
     if (!months.includes(asOf)) months.push(asOf);
@@ -165,7 +165,7 @@ export default {
     },
     async setPtab(k) {
       this.ptab = k; this.okMsg = ''; this.syncUrl();
-      if (k === 'audit' && !this.acc.viewOnly) await this.loadAudits();
+      if (k === 'audit' && this.acc.figures) await this.loadAudits();
     },
     async go() {
       this.loading = true; this.error = '';
@@ -180,12 +180,12 @@ export default {
         const [owners, units, monthDocs, bf] = await Promise.all([
           loadOwners(view, this.acc.ownerNames),
           loadUnitsOf([p], this.asOf, view),
-          view ? {} : loadMonthDocs([p], this.asOf),
-          view ? [] : loadBroughtForward(p.id, this.asOf)
+          this.acc.figures ? loadMonthDocs([p], this.asOf) : {},
+          this.acc.figures ? loadBroughtForward(p.id, this.asOf) : []
         ]);
         this.owners = owners; this.units = units; this.monthDocs = monthDocs; this.bfLines = bf;
         if (!view) {
-          if (this.ptab === 'audit') await this.loadAuditsNow(); else this.resetAudits();
+          if (this.ptab === 'audit' && this.acc.figures) await this.loadAuditsNow(); else this.resetAudits();
         }
       } catch (e) { this.error = friendlyError(e, 'load the portfolio'); }
       this.loading = false;

@@ -31,7 +31,7 @@
       <Paged v-if="acc.viewOnly" :items="shown" v-slot="{ pageRows }">
       <div class="table-wrap">
         <table class="table uf-table">
-          <thead><tr><th>Unit</th><th>Owner</th><th>Type</th><th class="num">Bedrooms</th><th class="num">Bathrooms</th><th class="num">Size (sq ft)</th></tr></thead>
+          <thead><tr><th>Unit</th><th>Owner</th><th>Type</th><th class="num">Bedrooms</th><th class="num">Bathrooms</th><th class="num">Size (sq ft)</th><template v-if="acc.bkView"><th class="uv-mid">Rent status</th><th>Next move-out</th><th>Next move-in</th><th>Vacant since</th></template></tr></thead>
           <tbody>
             <tr v-for="row in pageRows" :key="row.id" :class="{ clickable: acc.canEdit }" @click="acc.canEdit && $emit('open', row)">
               <td class="strong">{{ row.unitCode }}</td>
@@ -40,9 +40,16 @@
               <td class="num">{{ row.info?.bedrooms ?? '—' }}</td>
               <td class="num">{{ row.info?.bathrooms ?? '—' }}</td>
               <td class="num">{{ row.info?.sizeSqft ?? '—' }}</td>
+              <!-- 24 Dec 2026 (Khairul): rent status for view-only roles who may read bookings; no rent amount or booking details -->
+              <template v-if="acc.bkView">
+                <td class="uv-mid"><span class="muted" v-if="!occReady">…</span><template v-else><span class="pill" :class="occOf(row).now ? 'green' : 'grey'">{{ occOf(row).now ? 'Tenanted' : 'Vacant' }}</span><small class="muted term-tag" v-if="occOf(row).now">{{ TERM_LABEL[termOf(occOf(row).now)] }}</small></template></td>
+                <td class="uv-mvtd"><span class="muted" v-if="!occReady">…</span><template v-else-if="occOf(row).now?.departure"><b>{{ dayShort(occOf(row).now.departure, today) }}</b> <span class="uv-tag" :class="soon(occOf(row).now.departure) && 'out'">{{ leftText(daysTo(occOf(row).now.departure, today)) }}</span></template><span class="dash" v-else>—</span></td>
+                <td class="uv-mvtd"><span class="muted" v-if="!occReady">…</span><template v-else-if="occOf(row).next?.arrival"><b>{{ dayShort(occOf(row).next.arrival, today) }}</b> <span class="uv-tag" :class="soon(occOf(row).next.arrival) && 'in'">{{ leftText(daysTo(occOf(row).next.arrival, today)) }}</span><small class="muted uv-pend" v-if="occOf(row).next.status === 'pending'">awaiting payment</small></template><span class="dash" v-else>—</span></td>
+                <td class="nw"><span class="muted" v-if="!occReady">…</span><span class="dash" v-else-if="occOf(row).now">—</span><template v-else-if="occOf(row).last">{{ dayShort(occOf(row).last.departure, today) }}<small class="muted uv-sub">{{ agoText(occOf(row).last.departure, today) }}</small></template><template v-else>Never booked</template></td>
+              </template>
             </tr>
-            <SkeletonRows v-if="loading && !shown.length" table :cols="6" />
-            <tr v-show="!loading && !shown.length"><td colspan="6" class="muted">No units match.</td></tr>
+            <SkeletonRows v-if="loading && !shown.length" table :cols="acc.bkView ? 10 : 6" />
+            <tr v-show="!loading && !shown.length"><td :colspan="acc.bkView ? 10 : 6" class="muted">No units match.</td></tr>
           </tbody>
         </table>
       </div>
@@ -128,11 +135,11 @@
         <p class="muted uv-none" v-if="!shown.length">{{ loading || (!occReady && show !== 'all') ? 'Reading the units…' : 'No units match.' }}</p>
       </div>
       </Paged>
-      <p class="help occ-note" v-if="!acc.viewOnly">{{ occError || 'From the bookings in the PMS: offline bookings and the last eZee upload. Bookings made in eZee after that upload are not here yet. Cancelled bookings are left out.' }}</p>
+      <p class="help occ-note" v-if="!acc.viewOnly || acc.bkView">{{ occError || 'From the bookings in the PMS: offline bookings and the last eZee upload. Bookings made in eZee after that upload are not here yet. Cancelled bookings are left out.' }}</p>
       <div class="card-foot"><span>{{ acc.viewOnly ? `Showing ${shown.length} of ${units.length} units` : `Showing ${shown.length} of ${units.length} units${occReady ? ` · ${tenanted} tenanted · ${units.length - tenanted} vacant` : ''}` }}</span></div>
     </section>
 
-    <section class="card" style="margin-top:20px" v-if="!acc.viewOnly">
+    <section class="card" style="margin-top:20px" v-if="acc.figures">
       <h2 class="t">Audit log · unit settings</h2>
       <p class="card-intro">Every change is recorded with who, when, old and new value, effective month and reason. Saving asks for the reason. Entries can't be edited or deleted.</p>
       <Paged :items="unitAudits" keep-page @page="$emit('audit-page', $event)" v-slot="{ pageRows }">
@@ -212,7 +219,7 @@ export default {
     avail: 'all',      // with dates picked: all | free | taken
     move: null };   // the move date whose booking is open: { unitCode, head, b, from }
   },
-  watch: { ranged(v) { if (!v) this.avail = 'all'; }, 'property.id': { immediate: true, handler() { if (!this.acc.viewOnly) this.loadOcc(); } } },
+  watch: { ranged(v) { if (!v) this.avail = 'all'; }, 'property.id': { immediate: true, handler() { if (!this.acc.viewOnly || this.acc.bkView) this.loadOcc(); } } },
   computed: {
     ranged() { return !!this.from && !!this.to && this.to > this.from; },
     free() { return this.ranged ? availability(this.stays, this.from, this.to) : {}; },

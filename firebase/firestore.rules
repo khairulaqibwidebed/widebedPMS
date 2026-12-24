@@ -1,4 +1,5 @@
 rules_version = '2';
+// Draft 1.83, 24 Dec 2026 (Khairul): check-in guides may also be read and written with Portfolio Base or Full (own properties).
 // Draft 1.82, 24 Dec 2026 (Khairul): renovations/{RN-0001} and counters/renovations (owner billing by % of the cost).
 // Draft 1.81, 24 Dec 2026 (Khairul): Operations may save an owner payment's charges (`items`, `sstRate`).
 // Draft 1.80, 24 Dec 2026 (Khairul): Operations may save `sst` on an owner payment.
@@ -1163,15 +1164,16 @@ service cloud.firestore {
     }
 
     // Draft 1.55: check-in guides (lib/checkin.js). The tenant portal server reads them.
+    function ciStaff() { return hkAdmin() || (anyStaff() && !isAI() && portfolioViewer()); }   // Draft 1.83
     match /checkInGuides/{gid} {
-      allow get: if hkAdmin() && (resource == null || hkProp(resource.data.get('propertyId', '')));
-      allow list: if hkAdmin() && hkProp(resource.data.get('propertyId', ''));
-      allow create, update: if hkAdmin() && hkProp(nd().propertyId)
+      allow get: if ciStaff() && (resource == null || hkProp(resource.data.get('propertyId', '')));
+      allow list: if ciStaff() && hkProp(resource.data.get('propertyId', ''));
+      allow create, update: if ciStaff() && hkProp(nd().propertyId)
         && newKeysOnly(['propertyId', 'unitId', 'steps', 'updatedBy', 'updatedByName', 'updatedAt'])
         && lMax(nd().steps, 20)
         && gid == (nd().unitId == '' ? nd().propertyId : nd().unitId)
         && hkBy(nd());
-      allow delete: if hkAdmin() && hkProp(resource.data.get('propertyId', ''));
+      allow delete: if ciStaff() && hkProp(resource.data.get('propertyId', ''));
     }
 
     match /cleaningRequests/{reqId} {

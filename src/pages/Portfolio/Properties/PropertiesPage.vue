@@ -15,7 +15,7 @@
           <button type="button" role="radio" :aria-checked="layout === 'list'" :class="{ on: layout === 'list' }" @click="swap('list')">List</button>
           <button type="button" role="radio" :aria-checked="layout === 'map'" :class="{ on: layout === 'map' }" @click="swap('map')">Map</button>
         </div>
-        <MonthPicker :ahead="1" v-model="asOf" @change="reload()" v-if="!acc.viewOnly" />
+        <MonthPicker :ahead="1" v-model="asOf" @change="reload()" v-if="!plain" />
         <RefreshButton @refresh="go(); $refs.pmap?.load(true)" />
         <button class="btn" type="button" v-if="isTop" @click="stampOpen = true">Link owners and tenants</button>
         <!-- 25 Nov 2026 (Khairul): moved up from the bar above the list (that bar is gone; Search is inside the card) -->
@@ -41,7 +41,7 @@
     <section class="kpis" :class="{ 'pf-in': swapped }" v-show="layout === 'list'">
       <button type="button" class="card kpi kpi-link" :class="{ on: !propAttn }" @click="propAttn = false; toList()"><div class="label">Properties</div><div class="value">{{ properties.length }}</div><div class="hint">Widebed manages</div></button>
       <button type="button" class="card kpi kpi-link" @click="propAttn = false; toList()"><div class="label">Units</div><div class="value">{{ allUnits.length }}</div><div class="hint">Across all properties</div></button>
-      <template v-if="!acc.viewOnly">
+      <template v-if="!plain">
         <RouterLink class="card kpi kpi-link" :to="`/Finance/month-end?month=${asOf}`" title="Open Month-end payout"><div class="label">{{ `${monthOnly(asOf)} statements` }}</div>
           <div class="value small">{{ `${completedUnits} of ${allUnits.length} completed` }}</div>
           <div class="hint">{{ `${stillOpen} ${stillOpen === 1 ? 'property' : 'properties'} still open` }}</div></RouterLink>
@@ -51,7 +51,7 @@
     <section class="card" :class="{ 'pf-in': swapped }" ref="propList" v-show="layout === 'list'">
       <!-- 25 Nov 2026 (Khairul): Directors switch the list between active and switched-off properties, in the card header -->
       <div class="pf-head">
-        <h2 class="t">{{ view === 'off' ? `Switched off (${switchedOff.length})` : acc.viewOnly ? 'Properties' : `Properties · ${monthName(asOf)}` }}</h2>
+        <h2 class="t">{{ view === 'off' ? `Switched off (${switchedOff.length})` : plain ? 'Properties' : `Properties · ${monthName(asOf)}` }}</h2>
         <div class="seg slide pf-view" role="radiogroup" aria-label="Show properties" v-if="isDirector && switchedOff.length">
           <button type="button" role="radio" :aria-checked="view === 'active'" :class="{ on: view === 'active' }" @click="view = 'active'">{{ `Active (${properties.length})` }}</button>
           <button type="button" role="radio" :aria-checked="view === 'off'" :class="{ on: view === 'off' }" @click="view = 'off'">{{ `Switched off (${switchedOff.length})` }}</button>
@@ -83,21 +83,31 @@
       <div class="table-wrap">
         <!-- 20 Nov 2026 (Khairul): fixed column widths so the columns don't jump when changing pages -->
         <table class="table prop-table">
-          <colgroup v-if="acc.viewOnly"><col style="width:34%"><col style="width:14%"><col style="width:10%"><col style="width:30%"><col style="width:12%"></colgroup>
+          <colgroup v-if="plain"><col :style="{ width: acc.bkView ? '26%' : '34%' }"><col style="width:12%"><col style="width:8%"><col v-if="acc.bkView" style="width:22%"><col :style="{ width: acc.bkView ? '22%' : '30%' }"><col style="width:10%"></colgroup>
           <colgroup v-else><col style="width:24%"><col style="width:7%"><col style="width:17%"><col style="width:16%"><col style="width:10%"><col style="width:15%"><col style="width:11%"></colgroup>
-          <thead v-if="acc.viewOnly"><tr><th>Property</th><th>Short code</th><th class="num">Units</th><th>City · State</th><th></th></tr></thead>
+          <thead v-if="plain"><tr><th>Property</th><th>Short code</th><th class="num">Units</th><th v-if="acc.bkView" title="Today, from eZee and offline bookings">Rent status summary</th><th>City · State</th><th></th></tr></thead>
           <thead v-else><tr><th>Property</th><th class="num">Units</th><th title="Today, from eZee and offline bookings (same as each property's Units tab)">Rent status summary</th><th>{{ `${monthOnly(asOf)} statements` }}</th><th>Status</th><th>Needs attention</th><th></th></tr></thead>
           <tbody>
             <template v-for="p in pageRows" :key="p.id">
-              <tr class="clickable m-row" @click="openPropertyPage(p.id)" v-if="acc.viewOnly">
+              <tr class="clickable m-row" @click="openPropertyPage(p.id)" v-if="plain">
                 <td class="strong"><span class="dl-dot" :class="driveStatus[p.id]" v-if="driveStatus[p.id]" :title="dotTitle(p)"></span>{{ p.name }}</td>
                 <td>{{ p.code || '—' }}</td>
                 <td class="num">{{ unitsOf(p.id).length }}</td>
+                <td class="rs-cell" v-if="acc.bkView">
+                  <span class="muted" v-if="!unitsOf(p.id).length">—</span>
+                  <span class="muted" v-else-if="!(p.id in rent)">…</span>
+                  <span class="muted" v-else-if="rent[p.id] === null" title="Bookings could not be read">Could not read</span>
+                  <template v-else>
+                    <div class="rs-text">{{ `${rentCount(p.id).tenanted} tenanted · ${rentCount(p.id).vacant} vacant` }}</div>
+                    <div class="rs-bar"><span :style="{ width: `${100 * rentCount(p.id).tenanted / unitsOf(p.id).length}%` }"></span></div>
+                  </template>
+                </td>
                 <td>{{ [p.info?.city, stateOf(p)].filter(Boolean).join(' · ') || '—' }}</td>
                 <td class="chev-col"><ViewChevron :label="`Open ${p.name}`" @click.stop="openPropertyPage(p.id)" /></td>
                 <td class="ct-m"><div class="mc"><div class="mc-body">
                   <div class="mc-title"><span class="dl-dot" :class="driveStatus[p.id]" v-if="driveStatus[p.id]"></span>{{ p.name }}</div>
                   <div class="mc-sub">{{ [p.code, `${unitsOf(p.id).length} ${unitsOf(p.id).length === 1 ? 'unit' : 'units'}`, p.info?.city, stateOf(p)].filter(Boolean).join(' · ') }}</div>
+                  <div class="mc-sub" v-if="acc.bkView && unitsOf(p.id).length && rent[p.id]">{{ `${rentCount(p.id).tenanted} tenanted · ${rentCount(p.id).vacant} vacant` }}</div>
                 </div><ViewChevron :label="`Open ${p.name}`" @click.stop="openPropertyPage(p.id)" /></div></td>
               </tr>
               <tr class="clickable m-row" @click="openPropertyPage(p.id)" v-else>
@@ -128,8 +138,8 @@
                 </div><ViewChevron :label="`Open ${p.name}`" @click.stop="openPropertyPage(p.id)" /></div></td>
               </tr>
             </template>
-            <SkeletonRows v-if="loading && !shownProperties.length" table :cols="acc.viewOnly ? 5 : 7" />
-            <tr v-show="!loading && !shownProperties.length"><td :colspan="acc.viewOnly ? 5 : 7" class="muted">{{ acc.viewOnly ? 'No properties yet.' : 'No properties yet. Add one, or upload an eZee report and it is created for you.' }}</td></tr>
+            <SkeletonRows v-if="loading && !shownProperties.length" table :cols="plain ? (acc.bkView ? 6 : 5) : 7" />
+            <tr v-show="!loading && !shownProperties.length"><td :colspan="plain ? (acc.bkView ? 6 : 5) : 7" class="muted">{{ plain ? 'No properties yet.' : 'No properties yet. Add one, or upload an eZee report and it is created for you.' }}</td></tr>
           </tbody>
         </table>
       </div>
@@ -259,6 +269,7 @@ export default {
     };
   },
   computed: {
+    plain() { return this.acc.viewOnly || !this.acc.figures; },
     notSetUp() { return this.allUnits.filter(x => !x.terms).length; },
     // Properties with no state (neither the top-level field nor the form's), or only the form's (not stamped yet)
     noState() { return this.properties.filter(p => !normState(p.state)); },
@@ -381,10 +392,11 @@ export default {
       } catch (e) { a.error = friendlyError(e, a.kind === 'on' ? 'switch the property on' : 'delete the property'); a.busy = false; }
     },
     async loadSummary() {
-      if (this.acc.viewOnly) {
-        // View-only roles: unit counts only (units read without their terms).
+      if (this.plain) {
+        // View-only roles, and editors without Finance access: unit counts only (units read without their terms).
         this.allUnits = await loadUnitsOf(this.properties, this.asOf, true);
         this.monthDocs = {};
+        if (this.acc.bkView) this.loadRent();
       } else {
         // The month summaries hold each property's units and arrangements, so units, terms, owners and expenses are not read.
         const s = await loadPropertiesSummary(this.properties, this.asOf, me);
