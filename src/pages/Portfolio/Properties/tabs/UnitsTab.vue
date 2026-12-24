@@ -5,51 +5,44 @@
     </div>
     <section class="card">
       <h2 class="t">{{ `Units · ${units.length}` }}</h2>
-      <p class="card-intro" v-if="acc.viewOnly">{{ `Every unit in this property with its owner code, type and rooms. ${acc.canAdd ? 'You can add a unit; changes to' : 'Changes to'} units, fees and rent are made by Accounting and Directors.` }}</p>
-      <p class="card-intro" v-else>{{ `Today is ${dayShort(today, today)} ${today.slice(0, 4)}. ${view === 'unit' ? 'Units in number order.' : 'The next move comes first.'} Click a date to see its booking, or a unit to change its settings.` }}</p>
+      <p class="card-intro" v-if="basic">{{ `Every unit in this property with its owner code, type and rooms. ${acc.canAdd ? 'You can add a unit; changes to' : 'Changes to'} units, fees and rent are made by Accounting and Directors.` }}</p>
+      <p class="card-intro" v-else>{{ `Today is ${dayShort(today, today)} ${today.slice(0, 4)}. ${view === 'unit' ? 'Units in number order.' : 'The next move comes first.'} Click a date to see its booking${canOpen ? ', or a unit to change its settings' : ''}.` }}</p>
       <!-- 22 Dec 2026: how many units move this week; a click shows only those -->
-      <div class="uv-tiles" v-if="!acc.viewOnly" role="group" aria-label="Show units">
+      <div class="uv-tiles" v-if="!basic" role="group" aria-label="Show units">
         <button type="button" class="uv-tile" v-for="t in tiles" :key="t.key" :class="[t.key, { on: show === t.key }]" :aria-pressed="show === t.key" @click="show = t.key">
           <b>{{ t.n }}</b><span>{{ t.label }}</span><small>{{ t.sub }}</small></button>
       </div>
       <div class="toolbar">
         <input class="input" type="search" placeholder="Search unit or owner" v-model="search" aria-label="Search unit">
         <!-- 16 Nov 2026 (Khairul): filter by the term of today's booking (Type of rent on the booking form), or vacant -->
-        <OptionPicker class="uf-pick" v-if="!acc.viewOnly && view === 'unit' && !ranged" v-model="term" :options="termOptions" label="Filter units" />
+        <OptionPicker class="uf-pick" v-if="!basic && view === 'unit' && !ranged" v-model="term" :options="termOptions" label="Filter units" />
         <!-- 22 Dec 2026 (Khairul): pick the stay in one calendar and every unit is marked Free or Taken -->
-        <DateRange class="uv-range" v-if="!acc.viewOnly" v-model:from="from" v-model:to="to" :min="today" />
+        <DateRange class="uv-range" v-if="!basic" v-model:from="from" v-model:to="to" :min="today" />
         <!-- 22 Dec 2026 (Khairul, mockup A): with dates picked, the order switch gives way to All / Free / Taken -->
-        <div class="seg slide light inline uv-view" role="group" aria-label="Show free or taken units" v-if="!acc.viewOnly && ranged">
+        <div class="seg slide light inline uv-view" role="group" aria-label="Show free or taken units" v-if="!basic && ranged">
           <button type="button" v-for="o in availOptions" :key="o.key" :class="{ on: avail === o.key }" :aria-pressed="avail === o.key" @click="avail = o.key">{{ o.label }} <span class="uv-n">{{ o.n }}</span></button>
         </div>
-        <div class="seg slide light inline uv-view" role="group" aria-label="Order of units" v-else-if="!acc.viewOnly">
+        <div class="seg slide light inline uv-view" role="group" aria-label="Order of units" v-else-if="!basic">
           <button type="button" :class="{ on: view === 'unit' }" :aria-pressed="view === 'unit'" @click="view = 'unit'">Unit number</button>
           <button type="button" :class="{ on: view === 'soon' }" :aria-pressed="view === 'soon'" @click="view = 'soon'">Soonest move</button>
         </div>
       </div>
-      <p class="uv-free" v-if="ranged && !acc.viewOnly && (!occReady || occError)" aria-live="polite">{{ occError ? 'Some bookings could not be read, so availability is not shown.' : 'Reading the bookings…' }}</p>
-      <Paged v-if="acc.viewOnly" :items="shown" v-slot="{ pageRows }">
+      <p class="uv-free" v-if="ranged && !basic && (!occReady || occError)" aria-live="polite">{{ occError ? 'Some bookings could not be read, so availability is not shown.' : 'Reading the bookings…' }}</p>
+      <Paged v-if="basic" :items="shown" v-slot="{ pageRows }">
       <div class="table-wrap">
         <table class="table uf-table">
-          <thead><tr><th>Unit</th><th>Owner</th><th>Type</th><th class="num">Bedrooms</th><th class="num">Bathrooms</th><th class="num">Size (sq ft)</th><template v-if="acc.bkView"><th class="uv-mid">Rent status</th><th>Next move-out</th><th>Next move-in</th><th>Vacant since</th></template></tr></thead>
+          <thead><tr><th>Unit</th><th>Owner</th><th>Type</th><th class="num">Bedrooms</th><th class="num">Bathrooms</th><th class="num">Size (sq ft)</th></tr></thead>
           <tbody>
-            <tr v-for="row in pageRows" :key="row.id" :class="{ clickable: acc.canEdit }" @click="acc.canEdit && $emit('open', row)">
+            <tr v-for="row in pageRows" :key="row.id" :class="{ clickable: acc.canEdit }" @click="openUnit(row)">
               <td class="strong">{{ row.unitCode }}</td>
               <td>{{ labelOf(row.ownerId) || '—' }}</td>
               <td>{{ row.info?.type || '—' }}</td>
               <td class="num">{{ row.info?.bedrooms ?? '—' }}</td>
               <td class="num">{{ row.info?.bathrooms ?? '—' }}</td>
               <td class="num">{{ row.info?.sizeSqft ?? '—' }}</td>
-              <!-- 24 Dec 2026 (Khairul): rent status for view-only roles who may read bookings; no rent amount or booking details -->
-              <template v-if="acc.bkView">
-                <td class="uv-mid"><span class="muted" v-if="!occReady">…</span><template v-else><span class="pill" :class="occOf(row).now ? 'green' : 'grey'">{{ occOf(row).now ? 'Tenanted' : 'Vacant' }}</span><small class="muted term-tag" v-if="occOf(row).now">{{ TERM_LABEL[termOf(occOf(row).now)] }}</small></template></td>
-                <td class="uv-mvtd"><span class="muted" v-if="!occReady">…</span><template v-else-if="occOf(row).now?.departure"><b>{{ dayShort(occOf(row).now.departure, today) }}</b> <span class="uv-tag" :class="soon(occOf(row).now.departure) && 'out'">{{ leftText(daysTo(occOf(row).now.departure, today)) }}</span></template><span class="dash" v-else>—</span></td>
-                <td class="uv-mvtd"><span class="muted" v-if="!occReady">…</span><template v-else-if="occOf(row).next?.arrival"><b>{{ dayShort(occOf(row).next.arrival, today) }}</b> <span class="uv-tag" :class="soon(occOf(row).next.arrival) && 'in'">{{ leftText(daysTo(occOf(row).next.arrival, today)) }}</span><small class="muted uv-pend" v-if="occOf(row).next.status === 'pending'">awaiting payment</small></template><span class="dash" v-else>—</span></td>
-                <td class="nw"><span class="muted" v-if="!occReady">…</span><span class="dash" v-else-if="occOf(row).now">—</span><template v-else-if="occOf(row).last">{{ dayShort(occOf(row).last.departure, today) }}<small class="muted uv-sub">{{ agoText(occOf(row).last.departure, today) }}</small></template><template v-else>Never booked</template></td>
-              </template>
             </tr>
-            <SkeletonRows v-if="loading && !shown.length" table :cols="acc.bkView ? 10 : 6" />
-            <tr v-show="!loading && !shown.length"><td :colspan="acc.bkView ? 10 : 6" class="muted">No units match.</td></tr>
+            <SkeletonRows v-if="loading && !shown.length" table :cols="6" />
+            <tr v-show="!loading && !shown.length"><td colspan="6" class="muted">No units match.</td></tr>
           </tbody>
         </table>
       </div>
@@ -61,22 +54,23 @@
           <h3 class="uv-ghead">{{ g.name }} <span class="muted">· {{ g.count }}</span></h3>
           <div class="table-wrap uv-wide">
             <table class="table uf-table uv-table">
-              <colgroup><col style="width:26%"><col style="width:33%"><col style="width:16%"><col style="width:17%"><col style="width:8%"></colgroup>
-              <thead><tr><th class="uv-gname"><b>{{ g.name }}</b> · {{ g.count }}</th><th>{{ g.head }}</th><th class="uv-mid">Status</th><th>Current rent</th><th></th></tr></thead>
+              <colgroup v-if="money"><col style="width:26%"><col style="width:33%"><col style="width:16%"><col style="width:17%"><col style="width:8%"></colgroup>
+              <colgroup v-else><col style="width:36%"><col style="width:44%"><col style="width:20%"></colgroup>
+              <thead><tr><th class="uv-gname"><b>{{ g.name }}</b> · {{ g.count }}</th><th>{{ g.head }}</th><th class="uv-mid">Status</th><th v-if="money">Current rent</th><th v-if="money"></th></tr></thead>
               <tbody>
-                <tr class="clickable" v-for="row in g.rows" :key="row.id" @click="$emit('open', row)">
+                <tr :class="{ clickable: canOpen }" v-for="row in g.rows" :key="row.id" @click="openUnit(row)">
                   <td class="strong">{{ row.unitCode }}<div class="owner-sub">{{ labelOf(row.ownerId) || 'No owner linked' }}</div></td>
                   <td><b class="uv-main">{{ freeOf(row).main }}</b><span class="uv-tag" :class="freeOf(row).tagCls" v-if="freeOf(row).tag">{{ freeOf(row).tag }}</span></td>
                   <td class="uv-mid"><span class="pill" :class="freeOf(row).cls">{{ freeOf(row).label }}</span></td>
-                  <td><template v-if="occReady && rentText(occOf(row).now)">{{ rentText(occOf(row).now) }}</template><span class="dash" v-else>—</span></td>
-                  <td class="num nw"><button type="button" class="editlink" :aria-label="`Edit ${row.unitCode}`" @click.stop="$emit('open', row)">Edit</button></td>
+                  <td v-if="money"><template v-if="occReady && rentText(occOf(row).now)">{{ rentText(occOf(row).now) }}</template><span class="dash" v-else>—</span></td>
+                  <td class="num nw" v-if="money"><button type="button" class="editlink" :aria-label="row.unitCode" @click.stop="openUnit(row)">Edit</button></td>
                 </tr>
               </tbody>
             </table>
           </div>
           <div class="uv-cards">
-            <div class="uv-card" v-for="row in g.rows" :key="row.id" @click="$emit('open', row)">
-              <div class="uv-chead"><button type="button" class="uv-code" :aria-label="`Edit ${row.unitCode}`" @click.stop="$emit('open', row)">{{ row.unitCode }}</button>
+            <div class="uv-card" v-for="row in g.rows" :key="row.id" @click="openUnit(row)">
+              <div class="uv-chead"><button type="button" class="uv-code" :aria-label="row.unitCode" @click.stop="openUnit(row)">{{ row.unitCode }}</button>
                 <span class="pill" :class="freeOf(row).cls">{{ freeOf(row).label }}</span></div>
               <b class="uv-main">{{ freeOf(row).main }}</b><span class="uv-tag" :class="freeOf(row).tagCls" v-if="freeOf(row).tag">{{ freeOf(row).tag }}</span>
             </div>
@@ -91,41 +85,43 @@
           <h3 class="uv-ghead" v-if="g.name">{{ g.name }} <span class="muted">· {{ g.count }}</span></h3>
           <div class="table-wrap uv-wide">
             <table class="table uf-table uv-table" v-if="view === 'unit'">
-              <colgroup><col style="width:16%"><col style="width:11%"><col style="width:14%"><col style="width:11%"><col style="width:15%"><col style="width:15%"><col style="width:11%"><col style="width:7%"></colgroup>
-              <thead><tr><th>Unit</th><th>Booking source</th><th class="num">Rental amount (RM)</th><th class="uv-mid">Rent status</th><th>Next move-out</th><th>Next move-in</th><th>Vacant since</th><th></th></tr></thead>
+              <colgroup v-if="!money"><col style="width:22%"><col style="width:14%"><col style="width:14%"><col style="width:18%"><col style="width:18%"><col style="width:14%"></colgroup>
+              <colgroup v-else><col style="width:16%"><col style="width:11%"><col style="width:14%"><col style="width:11%"><col style="width:15%"><col style="width:15%"><col style="width:11%"><col style="width:7%"></colgroup>
+              <thead><tr><th>Unit</th><th>Booking source</th><th class="num" v-if="money">Rental amount (RM)</th><th class="uv-mid">Rent status</th><th>Next move-out</th><th>Next move-in</th><th>Vacant since</th><th v-if="money"></th></tr></thead>
               <tbody>
-                <tr class="clickable" v-for="row in g.rows" :key="row.id" @click="$emit('open', row)">
+                <tr :class="{ clickable: canOpen }" v-for="row in g.rows" :key="row.id" @click="openUnit(row)">
                   <!-- 20 Nov 2026 (Khairul): owner muted under the unit code (search finds owners too); empty cells show a light-grey dash -->
                   <td class="strong">{{ row.unitCode }}<div class="owner-sub" v-if="labelOf(row.ownerId)">{{ labelOf(row.ownerId) }}</div></td>
                   <td><span class="muted" v-if="!occReady">…</span><template v-else-if="sourceOf(occOf(row).now)">{{ sourceOf(occOf(row).now) }}</template><span class="dash" v-else>—</span></td>
-                  <td class="num nw"><span class="muted" v-if="!occReady">…</span><template v-else-if="rentOf(occOf(row).now)">{{ amt(rentOf(occOf(row).now).amount) }}<small class="muted uv-sub">{{ rentOf(occOf(row).now).monthly ? 'per month' : 'whole stay' }}</small></template><span class="dash" v-else>—</span></td>
+                  <td class="num nw" v-if="money"><span class="muted" v-if="!occReady">…</span><template v-else-if="rentOf(occOf(row).now)">{{ amt(rentOf(occOf(row).now).amount) }}<small class="muted uv-sub">{{ rentOf(occOf(row).now).monthly ? 'per month' : 'whole stay' }}</small></template><span class="dash" v-else>—</span></td>
                   <td class="uv-mid"><span class="muted" v-if="!occReady">…</span><template v-else><span class="pill" :class="occOf(row).now ? 'green' : 'grey'">{{ occOf(row).now ? 'Tenanted' : 'Vacant' }}</span><small class="muted term-tag" v-if="occOf(row).now">{{ TERM_LABEL[termOf(occOf(row).now)] }}</small></template></td>
                   <td class="uv-mvtd"><span class="muted" v-if="!occReady">…</span><template v-else><button type="button" class="uv-mv" v-if="occOf(row).now?.departure" @click.stop="openMove(row, 'out', $event)"><b>{{ dayShort(occOf(row).now?.departure, today) }}</b><span class="uv-tag" :class="soon(occOf(row).now?.departure) && 'out'">{{ leftText(daysTo(occOf(row).now?.departure, today)) }}</span></button><span class="dash" v-else>—</span></template></td>
                   <td class="uv-mvtd"><span class="muted" v-if="!occReady">…</span><template v-else><button type="button" class="uv-mv" v-if="occOf(row).next?.arrival" @click.stop="openMove(row, 'in', $event)"><b>{{ dayShort(occOf(row).next?.arrival, today) }}</b><span class="uv-tag" :class="soon(occOf(row).next?.arrival) && 'in'">{{ leftText(daysTo(occOf(row).next?.arrival, today)) }}</span></button><span class="dash" v-else>—</span><small class="muted uv-pend" v-if="occOf(row).next?.status === 'pending'" title="Saved before payment; the unit is held">awaiting payment</small></template></td>
                   <td class="nw"><span class="muted" v-if="!occReady">…</span><span class="dash" v-else-if="occOf(row).now">—</span><template v-else-if="occOf(row).last">{{ dayShort(occOf(row).last.departure, today) }}<small class="muted uv-sub">{{ agoText(occOf(row).last.departure, today) }}</small></template><template v-else>Never booked</template></td>
-                  <td class="num nw"><button type="button" class="editlink" :aria-label="`Edit ${row.unitCode}`" @click.stop="$emit('open', row)">Edit ›</button></td>
+                  <td class="num nw" v-if="money"><button type="button" class="editlink" :aria-label="row.unitCode" @click.stop="openUnit(row)">Edit ›</button></td>
                 </tr>
-                <SkeletonRows v-if="loading && !shown.length" table :cols="8" />
+                <SkeletonRows v-if="loading && !shown.length" table :cols="money ? 8 : 6" />
               </tbody>
             </table>
             <table class="table uf-table uv-table" v-else>
-              <colgroup><col style="width:22%"><col style="width:18%"><col style="width:18%"><col style="width:17%"><col style="width:17%"><col style="width:8%"></colgroup>
-              <thead><tr><th class="uv-gname"><b>{{ g.name }}</b> · {{ g.count }}</th><th>Next move-out</th><th>Next move-in</th><th class="uv-mid">Rent status</th><th>Current booking</th><th></th></tr></thead>
+              <colgroup v-if="!money"><col style="width:24%"><col style="width:20%"><col style="width:20%"><col style="width:16%"><col style="width:20%"></colgroup>
+              <colgroup v-else><col style="width:22%"><col style="width:18%"><col style="width:18%"><col style="width:17%"><col style="width:17%"><col style="width:8%"></colgroup>
+              <thead><tr><th class="uv-gname"><b>{{ g.name }}</b> · {{ g.count }}</th><th>Next move-out</th><th>Next move-in</th><th class="uv-mid">Rent status</th><th>Current booking</th><th v-if="money"></th></tr></thead>
               <tbody>
-                <tr class="clickable" v-for="row in g.rows" :key="row.id" @click="$emit('open', row)">
+                <tr :class="{ clickable: canOpen }" v-for="row in g.rows" :key="row.id" @click="openUnit(row)">
                   <td class="strong">{{ row.unitCode }}<div class="owner-sub">{{ labelOf(row.ownerId) || 'No owner linked' }}</div></td>
                   <td class="uv-mvtd"><span class="muted" v-if="!occReady">…</span><template v-else><button type="button" class="uv-mv" v-if="occOf(row).now?.departure" @click.stop="openMove(row, 'out', $event)"><b>{{ dayShort(occOf(row).now?.departure, today) }}</b><span class="uv-tag" :class="soon(occOf(row).now?.departure) && 'out'">{{ leftText(daysTo(occOf(row).now?.departure, today)) }}</span></button><span class="dash" v-else>—</span></template></td>
                   <td class="uv-mvtd"><span class="muted" v-if="!occReady">…</span><template v-else><button type="button" class="uv-mv" v-if="occOf(row).next?.arrival" @click.stop="openMove(row, 'in', $event)"><b>{{ dayShort(occOf(row).next?.arrival, today) }}</b><span class="uv-tag" :class="soon(occOf(row).next?.arrival) && 'in'">{{ leftText(daysTo(occOf(row).next?.arrival, today)) }}</span></button><span class="dash" v-else>—</span><small class="muted uv-pend" v-if="occOf(row).next?.status === 'pending'" title="Saved before payment; the unit is held">awaiting payment</small></template></td>
                   <td class="uv-mid"><span class="muted" v-if="!occReady">…</span><template v-else><span class="pill" :class="occOf(row).now ? 'green' : 'grey'">{{ occOf(row).now ? 'Tenanted' : 'Vacant' }}</span><small class="muted term-tag" v-if="occOf(row).now">{{ TERM_LABEL[termOf(occOf(row).now)] }}</small></template></td>
-                  <td><span class="muted" v-if="!occReady">…</span><template v-else-if="occOf(row).now">{{ sourceOf(occOf(row).now) }}<small class="muted uv-sub">{{ rentText(occOf(row).now) }}</small></template><span class="dash" v-else>—</span></td>
-                  <td class="num nw"><button type="button" class="editlink" :aria-label="`Edit ${row.unitCode}`" @click.stop="$emit('open', row)">Edit</button></td>
+                  <td><span class="muted" v-if="!occReady">…</span><template v-else-if="occOf(row).now">{{ sourceOf(occOf(row).now) }}<small class="muted uv-sub" v-if="money">{{ rentText(occOf(row).now) }}</small></template><span class="dash" v-else>—</span></td>
+                  <td class="num nw" v-if="money"><button type="button" class="editlink" :aria-label="row.unitCode" @click.stop="openUnit(row)">Edit</button></td>
                 </tr>
               </tbody>
             </table>
           </div>
           <div class="uv-cards">
-            <div class="uv-card" v-for="row in g.rows" :key="row.id" @click="$emit('open', row)">
-              <div class="uv-chead"><button type="button" class="uv-code" :aria-label="`Edit ${row.unitCode}`" @click.stop="$emit('open', row)">{{ row.unitCode }}</button>
+            <div class="uv-card" v-for="row in g.rows" :key="row.id" @click="openUnit(row)">
+              <div class="uv-chead"><button type="button" class="uv-code" :aria-label="row.unitCode" @click.stop="openUnit(row)">{{ row.unitCode }}</button>
                 <span class="muted" v-if="!occReady">…</span><span class="pill" v-else :class="occOf(row).now ? 'green' : 'grey'">{{ occOf(row).now ? 'Tenanted' : 'Vacant' }}</span></div>
               <div class="uv-cmv"><div><small class="muted">Next move-out</small><button type="button" class="uv-mv" v-if="occOf(row).now?.departure" @click.stop="openMove(row, 'out', $event)"><b>{{ dayShort(occOf(row).now?.departure, today) }}</b><span class="uv-tag" :class="soon(occOf(row).now?.departure) && 'out'">{{ leftText(daysTo(occOf(row).now?.departure, today)) }}</span></button><span class="dash" v-else>{{ occReady ? '—' : '…' }}</span></div>
                 <div><small class="muted">Next move-in</small><button type="button" class="uv-mv" v-if="occOf(row).next?.arrival" @click.stop="openMove(row, 'in', $event)"><b>{{ dayShort(occOf(row).next?.arrival, today) }}</b><span class="uv-tag" :class="soon(occOf(row).next?.arrival) && 'in'">{{ leftText(daysTo(occOf(row).next?.arrival, today)) }}</span></button><span class="dash" v-else>{{ occReady ? '—' : '…' }}</span><small class="muted uv-pend" v-if="occOf(row).next?.status === 'pending'" title="Saved before payment; the unit is held">awaiting payment</small></div></div>
@@ -135,8 +131,8 @@
         <p class="muted uv-none" v-if="!shown.length">{{ loading || (!occReady && show !== 'all') ? 'Reading the units…' : 'No units match.' }}</p>
       </div>
       </Paged>
-      <p class="help occ-note" v-if="!acc.viewOnly || acc.bkView">{{ occError || 'From the bookings in the PMS: offline bookings and the last eZee upload. Bookings made in eZee after that upload are not here yet. Cancelled bookings are left out.' }}</p>
-      <div class="card-foot"><span>{{ acc.viewOnly ? `Showing ${shown.length} of ${units.length} units` : `Showing ${shown.length} of ${units.length} units${occReady ? ` · ${tenanted} tenanted · ${units.length - tenanted} vacant` : ''}` }}</span></div>
+      <p class="help occ-note" v-if="!basic">{{ occError || 'From the bookings in the PMS: offline bookings and the last eZee upload. Bookings made in eZee after that upload are not here yet. Cancelled bookings are left out.' }}</p>
+      <div class="card-foot"><span>{{ basic ? `Showing ${shown.length} of ${units.length} units` : `Showing ${shown.length} of ${units.length} units${occReady ? ` · ${tenanted} tenanted · ${units.length - tenanted} vacant` : ''}` }}</span></div>
     </section>
 
     <section class="card" style="margin-top:20px" v-if="acc.figures">
@@ -171,7 +167,7 @@
           <div><dt>Check-out</dt><dd>{{ dayName(move.b.departure) }}</dd></div>
           <div><dt>Nights</dt><dd>{{ nightsOf(move.b) }}</dd></div>
           <div><dt>Source</dt><dd>{{ sourceOf(move.b) }}</dd></div>
-          <div><dt>Amount</dt><dd>{{ rentText(move.b) || '—' }}</dd></div>
+          <div v-if="money"><dt>Amount</dt><dd>{{ rentText(move.b) || '—' }}</dd></div>
           <div v-if="move.b.status === 'pending'"><dt>Payment</dt><dd>Awaiting payment</dd></div>
         </dl>
         <RouterLink v-if="move.b.kind === 'offline'" class="btn btn-primary uv-open" :to="`/Portfolio/bookings?property=${encodeURIComponent(property.id)}&id=${encodeURIComponent(move.b.id)}`">Open booking</RouterLink>
@@ -219,8 +215,13 @@ export default {
     avail: 'all',      // with dates picked: all | free | taken
     move: null };   // the move date whose booking is open: { unitCode, head, b, from }
   },
-  watch: { ranged(v) { if (!v) this.avail = 'all'; }, 'property.id': { immediate: true, handler() { if (!this.acc.viewOnly || this.acc.bkView) this.loadOcc(); } } },
+  watch: { ranged(v) { if (!v) this.avail = 'all'; }, 'property.id': { immediate: true, handler() { if (!this.basic) this.loadOcc(); } } },
   computed: {
+    // 24 Dec 2026 (Khairul): view-only people who may read bookings get the full layout, without money or settings.
+    // basic = the old plain table (no bookings access); money = rent amounts, Edit links.
+    basic() { return this.acc.viewOnly && !this.acc.bkView; },
+    money() { return !this.acc.viewOnly; },
+    canOpen() { return !this.acc.viewOnly || this.acc.canEdit; },
     ranged() { return !!this.from && !!this.to && this.to > this.from; },
     free() { return this.ranged ? availability(this.stays, this.from, this.to) : {}; },
     freeCount() { return this.units.filter(x => this.free[x.id]?.free !== false).length; },
@@ -233,7 +234,7 @@ export default {
     termOptions() {
       // Not set up (16 Nov 2026): units with no arrangement/fee yet; counted straight away (doesn't need the bookings)
       const n = k => (this.occReady || k === 'notset' || k === 'all' ? ` · ${this.units.filter(x => this.termMatch(x, k)).length}` : '');
-      return [['all', 'All units'], ['short', 'Short term'], ['mid', 'Mid term'], ['long', 'Long term'], ['vacant', 'Vacant only'], ['notset', 'Not set up']].map(([value, label]) => ({ value, label: label + n(value) }));
+      return [['all', 'All units'], ['short', 'Short term'], ['mid', 'Mid term'], ['long', 'Long term'], ['vacant', 'Vacant only'], ['notset', 'Not set up']].filter(([k]) => k !== 'notset' || this.money).map(([value, label]) => ({ value, label: label + n(value) }));
     },
     tenanted() { return this.units.filter(x => this.occOf(x).now).length; },
     tiles() {
@@ -245,13 +246,13 @@ export default {
     shown() {
       const q = this.search.trim().toLowerCase();
       const list = this.units.filter(x => (!q || x.unitCode.toLowerCase().includes(q) || this.labelOf(x.ownerId).toLowerCase().includes(q))
-        && (this.acc.viewOnly || (this.showMatch(x, this.show) && (this.ranged || this.view !== 'unit' || this.termMatch(x, this.term)))));
-      if (!this.acc.viewOnly && this.ranged) {
+        && (this.basic || (this.showMatch(x, this.show) && (this.ranged || this.view !== 'unit' || this.termMatch(x, this.term)))));
+      if (!this.basic && this.ranged) {
         const taken = x => (this.free[x.id]?.free === false ? 1 : 0), end = x => (taken(x) ? this.free[x.id].end : '');
         return list.filter(x => this.avail === 'all' || taken(x) === (this.avail === 'taken' ? 1 : 0))
           .sort((a, b) => taken(a) - taken(b) || end(a).localeCompare(end(b)));
       }
-      if (this.acc.viewOnly || this.view === 'unit') return list;
+      if (this.basic || this.view === 'unit') return list;
       const n = x => soonestOf(this.occOf(x), this.today) ?? Infinity;
       return list.map((x, i) => [x, n(x), i]).sort((a, b) => (a[1] === b[1] ? a[2] - b[2] : a[1] - b[1])).map(r => r[0]);
     },
@@ -260,6 +261,7 @@ export default {
     unitAudits() { return this.audits.filter(x => /^unit/.test(x.action || '')); }
   },
   methods: {
+    openUnit(row) { if (this.canOpen) this.$emit('open', row); },
     // Each unit's booking today (now) and the next one after today (next): eZee and offline, cancelled left out
     async loadOcc() {
       const pid = this.property?.id, seq = ++this.occSeq;
