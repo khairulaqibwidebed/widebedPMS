@@ -87,11 +87,13 @@
         <p class="tpb-note" v-if="emailError">{{ emailError }}</p>
       </section>
     </template>
+    <TenantLinkedBox v-if="booking.bookingNo" :booking="booking" :name="name" @changed="load" />
   </div>
 </template>
 
 <script>
 import { portalCall, loginMessage, waNumber } from '@/lib/tenant-portal.js';
+import TenantLinkedBox from './TenantLinkedBox.vue';
 import { askConfirm } from '@/lib/confirm.js';
 import { toast } from '@/lib/toast.js';
 import { audit } from '@/lib/finance-data.js';
@@ -101,6 +103,7 @@ import { db } from '@/lib/firebase.js';
 import { dmy } from '@/lib/format.js';
 
 export default {
+  components: { TenantLinkedBox },
   props: {
     booking: { type: Object, required: true },   // the drawer's booking (id, bookingNo, status, propertyId)
     name: { type: String, default: '' },          // tenant name / phone: '' when this person can't see guest details
