@@ -79,11 +79,20 @@ export async function newReceipt(me, rows, { first = false } = {}) {
     const tplId = owner ? own.receiptTemplate || '' : '';
     const tpl = owner ? (await tx.get(doc(db, 'receiptTemplates', tplId || 'default'))).data() || null : null;
     if (tplId && !tpl) throw new Error("This payment's receipt template was deleted. Edit the payment and pick another one.");
+    // A template with its own numbering prints prefix + number (e.g. CSS72323); the RC number stays the record's id.
+    // Read here: a transaction reads everything before it writes.
+    const own2 = tpl?.numbered ? doc(db, 'counters', `rt_${tplId || 'default'}`) : null;
+    const seq = own2 ? (await tx.get(own2)).data()?.next : null;
+    if (own2 && !seq) throw new Error("This receipt template's next number is missing. Open the template and set it again.");
     const n = cs.exists() ? cs.data().next || 1 : 1;
     const no = 'RC-' + String(n).padStart(4, '0');
     const values = receiptValues(rows, { no, at: new Date(), byName: user || me.name || '' });
     // The payment is read fresh here; the extra values (and the owner's contact details) are kept only with a template
     if (tpl) Object.assign(values, templateValues(fresh.map(s => s.data()), { at: new Date() }, owner), { tpl: { name: tpl.name, fileId: tpl.fileId, fields: tpl.fields } });
+    if (own2) {
+      values.no = (tpl.prefix || '') + String(seq).padStart(tpl.digits || 1, '0');
+      tx.set(own2, { next: seq + 1 });
+    }
     tx.set(counter, { next: n + 1 });
     tx.set(doc(db, 'offlineReceipts', no), { no, paymentIds: rows.map(r => r.id), values, replaces: prev,
       createdAt: serverTimestamp(), createdBy: me.user.uid, createdByName: me.name || '' });
@@ -112,7 +121,7 @@ export async function autoReceipt(me, ids) {
   const rows = snaps.map(s => ({ id: s.id, ...s.data() }));
   if (!canReceipt(rows) || rows.some(r => r.receiptNo)) return null;
   const r = await newReceipt(me, rows, { first: true });
-  return r.values ? { no: r.no } : null;   // values null: someone else made it a moment ago
+  return r.values ? { no: r.no, printed: r.values.no } : null;   // values null: someone else made it a moment ago
 }
 
 // The Remark line (Khairul, 11 Dec 2026): the purpose only (the payment code stays in the PMS). A group's units often

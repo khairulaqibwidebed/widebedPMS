@@ -40,6 +40,12 @@
       <div class="rt-main">
         <aside class="rt-side">
           <p class="help rt-narrow">Placing fields needs a wider screen, such as a computer.</p>
+          <h4>Numbering</h4>
+          <div class="rt-num">
+            <label>Prefix<input class="input" v-model="t.prefix" maxlength="12" placeholder="e.g. CSS"></label>
+            <label>Next number<input class="input" v-model.trim="num" inputmode="numeric" maxlength="12" placeholder="e.g. 72323"></label>
+          </div>
+          <p class="help">{{ num ? `The next receipt prints ${(t.prefix || '').trim()}${num}.` : 'Leave the number empty to use the usual RC numbers.' }}</p>
           <template v-for="g in groups" :key="g.name">
             <h4>{{ g.name }}</h4>
             <button type="button" class="rt-field" v-for="f in g.fields" :key="f.k" :class="{ on: cur?.k === f.k, free: !count(f.k) }"
@@ -83,7 +89,7 @@
 import { markRaw } from 'vue';
 import FileViewer from '@/components/FileViewer.vue';
 import { FIELDS, LINE, sampleValues, standardFields, drawOnTemplate } from '@/lib/receipt-template-pdf.js';
-import { NAME_MAX, FIELD_MAX, loadTemplates, loadTemplateFile, readUpload, saveTemplate, deleteTemplate } from '@/lib/receipt-templates.js';
+import { NAME_MAX, FIELD_MAX, loadTemplates, loadTemplateFile, loadNextNo, readUpload, saveTemplate, deleteTemplate } from '@/lib/receipt-templates.js';
 import { buildReceiptPdf } from '@/lib/receipt-pdf.js';
 import { openPdf, readPages } from '@/lib/agreements/pdf.js';
 import { loadPdfKit } from '@/lib/statement-pdf.js';
@@ -99,14 +105,14 @@ const clamp = (v, lo, hi) => Math.min(Math.max(v, lo), Math.max(lo, hi));
 export default {
   components: { FileViewer },
   emits: ['close', 'changed'],
-  data() { return { FIELDS, NAME_MAX, ALIGNS, list: [], std: null, picked: false, loading: true, opening: false, saving: false, previewing: false, more: false, err: '',
+  data() { return { FIELDS, NAME_MAX, ALIGNS, list: [], std: null, picked: false, num: '', savedNum: '', loading: true, opening: false, saving: false, previewing: false, more: false, err: '',
     t: null, upload: null, bytes: null, pdf: null, pages: [], page: 0, zoom: 1, sel: -1, start: '' }; },
   computed: {
     groups() { return [...new Set(FIELDS.map(f => f.group))].map(name => ({ name, fields: FIELDS.filter(f => f.group === name) })); },
     cur() { return this.t && this.sel >= 0 && this.t.fields[this.sel]?.p === this.page ? this.t.fields[this.sel] : null; },
     onPage() { return this.t.fields.map((f, i) => ({ f, i })).filter(x => x.f.p === this.page); },
     placedCount() { return new Set(this.t.fields.map(f => f.k)).size; },
-    dirty() { return this.picked || JSON.stringify([this.t.name, this.t.fields]) !== this.start; },
+    dirty() { return this.picked || this.num !== this.savedNum || this.snap(this.t) !== this.start; },
     // Screen pixels per PDF point: 100% shows an A4 page about 600px wide
     scale() { return this.zoom * 600 / 595; },
     pageStyle() { const p = this.pages[this.page]; return p ? { width: `${p.w * this.scale}px`, height: `${p.h * this.scale}px` } : {}; },
@@ -126,6 +132,7 @@ export default {
   beforeUnmount() { this.stopDrag?.(); this.pdf?.destroy(); },
   methods: {
     meta(k) { return FIELDS.find(f => f.k === k) || { label: k, sample: k, w: 100 }; },
+    snap(t) { return JSON.stringify([t.name, t.fields, t.prefix || '']); },
     count(k) { return this.t.fields.filter(f => f.k === k).length; },
     boxStyle(f) {
       const k = this.scale;
@@ -135,8 +142,9 @@ export default {
     async edit(x) {
       this.opening = true; this.err = '';
       try {
-        const bytes = await loadTemplateFile(x.fileId);
+        const bytes = await loadTemplateFile(x.fileId), next = x.numbered ? await loadNextNo(x.id) : null;
         await this.show({ ...x, fields: x.fields.map(f => ({ ...f })) }, bytes, await readPages(bytes), null);
+        this.num = this.savedNum = next ? String(next).padStart(x.digits || 1, '0') : '';
       } catch (e) { this.err = friendlyError(e, 'open the template'); }
       this.opening = false;
     },
@@ -169,7 +177,7 @@ export default {
       this.pdf = markRaw(await openPdf(bytes));
       this.bytes = markRaw(bytes); this.pages = pages; this.upload = upload ? markRaw(upload) : null; this.picked = false; this.page = 0; this.sel = -1; this.more = false; this.zoom = 1;
       this.t = t;
-      if (!keepStart) this.start = JSON.stringify([t.name, t.fields]);
+      if (!keepStart) { this.start = this.snap(t); this.num = this.savedNum = ''; }
       this.draw();
     },
     async draw() {
@@ -246,11 +254,17 @@ export default {
     },
     async save() {
       if (!this.t.fields.length && !await askConfirm({ title: 'No fields placed', message: 'Receipts from this template will be your PDF with nothing written on it. Save anyway?', confirmText: 'Save anyway' })) return;
+      const num = this.num;
+      if (num && !(/^\d+$/.test(num) && Number(num) > 0)) { this.err = 'The next number must be digits only, for example 72323.'; return; }
       this.saving = true; this.err = '';
       try {
-        const saved = await saveTemplate(useSession(), this.t, this.upload);
+        // Zeros at the front are kept (00123); the count is only written when the number was changed here
+        const changed = num !== this.savedNum;
+        const t = { ...this.t, numbered: !!num, digits: changed ? num.length : this.t.digits };
+        const saved = await saveTemplate(useSession(), t, this.upload, changed && num ? Number(num) : null);
+        this.savedNum = num;
         this.t = { ...saved, fields: saved.fields.map(f => ({ ...f })) }; this.upload = null; this.picked = false;
-        this.start = JSON.stringify([this.t.name, this.t.fields]);
+        this.start = this.snap(this.t);
         if (saved.id === 'default') this.std = saved;
         else {
           this.list = [...this.list.filter(x => x.id !== saved.id), saved].sort((a, b) => a.name.localeCompare(b.name));
@@ -315,6 +329,9 @@ export default {
 .rt-f small { display: block; color: var(--muted); font-size: 0.75rem; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .rt-field i { font-style: normal; font-size: 0.6875rem; border-radius: 99px; padding: 0.0625rem 0.5rem; background: var(--green-soft); color: var(--green); white-space: nowrap; }
 .rt-field.free i { background: var(--chip); color: var(--muted); }
+.rt-num { display: grid; grid-template-columns: 5.5rem 1fr; gap: 0.5rem; padding: 0 0.375rem; }
+.rt-num label { display: grid; gap: 0.25rem; font-size: 0.75rem; color: var(--muted); }
+.rt-num .input { min-width: 0; width: 100%; }
 .rt-narrow { display: none; }
 .rt-canvas { flex: 1; min-width: 0; display: flex; flex-direction: column; background: var(--bg); }
 .rt-scroll { flex: 1; overflow: auto; padding: 1.5rem; display: flex; }

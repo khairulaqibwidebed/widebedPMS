@@ -141,8 +141,8 @@
               <div class="rc-tile">
                 <div class="rc-ico" aria-hidden="true"><svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M6 3h9l3 3v15l-2-1.2-2 1.2-2-1.2-2 1.2-2-1.2L6 21z"></path><path d="M9 9h6M9 13h6"></path></svg></div>
                 <div class="rc-main" v-if="receipts.length">
-                  <div class="rc-no"><b>{{ receipts[0].no }}</b><em class="rc-pill">Current</em></div>
-                  <div class="rc-sub">{{ `Made ${receiptWhen(receipts[0])}${receipts[0].byName ? ' by ' + receipts[0].byName : ''}` }}</div></div>
+                  <div class="rc-no"><b>{{ rcNo(receipts[0]) }}</b><em class="rc-pill">Current</em></div>
+                  <div class="rc-sub">{{ `Made ${receiptWhen(receipts[0])}${receipts[0].byName ? ' by ' + receipts[0].byName : ''}${rcRecord(receipts[0])}` }}</div></div>
                 <div class="rc-main" v-else>
                   <div class="rc-no"><b>{{ view.receiptNo ? 'Loading…' : 'No receipt yet' }}</b></div>
                   <div class="rc-sub">{{ view.receiptNo ? '' : 'Make one to give the guest. A new one can be made later; the old one is kept.' }}</div></div>
@@ -151,8 +151,8 @@
                   <button type="button" class="btn btn-sm btn-primary" :disabled="receiptBusy || (!receipts.length && view.receiptNo)" @click="receipts.length ? showReceipt([view], receipts[0].no, receipts[0]) : firstReceipt([view])">{{ receiptBusy ? 'Preparing…' : receipts.length ? 'View PDF' : 'Make receipt' }}</button></div>
               </div>
               <details class="rc-old" v-if="receipts.length > 1"><summary>{{ `Earlier receipts (${receipts.length - 1})` }}</summary>
-                <div class="rc-old-line" v-for="(x, i) in receipts.slice(1)" :key="x.no"><a href="#" @click.prevent="receiptBusy || showReceipt([view], x.no, x)">{{ x.no }}</a>
-                  {{ `${receiptWhen(x)}${x.byName ? ' · ' + x.byName : ''} · replaced by ${receipts[i].no}` }}</div>
+                <div class="rc-old-line" v-for="(x, i) in receipts.slice(1)" :key="x.no"><a href="#" @click.prevent="receiptBusy || showReceipt([view], x.no, x)">{{ rcNo(x) }}</a>
+                  {{ `${receiptWhen(x)}${x.byName ? ' · ' + x.byName : ''} · replaced by ${rcNo(receipts[i])}${rcRecord(x)}` }}</div>
               </details></div>
           </div>
           <div class="v-edit-grid" v-else>
@@ -338,8 +338,8 @@
               <div class="rc-tile">
                 <div class="rc-ico" aria-hidden="true"><svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M6 3h9l3 3v15l-2-1.2-2 1.2-2-1.2-2 1.2-2-1.2L6 21z"></path><path d="M9 9h6M9 13h6"></path></svg></div>
                 <div class="rc-main" v-if="receipts.length">
-                  <div class="rc-no"><b>{{ receipts[0].no }}</b><em class="rc-pill">Current</em></div>
-                  <div class="rc-sub">{{ `Made ${receiptWhen(receipts[0])}${receipts[0].byName ? ' by ' + receipts[0].byName : ''}` }}</div></div>
+                  <div class="rc-no"><b>{{ rcNo(receipts[0]) }}</b><em class="rc-pill">Current</em></div>
+                  <div class="rc-sub">{{ `Made ${receiptWhen(receipts[0])}${receipts[0].byName ? ' by ' + receipts[0].byName : ''}${rcRecord(receipts[0])}` }}</div></div>
                 <div class="rc-main" v-else>
                   <div class="rc-no"><b>{{ groupReceiptNo ? 'Loading…' : 'No receipt yet' }}</b></div>
                   <div class="rc-sub">{{ groupReceiptNo ? '' : 'Make one to give the guest. A new one can be made later; the old one is kept.' }}</div></div>
@@ -348,8 +348,8 @@
                   <button type="button" class="btn btn-sm btn-primary" :disabled="receiptBusy || (!receipts.length && groupReceiptNo)" @click="receipts.length ? showReceipt(gView.members, receipts[0].no, receipts[0]) : firstReceipt(gView.members)">{{ receiptBusy ? 'Preparing…' : receipts.length ? 'View PDF' : 'Make receipt' }}</button></div>
               </div>
               <details class="rc-old" v-if="receipts.length > 1"><summary>{{ `Earlier receipts (${receipts.length - 1})` }}</summary>
-                <div class="rc-old-line" v-for="(x, i) in receipts.slice(1)" :key="x.no"><a href="#" @click.prevent="receiptBusy || showReceipt(gView.members, x.no, x)">{{ x.no }}</a>
-                  {{ `${receiptWhen(x)}${x.byName ? ' · ' + x.byName : ''} · replaced by ${receipts[i].no}` }}</div>
+                <div class="rc-old-line" v-for="(x, i) in receipts.slice(1)" :key="x.no"><a href="#" @click.prevent="receiptBusy || showReceipt(gView.members, x.no, x)">{{ rcNo(x) }}</a>
+                  {{ `${receiptWhen(x)}${x.byName ? ' · ' + x.byName : ''} · replaced by ${rcNo(receipts[i])}${rcRecord(x)}` }}</div>
               </details></div>
           </div>
           <!-- 25 Nov 2026 (Khairul): the payment slip, uploaded once for the whole group (filed under the first unit's record) -->
@@ -928,6 +928,9 @@ export default {
       return [{ value: '', label: 'Widebed (standard)' }, ...list];
     },
     templateName(id) { return this.templateOptions(id).find(x => x.value === (id || ''))?.label || ''; },
+    // A template with its own numbering prints e.g. CSS72323; RC-xxxx stays the record's number
+    rcNo(x) { return x.values?.no || x.no; },
+    rcRecord(x) { return this.rcNo(x) === x.no ? '' : ` · record ${x.no}`; },
     receiptWhen(x) { return x.at.toLocaleString('en-GB', { timeZone: 'Asia/Kuala_Lumpur', day: '2-digit', month: '2-digit', year: 'numeric', hour: '2-digit', minute: '2-digit' }); },
     openReceiptPdf(v) {
       return buildReceiptPdf(v).then(bytes => this.$refs.receiptViewer.openLocal(new Blob([bytes], { type: 'application/pdf' }), `Receipt ${v.no} (${v.guest || 'payment'}).pdf`));
@@ -958,7 +961,7 @@ export default {
       try {
         const r = await autoReceipt(useSession(), ids);
         if (!r) return;
-        toast(`Receipt ${r.no} made`);
+        toast(`Receipt ${r.printed} made`);
         const open = this.view ? [this.view] : this.gView ? this.gView.members : [];
         if (open.length && open.every(x => ids.includes(x.id))) { open.forEach(x => { x.receiptNo = r.no; }); this.loadReceiptList(open); }
       } catch (e) { toast.error(`The payment is Checked, but its receipt was not made (${friendlyError(e, 'make the receipt')}). Open it and press Make receipt.`); }

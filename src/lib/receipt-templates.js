@@ -1,6 +1,7 @@
 // Receipt templates (23 Dec 2026, Khairul): a PDF of your own with the receipt's values placed on it, picked per owner payment
 // (offlinePayments.receiptTemplate; '' = the standard Widebed receipt drawn in lib/receipt-pdf.js).
-//   receiptTemplates/{id}          { name, fileId, fileName, fields, updatedAt, updatedBy, updatedByName }
+//   receiptTemplates/{id}          { name, fileId, fileName, fields, prefix, numbered, digits, updatedAt, updatedBy, updatedByName }
+//   counters/rt_{id}               { next }  only for a template with its own numbering (else receipts print RC-xxxx)
 //   receiptTemplateFiles/{fileId}  { data, name, createdAt, createdBy }  the PDF itself. Never changed or deleted: a receipt
 //                                  keeps the fileId and fields it was made with, so it reprints the same.
 // Directors, or the "Receipt templates" tick plus Offline Payments Full, write them (rules Draft 1.77).
@@ -37,8 +38,15 @@ export async function readUpload(file) {
   return { bytes, name: file.name.slice(0, 120), pages: await readPages(bytes) };
 }
 
-// t = { id?, name, fileId?, fileName, fields }; upload = a new PDF from readUpload, or null to keep the file
-export async function saveTemplate(me, t, upload) {
+// The template's next own number, or null
+export async function loadNextNo(id) {
+  const s = await getDoc(doc(db, 'counters', `rt_${id}`));
+  return s.data()?.next || null;
+}
+
+// t = { id?, name, fileId?, fileName, fields, prefix, numbered, digits }; upload = a new PDF from readUpload, or null to keep
+// the file; setNext = a number typed just now (null leaves the running count alone)
+export async function saveTemplate(me, t, upload, setNext = null) {
   const batch = writeBatch(db), ref = t.id ? doc(db, 'receiptTemplates', t.id) : doc(collection(db, 'receiptTemplates'));
   let fileId = t.fileId, fileName = t.fileName;
   if (upload) {
@@ -46,7 +54,9 @@ export async function saveTemplate(me, t, upload) {
     batch.set(f, { data: Bytes.fromUint8Array(upload.bytes), name: upload.name, createdAt: serverTimestamp(), createdBy: me.user.uid });
     fileId = f.id; fileName = upload.name;
   }
-  const data = { name: t.name.trim().slice(0, NAME_MAX), fileId, fileName, fields: t.fields };
+  const data = { name: t.name.trim().slice(0, NAME_MAX), fileId, fileName, fields: t.fields,
+    prefix: t.numbered ? (t.prefix || '').trim() : '', numbered: !!t.numbered, digits: t.numbered ? t.digits || 1 : 1 };
+  if (t.numbered && setNext) batch.set(doc(db, 'counters', `rt_${ref.id}`), { next: setNext });
   batch.set(ref, { ...data, updatedAt: serverTimestamp(), updatedBy: me.user.uid, updatedByName: me.name || '' });
   audit(batch, me, { action: 'offlinePayment.template', entity: `receiptTemplates/${ref.id}`, changes: [{ field: 'name', old: t.id ? t.name : null, new: data.name }] });
   await batch.commit();
