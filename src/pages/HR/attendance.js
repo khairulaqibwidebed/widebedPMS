@@ -77,6 +77,14 @@ export function placeText(rec, which) {
 // (attendance_model.dart DayAttendance.stops) does the same sum.
 export const OFFSITE = 'Off-site';
 export const placeLabel = (inArea, place) => (inArea === false ? OFFSITE : (String(place || '').trim() || MAIN_PLACE));
+// The export names each off-site spot by the start of its address: "Saikong Kitchen, G-23A, United Point Mall, …" → "Saikong Kitchen"
+export function placeShort(place) {
+  const parts = String(place || '').split(',').map(s => s.trim()).filter(Boolean);
+  const i = parts.findIndex(s => /\p{L}{3}/u.test(s));   // a bare unit or house number keeps the part after it
+  return (i < 0 ? parts : parts.slice(0, i + 1)).join(', ');
+}
+const sheetLabel = (inArea, place, lat, lng) => inArea !== false ? placeLabel(inArea, place)
+  : `${OFFSITE}: ${placeShort(place) || (typeof lat === 'number' && typeof lng === 'number' ? `${lat.toFixed(5)}, ${lng.toFixed(5)}` : 'place not recorded')}`;
 export function checkinsOf(rec) {
   const m = rec?.checkins && typeof rec.checkins === 'object' ? rec.checkins : {};
   return Object.entries(m)
@@ -89,17 +97,18 @@ export function sessionStops(rec, nowMs = Date.now()) {
   if (t0 == null) return [];
   const end = toMs(rec.clockOut);
   const total = end != null ? (minutesOf(rec) || 0) : Math.max(0, Math.min(24 * 60, Math.floor((nowMs - t0) / 60000)));
-  const pts = [{ at: t0, label: placeLabel(rec.clockInInArea, rec.clockInPlace), checkIn: false, map: rec.clockInInArea === false ? mapLink(rec, 'In') : '' },
-    ...checkinsOf(rec).map(c => ({ at: toMs(c.at) ?? nowMs, label: placeLabel(c.inArea, c.place), detail: c.inArea === false ? c.place || '' : '', checkIn: true,
+  const pts = [{ at: t0, label: placeLabel(rec.clockInInArea, rec.clockInPlace), sheet: sheetLabel(rec.clockInInArea, rec.clockInPlace, rec.clockInLat, rec.clockInLng), checkIn: false, map: rec.clockInInArea === false ? mapLink(rec, 'In') : '' },
+    ...checkinsOf(rec).map(c => ({ at: toMs(c.at) ?? nowMs, label: placeLabel(c.inArea, c.place), sheet: sheetLabel(c.inArea, c.place, c.lat, c.lng), detail: c.inArea === false ? c.place || '' : '', checkIn: true,
       map: c.inArea === false && typeof c.lat === 'number' && typeof c.lng === 'number' ? `https://www.google.com/maps?q=${c.lat},${c.lng}` : '' }))];
   const mark = t => Math.max(0, Math.min(total, Math.floor((t - t0) / 60000)));
   return pts.map((p, i) => ({ ...p, minutes: Math.max(0, (i + 1 < pts.length ? mark(pts[i + 1].at) : total) - mark(p.at)) }));
 }
 // Minutes per place, most first (same place twice added up). Empty when there are no check-ins.
-export function placeHours(rec, nowMs = Date.now()) {
+// by 'label' puts all off-site time together (the page); by 'sheet' keeps each off-site spot apart (the export).
+export function placeHours(rec, nowMs = Date.now(), by = 'label') {
   if (!checkinsOf(rec).length) return [];
   const m = new Map();
-  for (const p of sessionStops(rec, nowMs)) m.set(p.label, (m.get(p.label) || 0) + p.minutes);
+  for (const p of sessionStops(rec, nowMs)) m.set(p[by], (m.get(p[by]) || 0) + p.minutes);
   return [...m].map(([label, minutes]) => ({ label, minutes })).sort((a, b) => b.minutes - a.minutes);
 }
 // A person's minutes per place over a report's days: a day with check-ins by its pieces, any other day all to its clock-in place.
@@ -513,7 +522,7 @@ export function dailyReport({ records, staff, holidays, cfg, from, to, today, fi
           // Draft 0.61: where each was made (WIDEBED, a property, or Off-site: the address) and a map link to the exact spot
           inPlace: placeText(x, 'In'), outPlace: placeText(x, 'Out'), inMap: mapLink(x, 'In'), outMap: mapLink(x, 'Out'),
           // 1.9.0: hours per place when they checked in somewhere between clock-in and clock-out
-          places: placeHours(x), stops: checkinsOf(x).length ? sessionStops(x) : [],
+          places: placeHours(x), sheetPlaces: placeHours(x, Date.now(), 'sheet'), stops: checkinsOf(x).length ? sessionStops(x) : [],
           outTime: x.clockOut ? hhmm(x.clockOut) : '', outResult, outFill, outKind
         };
       });
@@ -616,11 +625,11 @@ const st = (o = {}) => ({
 // clock-in's time to its own place, its check-ins too); Work Duration stays the clocked time, without the break between.
 export function sheetPair(row) {
   const ps = row.pairs || [];
-  if (ps.length <= 1) return ps[0] || null;
+  if (ps.length <= 1) return ps[0] ? { ...ps[0], places: ps[0].sheetPlaces } : null;
   const a = ps[0], z = ps[ps.length - 1];
   const m = new Map();
   for (const x of ps) {
-    const list = x.places?.length ? x.places : [{ label: placeLabel(x.rec?.clockInInArea, x.rec?.clockInPlace), minutes: minutesOf(x.rec) || 0 }];
+    const list = x.sheetPlaces?.length ? x.sheetPlaces : [{ label: sheetLabel(x.rec?.clockInInArea, x.rec?.clockInPlace, x.rec?.clockInLat, x.rec?.clockInLng), minutes: minutesOf(x.rec) || 0 }];
     for (const pl of list) m.set(pl.label, (m.get(pl.label) || 0) + pl.minutes);
   }
   const places = [...m].map(([label, minutes]) => ({ label, minutes })).sort((p, q) => q.minutes - p.minutes);
@@ -628,6 +637,7 @@ export function sheetPair(row) {
     outPlace: z.outPlace, outOff: z.outOff, outMap: z.outMap };
 }
 
+const IN_PLACE_W = 42;                         // Clock In Location width: fits "OFF-SITE: UNITED POINT MALL - 20 MINS" on one line
 export function reportSheet(report, XLSX, generatedAt) {
   const S = 1;                                 // one Clock In / Clock Out pair (10 Dec 2026); see sheetPair
   const W = 6;                                 // columns per clock-in: In (Punch Time, Result, Location), Out (the same three). Location: 12 Nov 2026
@@ -686,7 +696,7 @@ export function reportSheet(report, XLSX, generatedAt) {
             put(r, c, x ? x.inTime : '', D); put(r, c + 1, x ? x.inResult : (noIn ? (row.type === 'leave' ? row.status : 'Absent') : ''), st({ fill: x ? x.inFill : (noIn ? (row.type === 'leave' ? 'CCE5FF' : 'FF8080') : '') }));
             // 1.9.0: with check-ins, the Clock In Location cell lists the hours per place ("WIDEBED - 6 HOURS" / "NOVO - 3 HOURS")
             // light blue (and the map link to the clock-in spot) when any part of the day was Off-site
-            loc(c + 2, x?.places?.length ? placeHoursText(x.places) : x?.inPlace, x?.inOff || !!x?.places?.some(pl => pl.label === OFFSITE), x?.inMap);
+            loc(c + 2, x?.places?.length ? placeHoursText(x.places) : x?.inPlace, x?.inOff || !!x?.places?.some(pl => pl.label.startsWith(OFFSITE)), x?.inMap);
             put(r, c + 3, x ? x.outTime : '', D); put(r, c + 4, x ? x.outResult : '', st({ fill: x ? x.outFill : '' }));
             loc(c + 5, x?.outPlace, x?.outOff && !!x?.outTime, x?.outMap);
           }
@@ -697,8 +707,8 @@ export function reportSheet(report, XLSX, generatedAt) {
           const sFill = { short: 'FFFFCC', missing: 'FF8080', absent: 'FF8080', leave: 'CCE5FF' }[row.statusKind] || '';
           put(r, cIdx.status, [row.status, row.leaveText].filter(Boolean).join(' · '), st({ fill: sFill || (row.leaveText ? 'CCE5FF' : '') }));
         }
-        const sp = row.type === 'span' ? null : sheetPair(row), placeLines = sp?.places?.length || 0;
-        rowsH[r] = { hpt: placeLines > 2 ? 14 * placeLines + 8 : sp && (sp.outResult.startsWith('Leave Early') || sp.inPlace.length > 34 || sp.outPlace.length > 34 || placeLines > 1) ? 57 : 28.5 };
+        const sp = row.type === 'span' ? null : sheetPair(row), placeLines = (sp?.places || []).reduce((t, pl) => t + Math.ceil(placeHoursText([pl]).length / IN_PLACE_W), 0);
+        rowsH[r] = { hpt: Math.max(placeLines > 2 ? 14 * placeLines + 8 : 0, sp && (sp.outResult.startsWith('Leave Early') || sp.inPlace.length > 34 || sp.outPlace.length > 34 || placeLines > 1) ? 57 : 28.5) };
         r++;
       }
       // Name and position span the person's days
@@ -719,7 +729,7 @@ export function reportSheet(report, XLSX, generatedAt) {
   ws['!ref'] = XLSX.utils.encode_range({ s: { r: 0, c: 0 }, e: { r: Math.max(r - 1, 3), c: last } });
   ws['!merges'] = merges;
   ws['!rows'] = rowsH;
-  ws['!cols'] = [{ wch: 31 }, { wch: 34 }, { wch: 15.4 }, { wch: 16 }, ...Array.from({ length: S * W }, (_, i) => ({ wch: [10, 14, 34][i % 3] })), { wch: 13 }, { wch: 11 }, { wch: 9 }, { wch: 9 }, { wch: 22 }];
+  ws['!cols'] = [{ wch: 31 }, { wch: 34 }, { wch: 15.4 }, { wch: 16 }, ...Array.from({ length: S * W }, (_, i) => ({ wch: i % W === 2 ? IN_PLACE_W : [10, 14, 34][i % 3] })), { wch: 13 }, { wch: 11 }, { wch: 9 }, { wch: 9 }, { wch: 22 }];
   return ws;
 }
 
