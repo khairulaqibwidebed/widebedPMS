@@ -671,7 +671,7 @@ export default {
     const today = myDay();
     let view = 'week';
     try { if (localStorage.getItem('hkRosterView') === 'month') view = 'month'; } catch { /* storage blocked */ }
-    return { openCheckouts: 0, today, view, monday: mondayOf(today), month: today.slice(0, 7), openDay: '', dayView: '', dayTab: 'property', staffPop: null, daySel: '', dayExtra: [], dayBusy: false, dayErr: '', daySaved: '', roster: {}, actualMap: {}, error: '', actualError: '', busy: false, edit: null, add: null, maint: [], loading: false, spAll: false, dayQ: '', dayFilter: 'all', rowAll: {}, selCard: '', tileCols: 1, unitAll: false, lateAfter: ATT_DEFAULT.lateAfterMin, nowMin: nowMinMY(), maintRole: '', maintTracked: false,
+    return { openCheckouts: 0, today, view, monday: mondayOf(today), month: today.slice(0, 7), openDay: '', dayView: '', dayTab: 'property', staffPop: null, dayBusy: false, dayErr: '', daySaved: '', roster: {}, actualMap: {}, error: '', actualError: '', busy: false, edit: null, add: null, maint: [], loading: false, dayQ: '', dayFilter: 'all', selCard: '', tileCols: 1, unitAll: false, lateAfter: ATT_DEFAULT.lateAfterMin, nowMin: nowMinMY(), maintRole: '', maintTracked: false,
       capF: { mode: '', hard: 2, offset: 0 }, capBusy: false, capErr: '',
       dp: { open: false, tab: 'day', cal: today.slice(0, 7), year: +today.slice(0, 4), ys: +today.slice(0, 4) - 5 }, MONTHS: ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'] };
   },
@@ -720,26 +720,8 @@ export default {
       return this.units.filter(u => this.add.props.includes(u.propertyId))
         .map(u => ({ value: u.id, label: many ? `${u.unitCode} · ${this.propName(u.propertyId)}` : u.unitCode }));
     },
-    // ----- Day popup editor -----
-    // People on the day, plus staff just added here who have no property yet
-    dayPeople() {
-      if (!this.dayView) return [];
-      const list = this.onDay(this.dayView), seen = new Set(list.map(p => p.uid));
-      const staff = [...this.housekeepers, ...this.maint.map(p => ({ ...p, maint: true }))];
-      for (const uid of this.dayExtra) if (!seen.has(uid)) { const p = staff.find(x => x.uid === uid); if (p) { seen.add(uid); list.push(p); } }
-      return list;
-    },
-    selPerson() { return this.dayPeople.find(p => p.uid === this.daySel) || null; },
-    // Staff not yet on this day
-    dayStaffOptions() {
-      const on = new Set(this.dayPeople.map(p => p.uid));
-      return this.staffOptions.filter(o => !on.has(o.value));
-    },
-    // Properties the selected person doesn't have yet that day
-    dayPropOptions() {
-      const has = new Set(this.selPerson ? this.planned(this.selPerson.uid, this.dayView).map(e => e.propertyId) : []);
-      return this.propChoices.filter(o => !has.has(o.value));
-    },
+    // People on the day
+    dayPeople() { return this.dayView ? this.onDay(this.dayView) : []; },
     // ----- Day page, By property (redesign 1 Dec 2026) -----
     // Every property (plus any on the roster or with a request that day). state: 'gap' = a cleaning that day but nobody
     // on the roster there, 'ok' = staff on it, 'idle' = no requests and no staff (left out of "X of Y covered").
@@ -827,7 +809,6 @@ export default {
       out.push({ label: 'Missed clock-ins', value: missed, sub: 'this week so far', tone: missed ? 'red' : '' });
       return out;
     },
-    dutyCount() { return this.dayView ?this.people.filter(p => this.planned(p.uid, this.dayView).length).length : 0; },
     // Staff popup: every unit they look after that day, one group per property (no units on the duty = every unit).
     // A unit with a tenant request assigned to them that day carries it (req) so it can be marked.
     spUnits() {
@@ -871,12 +852,8 @@ export default {
     '$route.query.day': { handler(d) { this.showDay(d); }, immediate: true },
     // Add duty: a property taken off also takes off its units
     'add.props'(props) { if (this.add) this.add.units = this.add.units.filter(id => props.includes(this.units.find(u => u.id === id)?.propertyId)); },
-    // Day page opened before the roster loaded: pick the first person once it arrives
-    roster() { if (this.dayView && !this.selPerson) this.daySel = this.onDay(this.dayView)[0]?.uid || ''; },
-    // Staff popup: each person opens with the short property list
-    staffPop() { this.spAll = false; },
     mode() { this.staffPop = null; this.edit = null; this.add = null; this.selCard = ''; this.showDay(this.$route.query.day); },
-    dayView() { this.rowAll = {}; this.selCard = ''; this.unitAll = false; }
+    dayView() { this.selCard = ''; this.unitAll = false; }
   },
   // A tap outside the days closes the hover card (phones have no mouse leave)
   mounted() {
@@ -907,7 +884,6 @@ export default {
     dayLabel, weekLabel, mondayOf, weekOf, monthGrid, shiftMonth, monthName,
     move(n) { this.monday = addDays(this.monday, n); },
     thisWeek() { this.monday = mondayOf(this.today); },
-    moveMonth(n) { this.month = shiftMonth(this.month, n); },
     thisMonth() { this.month = this.today.slice(0, 7); },
     // Maintenance staff (the custom role named "Maintenance" on Settings > Roles). None if that role doesn't exist.
     // Runs once; load() waits for it so Maintenance clock-ins can be read with the role id.
@@ -957,7 +933,6 @@ export default {
     planned(uid, d) { return (this.roster[d] || []).filter(e => e.uid === uid); },
     // ----- Day page (?day=YYYY-MM-DD in the address) -----
     openDayView(d) { this.openDay = ''; this.$router.push({ path: `${HK_PATH}/today`, query: { day: d } }); },
-    closeDayView() { const q = { ...this.$route.query }; delete q.day; this.$router.push({ query: q }); },
     // Day picker (Today tab): opens on the shown day's month
     toggleDp() { this.dp = { ...this.dp, open: !this.dp.open, tab: 'day', cal: this.dayView.slice(0, 7), year: +this.dayView.slice(0, 4) }; },
     // Year tab: 12 years with the chosen one in the middle row (e.g. 2021 to 2032 for 2026)
@@ -965,22 +940,19 @@ export default {
     pickDp(d) { this.dp.open = false; this.goDay(d); },
     pad2: n => String(n).padStart(2, '0'),
     stepDay(n) { this.$router.replace({ query: { ...this.$route.query, day: addDays(this.dayView, n) } }); },
-    // Follows the address: shows the day, loads its month or week if it isn't loaded, picks the first person
+    // Follows the address: shows the day, loads its month or week if it isn't loaded
     showDay(d) {
       let ok = typeof d === 'string' && /^\d{4}-\d{2}-\d{2}$/.test(d);
       if (this.mode !== 'today') { this.dayView = ''; return; }
       if (!ok) { d = this.today; ok = true; }
       if (d === this.dayView) return;
-      this.dayExtra = []; this.dayErr = ''; this.daySaved = '';
+      this.dayErr = ''; this.daySaved = '';
       if (!this.days.includes(d)) this.monday = mondayOf(d);
-      const keep = this.daySel && (this.dayView ? true : false);
       this.dayView = d;
-      if (!keep || !this.onDay(d).some(p => p.uid === this.daySel)) this.daySel = this.onDay(d)[0]?.uid || '';
     },
-    // Save the selected person's list for the open day. Re-reads the day first so other people's changes are kept.
-    // person: who to save (default the selected person; By property passes the chip's person)
-    async saveDayPerson(rows, msg, person = null) {
-      const p = person || this.selPerson, d = this.dayView;
+    // Save one person's list for the open day. Re-reads the day first so other people's changes are kept.
+    async saveDayPerson(rows, msg, p) {
+      const d = this.dayView;
       if (!p || this.dayBusy) return;
       this.dayBusy = true; this.dayErr = '';
       try {
@@ -992,19 +964,6 @@ export default {
       } catch (e) { this.dayErr = friendlyError(e, 'save the duty'); }
       this.dayBusy = false;
     },
-    addDayProp(pid) {
-      if (!pid || !this.selPerson) return;
-      const rows = this.dayProps(this.selPerson.uid, this.dayView);
-      this.saveDayPerson([...rows, { propertyId: pid, shift: 'full' }], this.propName(pid) + ' added');
-    },
-    removeDayProp(j) {
-      const rows = [...this.dayProps(this.selPerson.uid, this.dayView)], gone = rows.splice(j, 1)[0];
-      this.saveDayPerson(rows, this.propName(gone.propertyId, gone.propertyName) + ' removed');
-    },
-    setDayShift(j, shift) {
-      const rows = this.dayProps(this.selPerson.uid, this.dayView).map((e, i) => i === j ? { ...e, shift } : e);
-      this.saveDayPerson(rows, 'Shift changed');
-    },
     // By property: × on a person's chip takes them off that property for this day (all shifts there). Asks first.
     async removeFromProp(p, pid, pname) {
       const ok = await askConfirm({ title: `Remove ${p.name} from ${pname}?`, message: `Only ${dayLabel(this.dayView)} changes. Their other properties that day stay.`, confirmText: 'Remove', danger: true });
@@ -1012,23 +971,14 @@ export default {
       const rows = this.dayProps(p.uid, this.dayView).filter(e => e.propertyId !== pid);
       await this.saveDayPerson(rows, `${p.name} removed from ${pname}`, p);
     },
-    // Put a person on the day: they show on the left, selected, with no property until one is added
-    addDayStaff(uid) {
-      if (!uid) return;
-      if (!this.dayExtra.includes(uid)) this.dayExtra = [...this.dayExtra, uid];
-      this.daySel = uid; this.daySaved = ''; this.dayErr = '';
-    },
-    async removeDayStaff(who) {
-      const p = who || this.selPerson; if (!p) return;
+    async removeDayStaff(p) {
+      if (!p) return;
       const had = this.planned(p.uid, this.dayView).length;
       if (had) {
         const ok = await askConfirm({ title: `Remove ${p.name} from ${dayLabel(this.dayView)}?`, message: 'All their properties for this day are taken off the roster. Clock-ins are not changed.', confirmText: 'Remove', danger: true });
         if (!ok) return;
         await this.saveDayPerson([], p.name + ' removed from the day', p);
-        if (this.dayErr) return;
       }
-      this.dayExtra = this.dayExtra.filter(x => x !== p.uid);
-      this.daySel = this.dayPeople.find(x => x.uid !== p.uid)?.uid || '';
     },
     // ----- Today and Plan helpers -----
     // Today cards: a property's units, and for each unit who covers it (no units on the duty = the whole property)
@@ -1072,15 +1022,10 @@ export default {
       return { text: t, cls: 'grey', label: t, where: [] };
     },
     popEdit() { const p = this.staffPop; this.staffPop = null; if (p) this.openEdit(p, this.dayView); },
-    async popRemoveDay() { const p = this.staffPop; if (!p) return; this.daySel = p.uid; await this.removeDayStaff(p); if (!this.dayErr) this.staffPop = null; },
+    async popRemoveDay() { const p = this.staffPop; if (!p) return; await this.removeDayStaff(p); if (!this.dayErr) this.staffPop = null; },
     goDay(d) { this.$router.replace({ query: { ...this.$route.query, day: d } }); },
     // Plan: properties a person has that day, the names (first 3), half-day shift, and the day's totals
     propCount(uid, d) { return new Set(this.planned(uid, d).map(e => e.propertyId)).size; },
-    hasHalf(uid, d) { return this.planned(uid, d).some(e => (e.shift || 'full') !== 'full'); },
-    planNames(uid, d) {
-      const names = [...new Set(this.planned(uid, d).map(e => this.propName(e.propertyId, e.propertyName)))];
-      return names.slice(0, 3).join(', ') + (names.length > 3 ? ` +${names.length - 3}` : '');
-    },
     // 8 Dec 2026 (redesign A) helpers for the week cells
     // Property tags for one cell: first 2 properties, then "+N more". A property where every duty that day is one half-day
     // shift carries that shift (AM / PM). Colour comes from the property id, so a property keeps its colour all week.
@@ -1126,13 +1071,6 @@ export default {
     dayProps(uid, d) {
       const seen = new Set();
       return this.planned(uid, d).filter(e => { const k = e.propertyId + '|' + (e.shift || 'full'); if (seen.has(k)) return false; seen.add(k); return true; });
-    },
-    // "Full day · 8 properties", "Maintenance · AM · 1 property", "Not planned (clocked in)"
-    staffMeta(p, d) {
-      const n = new Set(this.planned(p.uid, d).map(e => e.propertyId)).size;
-      if (!n) return (p.maint ? 'Maintenance · ' : '') + 'No property yet';
-      const shift = this.oneShift(p.uid, d) || 'Mixed shifts';
-      return (p.maint ? 'Maintenance · ' : '') + shift + ' · ' + n + (n === 1 ? ' property' : ' properties');
     },
     // Day popup, By property: [{ id, name, people: [{ p, shift }] }] sorted by property name
     byProperty(d) {
@@ -1375,7 +1313,6 @@ thead .hk-name { background: var(--head); }
 @media (max-width: 860px) {
   .hk-kpis { grid-template-columns: repeat(2, minmax(0, 1fr)); }
 }
-.hk-plan { font-weight: 600; }
 .hk-off { color: var(--muted); }
 .hk-act { font-size: 11.5px; color: var(--text-2); }
 .hk-act.ok { color: var(--green); }
@@ -1435,110 +1372,27 @@ thead .hk-name { background: var(--head); }
 .hk-mday.up .hk-pop { top: auto; bottom: calc(100% - 6px); }
 .hk-pop-head { display: flex; justify-content: space-between; align-items: baseline; gap: 8px; font-size: 14px; padding: 2px 4px 8px; border-bottom: 1px solid var(--border); }
 .hk-pop-sub { font-size: 12px; color: var(--text-2); white-space: nowrap; }
-.hk-pop-row { display: flex; align-items: flex-start; gap: 10px; width: 100%; padding: 10px 6px; border: 0; border-bottom: 1px solid var(--border); border-radius: 0; background: transparent;
-  color: var(--text); font: inherit; font-size: 13px; text-align: left; cursor: pointer; }
-.hk-pop-row:hover { background: var(--head); }
-.hk-pop-text { display: flex; flex-direction: column; gap: 6px; min-width: 0; flex: 1; }
-.hk-pop-name { display: flex; align-items: center; gap: 6px; flex-wrap: wrap; min-height: 28px; }
-.hk-pop-name b { font-size: 13.5px; }
-.hk-badge { font-size: 11px; font-weight: 600; color: var(--text-2); background: var(--head); border: 1px solid var(--border); border-radius: 999px; padding: 0 7px; line-height: 18px; }
-.hk-pchips { display: flex; flex-wrap: wrap; gap: 4px; }
-.hk-pchip { font-size: 12px; line-height: 1.3; padding: 3px 8px; border-radius: 6px; background: var(--head); color: var(--text); max-width: 100%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 /* Hover card: names only */
 .hk-pop-name-row { display: flex; align-items: center; gap: 8px; padding: 5px 4px; font-size: 13px; font-weight: 500; }
 .hk-pop-hint { margin-top: 6px; padding: 6px 4px 0; border-top: 1px solid var(--border); font-size: 11.5px; color: var(--text-2); }
 /* ----- Day page (redesign 1 Dec 2026): 14px text or larger, 40px buttons ----- */
-.sr-only { position: absolute; width: 1px; height: 1px; padding: 0; margin: -1px; overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap; border: 0; }
-.hk-daypage { background: var(--surface); border: 1px solid var(--border); border-radius: var(--radius); display: flex; flex-direction: column; font-size: 13px; }
-.hk-daypage .btn { height: 1.875rem; padding: 0 0.625rem; font-size: 13px; border-radius: 0.5rem; }
 .hk-sp .btn { height: 2.125rem; padding: 0 0.75rem; font-size: 14px; }
-.hk-day-top { display: flex; justify-content: space-between; align-items: center; gap: 8px; flex-wrap: wrap; padding: 10px 16px 0; }
-.hk-day-head { display: flex; justify-content: space-between; align-items: center; gap: 10px; flex-wrap: wrap; padding: 8px 16px 10px; border-bottom: 1px solid var(--border); }
-.hk-day-date { display: flex; align-items: center; gap: 10px; min-width: 0; }
-.hk-day-title { min-width: 0; }
-.hk-day-title h2 { margin: 0 0 1px; font-size: 17px; font-weight: 700; display: flex; align-items: center; gap: 10px; flex-wrap: wrap; }
-.hk-today-pill { font-size: 12px; background: var(--accent-soft); color: var(--accent); }
-.hk-day-sum { display: flex; gap: 6px; flex-wrap: wrap; font-size: 13px; color: var(--text-2); }
-.hk-day-sum b { color: var(--text); font-weight: 700; }
-.hk-day-sum .hk-sum-gap, .hk-day-sum .hk-sum-gap b { color: var(--red); }
-.hk-day-right { display: flex; align-items: center; gap: 12px; flex-wrap: wrap; }
-.hk-dseg { margin: 0; min-width: 180px; padding: 0.1875rem; }
 .hk-dsearch { width: 210px; height: 1.875rem; font-size: 13px; padding: 0 0.625rem; border-radius: 0.5rem; }
-.hk-dseg button { height: 1.5rem; font-size: 13px; padding: 0 10px; }
 .hk-save-state { min-width: 0; font-size: 13px; color: var(--text-2); }
 .hk-save-state.ok { color: var(--green); }
 .hk-save-state.err { color: var(--red); font-weight: 600; }
-.hk-day-err { margin: 12px 24px 0; font-size: 14px; }
 .hk-day-empty { padding: 20px 16px; color: var(--text-2); font-size: 13px; }
 .hk-nobody { display: flex; align-items: center; justify-content: space-between; gap: 12px; flex-wrap: wrap; margin: 16px 24px 0; padding: 16px 18px;
   border: 1px dashed var(--border); border-radius: 10px; background: var(--head); }
 .hk-nobody p { margin: 0; font-size: 13px; font-weight: 600; }
-/* By property: a table (cards on phones, below) */
-.hk-ptable-wrap { padding: 10px 16px 16px; }
-.hk-ptable { width: 100%; border-collapse: collapse; border: 1px solid var(--border); border-radius: 10px; overflow: hidden; }
-.hk-ptable th { font-size: 12.5px; color: var(--text-2); }
-.hk-ptable td { font-size: 13px; vertical-align: middle; padding: 4px 10px; }
-.hk-ptable th { padding: 6px 10px; }
-.hk-pcol-add { width: 1%; }
-.hk-prow.gap td { background: var(--red-soft); }
-.hk-prow.idle .hk-prow-name b { color: var(--text-2); font-weight: 500; }
-.hk-prow-name b { display: block; font-size: 13px; }
-.hk-gap-pill { display: inline-block; margin-top: 2px; font-size: 11.5px; }
-.hk-prow-ppl { display: flex; flex-wrap: wrap; gap: 4px; }
-.hk-person { display: inline-flex; align-items: stretch; max-width: 100%; border: 1px solid var(--border); border-radius: 999px; background: var(--surface); }
-.hk-person:hover, .hk-person:focus-within { border-color: var(--accent); }
-.hk-person-name { display: inline-flex; align-items: center; gap: 8px; min-width: 0; min-height: 24px; padding: 1px 6px 1px 2px; border: 0; border-radius: 999px 0 0 999px;
-  background: transparent; color: var(--text); font: inherit; font-size: 13px; font-weight: 500; text-align: left; cursor: pointer; }
-.hk-person-t { display: flex; flex-direction: column; min-width: 0; line-height: 1.25; }
-.hk-person-shift, .hk-person-units { color: var(--text-2); font-weight: 400; }
-.hk-person-units { font-size: 12px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.hk-person-x { flex: none; width: 24px; border: 0; border-left: 1px solid var(--border); border-radius: 0 999px 999px 0; background: transparent; color: var(--text-2);
-  font: inherit; font-size: 14px; line-height: 1; cursor: pointer; }
-.hk-person-x:hover:not(:disabled), .hk-person-x:focus-visible { background: var(--red-soft); color: var(--red); }
 .hk-none { color: var(--muted); font-size: 13px; white-space: nowrap; }
 .hk-cl-pills { display: inline-flex; gap: 6px; flex-wrap: wrap; }
 .hk-cl-pills .pill { font-size: 12px; padding: 1px 7px; white-space: nowrap; }
-.hk-padd { text-align: right; white-space: nowrap; }
-.hk-padd .btn { min-width: 64px; }
-/* 1 Dec 2026: 3 staff a row, then +N more; unit codes only on hover; quiet Add on rows that are fine */
-.hk-more-btn { align-self: center; height: 28px; padding: 0 10px; border: 1px solid var(--border); border-radius: 999px; background: var(--chip); color: var(--text-2); font: inherit; font-size: 13px; font-weight: 500; cursor: pointer; }
-.hk-more-btn:hover { border-color: var(--accent); color: var(--accent); }
-.hk-addbtn { background: transparent; border-color: transparent; color: var(--accent); }
-.hk-addbtn:hover { background: var(--accent-soft); }
-/* By staff: list on the left, the picked person on the right */
-.hk-dd { display: grid; grid-template-columns: 320px minmax(0, 1fr); min-height: 480px; }
-.hk-dd-left { border-right: 1px solid var(--border); padding: 12px; display: flex; flex-direction: column; gap: 4px; }
-.hk-dd-person { display: flex; align-items: center; gap: 10px; width: 100%; min-height: 40px; padding: 6px 10px; border: 1px solid transparent; border-radius: 10px; background: transparent;
-  color: var(--text); font: inherit; text-align: left; cursor: pointer; }
-.hk-dd-person:hover { background: var(--head); }
-.hk-dd-person.on { background: var(--accent-soft); border-color: var(--accent); }
-.hk-dd-who { flex: 1; min-width: 0; display: flex; flex-direction: column; }
-.hk-dd-who b { font-size: 14px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.hk-dd-who span { font-size: 14px; color: var(--text-2); }
-.hk-dd-addstaff { margin-top: 8px; padding-top: 8px; border-top: 1px solid var(--border); }
-.hk-dd-addstaff :deep(.op), .hk-dd-addstaff :deep(.op-btn), .hk-dd-addprop :deep(.op-btn), .hk-dd-addprop.op { width: 100%; }
-.hk-dd-right { padding: 18px 24px; display: flex; flex-direction: column; gap: 14px; min-width: 0; }
-.hk-dd-empty { color: var(--text-2); font-size: 14px; padding: 12px; }
-.hk-dd-head { display: flex; align-items: center; gap: 12px; flex-wrap: wrap; }
-.hk-dd-props { display: flex; flex-direction: column; border: 1px solid var(--border); border-radius: 10px; }
-.hk-dd-prop { display: flex; align-items: center; gap: 10px; padding: 8px 8px 8px 14px; }
-.hk-dd-prop + .hk-dd-prop { border-top: 1px solid var(--border); }
-.hk-dd-pname { flex: 1; min-width: 0; font-size: 14px; font-weight: 500; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.hk-dd-pname .hk-units { font-size: 14px; }
-.hk-dd-shift { flex: none; width: 140px; }
-.hk-dd-shift :deep(.op-btn) { width: 100%; }
-.hk-dd-none { padding: 14px; font-size: 14px; color: var(--text-2); }
-.hk-dd-actions { display: flex; justify-content: space-between; gap: 8px; flex-wrap: wrap; margin-top: auto; padding-top: 12px; border-top: 1px solid var(--border); }
 .hk-danger { color: var(--red); }
 .hk-danger:hover:not(:disabled) { border-color: var(--red); }
 .hk-srow-who { flex: 1; min-width: 0; display: flex; flex-direction: column; }
 .hk-srow-who b { font-size: 16px; }
 .hk-srow-meta { font-size: 14px; color: var(--text-2); }
-.hk-status { font-size: 14px; font-weight: 600; padding: 2px 10px; border-radius: 999px; background: var(--head); color: var(--text-2); white-space: nowrap; }
-.hk-status.ok { color: var(--green); background: var(--green-soft); }
-.hk-status.late { color: var(--amber); background: var(--amber-soft); }
-.hk-status.diff { color: var(--red); background: var(--red-soft); }
-.hk-status.miss { color: var(--red); background: var(--red-soft); }
 /* Staff popup: never taller than the screen, scrolls inside, buttons stay at the bottom */
 .hk-ed { width: 760px; max-width: calc(100vw - 2rem); max-height: 92vh; max-height: 92dvh; display: flex; flex-direction: column; padding-bottom: 0; }
 .hk-ed-head { display: flex; align-items: center; gap: 12px; padding-bottom: 14px; border-bottom: 1px solid var(--border); }
@@ -1651,50 +1505,18 @@ thead .hk-name { background: var(--head); }
 .hk-sp-job .pill { font-size: 14px; padding: 2px 10px; }
 .hk-sp-unit, .hk-sp-when, .hk-sp-type { display: flex; flex-direction: column; min-width: 0; font-size: 14px; }
 .hk-sp-unit span, .hk-sp-when span, .hk-sp-type span { font-size: 14px; color: var(--text-2); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.hk-sp-chips { display: flex; flex-wrap: wrap; gap: 8px; }
-.hk-sp-chip { display: inline-flex; flex-direction: column; max-width: 100%; padding: 6px 12px; border: 1px solid var(--border); border-radius: 10px; background: var(--surface); font-size: 14px; }
-.hk-sp-chip span { color: var(--text-2); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.hk-sp-more { justify-content: center; min-height: 40px; color: var(--accent); font: inherit; font-size: 14px; font-weight: 600; cursor: pointer; border-style: dashed; }
-.hk-sp-more:hover, .hk-sp-more:focus-visible { border-color: var(--accent); background: var(--accent-soft); }
 .hk-sp-foot { position: sticky; bottom: 0; margin-top: 20px; padding: 12px 0 16px; background: var(--surface); border-top: 1px solid var(--border); }
-@media (max-width: 760px) {
-  .hk-dd { grid-template-columns: 1fr; min-height: 0; }
-  .hk-dd-left { border-right: 0; border-bottom: 1px solid var(--border); max-height: 300px; overflow-y: auto; }
-}
-/* Phone: header stacks, each property row becomes a card (.hk-prow), buttons full width; nothing depends on hover */
+/* Phones */
 @media (max-width: 640px) {
-  .hk-day-top, .hk-day-head { padding-left: 16px; padding-right: 16px; }
-  .hk-day-top .btn { flex: 1 1 auto; }
-  .hk-day-date { width: 100%; justify-content: space-between; }
-  .hk-day-title { flex: 1; text-align: center; }
-  .hk-day-title h2 { font-size: 20px; justify-content: center; }
-  .hk-day-sum { justify-content: center; }
-  .hk-day-right, .hk-dseg, .hk-dsearch { width: 100%; min-width: 0; }
+  .hk-dsearch { width: 100%; min-width: 0; }
   .hk-nobody { margin: 16px 16px 0; }
   .hk-nobody .btn { width: 100%; }
-  .hk-day-err { margin: 12px 16px 0; }
-  .hk-ptable-wrap { padding: 12px 16px 16px; }
-  .hk-ptable, .hk-ptable tbody { display: block; border: 0; }
-  .hk-ptable thead { display: none; }
-  .hk-ptable tr.hk-prow { display: flex; flex-direction: column; gap: 10px; padding: 14px; margin-bottom: 10px; border: 1px solid var(--border); border-radius: 12px; }
-  .hk-ptable tr.hk-prow.gap { background: var(--red-soft); border-color: var(--red); }
-  .hk-ptable tr.hk-prow td { display: block; padding: 0; border: 0; background: transparent; }
-  .hk-ptable td[data-label]:not(.hk-prow-name)::before { content: attr(data-label); display: block; margin-bottom: 4px; font-size: 14px; color: var(--text-2); }
-  .hk-person { width: 100%; justify-content: space-between; }
-  .hk-person-name { flex: 1; }
-  .hk-padd { text-align: left; }
-  .hk-padd .btn { width: 100%; }
-  .hk-dd-prop { flex-wrap: wrap; }
-  .hk-dd-pname { flex-basis: 100%; white-space: normal; }
-  .hk-dd-shift { flex: 1; width: auto; }
   .hk-sp { max-height: none; height: auto; }
   .hk-sp-stats { gap: 8px; grid-template-columns: repeat(2, minmax(0, 1fr)); }
   .hk-sp-units { grid-template-columns: repeat(auto-fill, minmax(7rem, 1fr)); }
   .hk-sp-stat { padding: 10px; }
   .hk-sp-job { grid-template-columns: 1fr auto; }
 }
-.hk-units { display: block; font-size: 11.5px; font-weight: 400; color: var(--text-2); }
-.hk-tag { font-size: 11px; font-weight: 500; color: var(--text-2); }
 /* Add duty: date picker */
 .hk-addm { max-width: 960px; }
 /* Drop-downs fill the column, so the closed box is as wide as its open list */
@@ -1721,17 +1543,8 @@ thead .hk-name { background: var(--head); }
 .hk-cal-d.on { background: var(--accent); border-color: var(--accent); color: #fff; font-weight: 600; }
 .hk-cal-quick { display: flex; gap: 6px; flex-wrap: wrap; margin-top: 10px; }
 @media (max-width: 860px) { .hk-add-cols { grid-template-columns: 1fr; gap: 0; } }
-.hk-row { display: flex; gap: 8px; align-items: center; margin-bottom: 8px; }
-.hk-prop { flex: 2; min-width: 0; }
 .hk-shift { flex: 1; min-width: 0; }
-.hk-add { margin: 4px 0 14px; }
-.hk-also { margin-top: 6px; }
-.hk-ticks { display: flex; flex-wrap: wrap; gap: 6px; }
-.hk-tick { display: inline-flex; align-items: center; gap: 6px; padding: 5px 9px; border: 1px solid var(--border); border-radius: 8px; cursor: pointer; font-size: 13px; }
-.hk-tick:has(input:checked) { border-color: var(--accent); background: var(--accent-soft); }
 @media (max-width: 640px) {
-  .hk-row { flex-wrap: wrap; }
-  .hk-prop { flex-basis: 100%; }
   .hk-cal-d { height: 40px; }
   .hk-mday { min-height: 72px; padding: 6px; }
   .hk-faces { grid-template-columns: repeat(2, 24px); gap: 4px; }
@@ -1783,24 +1596,11 @@ button.hk-dp-title { cursor: pointer; } button.hk-dp-title:hover { background: v
 .hk-t-key { display: inline-flex; align-items: center; gap: 6px; flex-wrap: wrap; }
 .hk-dot { display: inline-block; width: 8px; height: 8px; border-radius: 50%; background: #B4B9C2; flex: none; }
 .hk-dot.ok { background: var(--green); } .hk-dot.late { background: var(--amber); } .hk-dot.x { background: var(--red); } .hk-dot.no { background: #B4B9C2; }
-.hk-t-table td { vertical-align: top; }
-.hk-t-table tr.gap td { background: var(--red-soft); }
-.hk-t-prop b { display: block; }
-.hk-t-prop .hk-t-n { display: block; color: var(--muted); font-size: 12px; }
-.hk-t-prop .pill { display: inline-block; margin-top: 4px; }
-.hk-t-act { text-align: right; white-space: nowrap; width: 1%; }
-.hk-w { display: inline-flex; align-items: center; gap: 6px; margin: 0 12px 4px 0; white-space: nowrap; vertical-align: top; }
-.hk-more-btn { height: 26px; padding: 0 10px; border: 1px solid var(--border); border-radius: 999px; background: var(--chip); color: var(--text-2); font: inherit; font-size: 12.5px; font-weight: 500; cursor: pointer; vertical-align: top; }
-.hk-more-btn:hover { border-color: var(--accent); color: var(--accent); }
-.hk-w-name { display: inline-flex; align-items: center; gap: 6px; padding: 0; border: 0; background: none; font: inherit; color: var(--text); cursor: pointer; text-align: left; }
-.hk-w-name:hover span, .hk-w-name:hover b { color: var(--accent); }
-.hk-w-sub { color: var(--muted); font-size: 12px; }
 .hk-t-note { margin: 0.75rem 0 0; color: var(--muted); font-size: 12px; }
 .hk-clock { display: flex; flex-direction: column; align-items: flex-start; gap: 4px; min-width: 0; }
 .hk-clock-top { display: flex; flex-wrap: wrap; gap: 4px; }
 .hk-clock-top .pill { white-space: nowrap; }
 .hk-clock-at { max-width: 100%; font-size: 12px; color: var(--text-2); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.hk-sp-tw { margin-bottom: 4px; }
 .hk-sp-left { margin-right: auto; }
 .hk-dayhead { padding: 0; border: 0; background: none; font: inherit; font-weight: 600; color: var(--text); cursor: pointer; }
 .hk-dayhead:hover { color: var(--accent); text-decoration: underline; }
@@ -1812,16 +1612,6 @@ button.hk-dp-title { cursor: pointer; } button.hk-dp-title:hover { background: v
   .hk-t-bar .hk-dsearch { width: 100%; order: 9; }
   .hk-t-add { margin-left: 0; flex: 1; }
   .hk-t-kpis { grid-template-columns: repeat(2, minmax(0, 1fr)); }
-  .hk-t-table, .hk-t-table tbody { display: block; }
-  .hk-t-table thead { display: none; }
-  .hk-t-table tr { display: flex; flex-direction: column; gap: 8px; padding: 12px 0; border-bottom: 1px solid var(--line); }
-  .hk-t-table td { display: block; padding: 0 14px; border: 0; background: transparent; text-align: left; }
-  .hk-t-table tr.gap td { background: transparent; }
-  .hk-t-table tr.gap { background: var(--red-soft); }
-  .hk-t-table td[data-label]:not(.hk-t-prop)::before { content: attr(data-label); display: block; margin-bottom: 3px; font-size: 12px; color: var(--muted); }
-  .hk-t-act { width: auto; text-align: left; }
-  .hk-t-act .btn { width: 100%; }
-  .hk-w { white-space: normal; }
 }
 
 /* Today as cards (1 Dec 2026): one card per property, staff as chips; Staff view = one row per person */
@@ -1830,21 +1620,12 @@ button.hk-dp-title { cursor: pointer; } button.hk-dp-title:hover { background: v
 .hk-t-filters { align-items: center; }
 .hk-t-filters .hk-t-key { margin-left: auto; }
 .hk-sm { height: 2rem !important; padding: 0 0.75rem !important; font-size: 13px !important; }
-.hk-cards { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 0.75rem; margin-bottom: 1rem; }
-.hk-pc { display: flex; flex-direction: column; gap: 10px; padding: 0.875rem 1rem; background: var(--surface); border: 1px solid var(--border); border-radius: var(--radius); min-width: 0; }
-.hk-pc.gap { background: var(--red-soft); border-color: color-mix(in srgb, var(--red) 40%, var(--border)); }
-.hk-pc.w2 { grid-column: span 2; } .hk-pc.w3 { grid-column: 1 / -1; }
-.hk-pc-head { display: flex; justify-content: space-between; align-items: flex-start; gap: 8px; }
-.hk-pc-head b { font-size: 15px; }
 .hk-pc-ppl { display: flex; flex-wrap: wrap; gap: 6px; flex: 1; align-content: flex-start; }
 .hk-ch { display: inline-flex; align-items: center; gap: 6px; height: 30px; padding: 0 10px 0 3px; border: 0; border-radius: 999px; background: var(--chip); color: var(--text); font: inherit; font-size: 13px; cursor: pointer; }
 .hk-ch:hover { background: var(--accent-soft); color: var(--accent); }
 .hk-ch small { color: var(--muted); font-size: 11.5px; }
 .hk-ch-av { position: relative; display: inline-flex; flex: none; }
 .hk-ch-av .hk-dot { position: absolute; right: -2px; bottom: -2px; width: 9px; height: 9px; border: 1.5px solid var(--surface); }
-.hk-pc-foot { display: flex; justify-content: space-between; align-items: center; gap: 8px; padding-top: 8px; border-top: 1px solid var(--line); }
-.hk-pc.gap .hk-pc-foot { border-color: color-mix(in srgb, var(--red) 25%, var(--border)); }
-.hk-pc-foot .btn { height: 2rem; }
 .hk-sv-list { border-top: 1px solid var(--line); }
 .hk-sr { display: grid; grid-template-columns: 17rem 12rem minmax(0, 1fr); gap: 14px; align-items: start; padding: 12px 0; border-bottom: 1px solid var(--line); }
 .hk-sr:last-child { border-bottom: 0; }
@@ -1857,20 +1638,17 @@ button.hk-dp-title { cursor: pointer; } button.hk-dp-title:hover { background: v
 .hk-pp { display: inline-flex; align-items: center; height: 26px; padding: 0 10px; border-radius: 999px; background: var(--chip); font-size: 12.5px; }
 .hk-pp.part { background: var(--amber-soft); color: var(--amber); }
 .hk-pp small { margin-left: 5px; opacity: .8; }
-@media (max-width: 1100px) { .hk-cards { grid-template-columns: repeat(2, minmax(0, 1fr)); } .hk-pc.w3 { grid-column: span 2; } }
 @media (max-width: 760px) {
-  .hk-cards { grid-template-columns: minmax(0, 1fr); } .hk-pc.w2, .hk-pc.w3 { grid-column: 1 / -1; }
   .hk-t-seg { margin-left: 0; }
   .hk-sr { grid-template-columns: minmax(0, 1fr); gap: 8px; }
   .hk-t-filters .hk-t-key { margin-left: 0; }
 }
 
 /* Today cards: open a card to see its units and who covers each */
-.hk-pc.open { grid-column: 1 / -1; border-color: var(--accent); }
 .hk-pc-t { flex: 1; min-width: 0; }
 .hk-pc-sub { display: block; font-size: 12px; color: var(--muted); }
 .hk-pc-cv { flex: none; width: 1.75rem; height: 1.75rem; border: 1px solid var(--border); border-radius: 0.5rem; background: var(--surface); color: var(--text-2); font-size: 14px; line-height: 1; cursor: pointer; }
-.hk-pc-cv:hover, .hk-pc.open .hk-pc-cv { border-color: var(--accent); background: var(--accent-soft); color: var(--accent); }
+.hk-pc-cv:hover { border-color: var(--accent); background: var(--accent-soft); color: var(--accent); }
 .hk-pc-units { margin: 0 -1rem; border-top: 1px solid var(--border); }
 .hk-pc-units .table td { vertical-align: top; padding: 0.5rem 1rem; }
 .hk-pc-units .table th { padding: 0.5rem 1rem; }
@@ -1881,8 +1659,6 @@ button.hk-dp-title { cursor: pointer; } button.hk-dp-title:hover { background: v
 .hk-gapnote { color: var(--red); font-size: 12.5px; }
 .hk-pu-leg { display: flex; flex-wrap: wrap; gap: 14px; padding: 8px 1rem 0; font-size: 12px; color: var(--muted); }
 .hk-pu-leg span { display: inline-flex; align-items: center; gap: 6px; }
-.hk-sw { display: inline-block; width: 12px; height: 12px; border-radius: 4px; background: var(--chip); border: 1px solid var(--border); }
-.hk-sw.spec { background: var(--amber-soft); border-color: var(--amber); }
 @media (max-width: 760px) { .hk-pc-units .table thead { display: none; } .hk-pc-units .table td { display: block; } .hk-pu-u { width: auto; padding-bottom: 0 !important; } }
 
 /* Today tiles + detail panel (1 Dec 2026): small tile per property, its panel opens below */

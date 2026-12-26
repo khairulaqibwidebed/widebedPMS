@@ -2,7 +2,10 @@
   <main class="content soft-page">
     <div class="page-head">
       <div><h1>Email messages</h1><div class="sub">The emails HR sends for job applications. Only HR and Directors can change them.</div></div>
-      <div class="ae-btns"><button class="btn" type="button" @click="$router.push('/HR/applications')">← Applications</button></div>
+      <div class="ae-btns">
+        <button class="btn" type="button" v-if="canDesign" @click="$router.push('/HR/applications/design')">✎ Edit design</button>
+        <button class="btn" type="button" @click="$router.push('/HR/applications')">← Applications</button>
+      </div>
     </div>
     <div class="notice error" v-if="err" role="alert">{{ err }}</div>
     <div class="loading-bar" v-if="loading" role="status" aria-label="Loading"></div>
@@ -55,8 +58,7 @@
               <div class="ae-mail-top"><span>From</span><b>Widebed HR (hr@widebed.com)</b></div>
               <div class="ae-mail-top"><span>To</span><b>Ahmad bin Abdullah</b></div>
               <div class="ae-mail-sub">{{ preview.subject || '(no subject)' }}</div>
-              <pre class="ae-mail-body">{{ preview.text }}</pre>
-              <img class="ae-mail-card" v-if="d.signature" :src="d.signature" alt="Signature card">
+              <MailPreview :html="previewHtml" />
             </div>
             <p class="help">Shown with the sample name "Ahmad bin Abdullah" and position "Site Supervisor".</p>
           </div>
@@ -94,8 +96,10 @@
 <script>
 // HR > Applications > Email messages (9 Dec 2026, Khairul): the rejection email's subject and message.
 // Saved in applicationSettings/rejectEmail (rules Draft 1.53); the server (api/apply.js, action rejectEmail) reads it when HR rejects.
-import { loadEmailSettings, saveEmailSettings, checkEmailConnections } from './applications.js';
-import { DEFAULT_REJECT, MAIL_LIMITS, PLACEHOLDERS, SIGNATURE_MAX, rejectMail } from '@/lib/application-email.js';
+import { loadEmailSettings, saveEmailSettings, checkEmailConnections, loadDesign } from './applications.js';
+import MailPreview from '@/components/MailPreview.vue';
+import { can } from '@/lib/access.js';
+import { DEFAULT_REJECT, MAIL_LIMITS, PLACEHOLDERS, SIGNATURE_MAX, rejectMail, mailHtml } from '@/lib/application-email.js';
 import { friendlyError } from '@/lib/finance-data.js';
 import { askConfirm } from '@/lib/confirm.js';
 import { toast } from '@/lib/toast.js';
@@ -104,14 +108,21 @@ import { useSession } from '@/stores/session.js';
 const me = useSession();
 
 export default {
-  data() { return { checking: false, checkErr: '', groups: [], loading: true, err: '', saving: false, saved: false, reading: false, d: { enabled: true, subject: '', body: '', signature: '' }, snap: '', limits: MAIL_LIMITS, placeholders: PLACEHOLDERS }; },
+  components: { MailPreview },
+  data() { return { design: '', checking: false, checkErr: '', groups: [], loading: true, err: '', saving: false, saved: false, reading: false, d: { enabled: true, subject: '', body: '', signature: '' }, snap: '', limits: MAIL_LIMITS, placeholders: PLACEHOLDERS }; },
   computed: {
     dirty() { return JSON.stringify(this.d) !== this.snap; },
-    preview() { return rejectMail(this.d, { name: 'Ahmad bin Abdullah', position: 'Site Supervisor' }); }
+    preview() { return rejectMail(this.d, { name: 'Ahmad bin Abdullah', position: 'Site Supervisor' }); },
+    previewHtml() {
+      return mailHtml(this.preview.text, { design: this.design, who: { name: 'Ahmad bin Abdullah', position: 'Site Supervisor', receivedAt: new Date() }, withCard: !!this.d.signature })
+        .replace('cid:card', this.d.signature);
+    },
+    canDesign() { return ['hr', 'director'].includes(me.role) && can(me, 'mailDesign.view'); }
   },
   async mounted() {
     this.stay = e => { if (this.dirty) { e.preventDefault(); e.returnValue = ''; } };
     window.addEventListener('beforeunload', this.stay);
+    loadDesign().then(v => { this.design = v; }).catch(() => {});   // the preview falls back to the standard design
     try {
       const s = await loadEmailSettings();
       this.set({ enabled: s ? s.enabled !== false : true, subject: s?.subject || DEFAULT_REJECT.subject, body: s?.body || DEFAULT_REJECT.body, signature: s?.signature || '' });
@@ -209,10 +220,8 @@ export default {
 .ae-mail-top { display: flex; gap: 0.75rem; padding: 0.5rem 0.875rem; border-bottom: 1px solid var(--line); font-size: 0.8125rem; }
 .ae-mail-top span { width: 2.5rem; color: var(--muted); }
 .ae-mail-sub { padding: 0.75rem 0.875rem 0.25rem; font-weight: 700; font-size: 0.9375rem; overflow-wrap: anywhere; }
-.ae-mail-body { margin: 0; padding: 0.5rem 0.875rem 0.875rem; white-space: pre-wrap; overflow-wrap: anywhere; font: inherit; font-size: 0.875rem; line-height: 1.55; }
 .ae-cardbox { border: 1px dashed var(--border); border-radius: 0.75rem; padding: 0.625rem; background: #fff; min-height: 3.5rem; display: grid; place-items: center; }
-.ae-cardbox img, .ae-mail-card { max-width: 100%; height: auto; }
+.ae-cardbox img { max-width: 100%; height: auto; }
 .ae-cardbtns { display: flex; gap: 0.5rem; margin-top: 0.5rem; }
-.ae-mail-card { display: block; margin: 0 0.875rem 0.875rem; max-width: calc(100% - 1.75rem); }
 @media (max-width: 900px) { .ae-grid { grid-template-columns: minmax(0, 1fr); } }
 </style>
