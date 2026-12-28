@@ -1,0 +1,1 @@
+import{A as e,R as t}from"./firebase-DPo6wzji.js";var n=`/Operations/housekeeping`,r=`/Operations/cleaning-requests`,i=`/Housekeeping/tasks`,a=n=>!!n?.role&&(t(n)||n.role===`operations`||e(n,`housekeeping.view`)),o=e=>e?.role===`housekeeping`;export{o as a,a as i,n,i as r,r as t};

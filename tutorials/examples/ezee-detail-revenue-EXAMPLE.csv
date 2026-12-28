@@ -1,0 +1,5 @@
+Reservation No,Folio No,Source,Guest Name,Arrival,Dept.,Nights,Room,Rate Type,All Room Charges (RM) (Exclusive of Tax),SST (RM),Cleaning Fee (RM) (Exclusive of Tax),Tourism Tax (RM) (Exclusive of Tax),Discount (RM),Total (RM) (Inclusive of Tax),Commission (RM)
+DMRS100231,F-5501,Booking.com,EXAMPLE Guest A,02/11/2026,05/11/2026,3,DM 07-10,Daily,480.00,38.40,60.00,30.00,0.00,608.40,72.00
+DMRS100238,F-5507,Airbnb,EXAMPLE Guest B,04/11/2026,11/11/2026,7,DM 12-03,Weekly,1050.00,84.00,60.00,70.00,50.00,1214.00,157.50
+DMRS100244,F-5512,Walk In,EXAMPLE Guest C,01/11/2026,01/12/2026,30,DM 21-08,Monthly,2400.00,192.00,80.00,0.00,0.00,2672.00,0.00
+DMRS100250,F-5519,Agoda,EXAMPLE Guest D,09/11/2026,10/11/2026,1,Studio Deluxe,Daily,0.00,0.00,0.00,0.00,0.00,0.00,0.00

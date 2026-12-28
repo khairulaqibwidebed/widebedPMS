@@ -1,0 +1,1 @@
+import{l as e}from"./firebase-DPo6wzji.js";async function t(t){let n=await fetch(`/api/issue-webhook`,{method:`POST`,headers:{"Content-Type":`application/json`,Authorization:`Bearer ${await e.currentUser.getIdToken()}`},body:JSON.stringify(t)}),r=await n.json().catch(()=>({}));if(!n.ok)throw Error(r.error||`The webhook was not called.`);return r}export{t};
