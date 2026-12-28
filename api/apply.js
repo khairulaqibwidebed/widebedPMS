@@ -10,6 +10,7 @@
 //       hr@widebed.com). subject + text replace the template for this applicant only; what was sent is kept on the application.
 //   { action: 'checkEmail' }          HR or Director (Bearer token): what passes and what does not for the two email scripts
 //   { action: 'saveForm', form }      HR or Director (Bearer token) -> { version, form }   saves a new version of the questions
+//   { action: 'testDesign', html }    Director, or HR with the 'mailDesign.view' tick: emails a sample to the caller's own address
 // applications/{id} is written only here, with the service account (FIREBASE_ADMIN_JSON, as api/push.js).
 // Files go to HR's own Google Drive: Job Applications / AP-0001 / Resume | Payslip.
 import { createSign, createHash } from 'node:crypto';
@@ -17,7 +18,7 @@ import { audienceOf } from './_audience.js';
 import { applicationDrive } from './drive.js';
 import { FILE_KINDS, FILE_MAX, FILE_MB, FILE_EXT } from '../src/lib/application-fields.js';
 import { cleanAnswers, capsAnswers, problems, cleanForm, fileKinds, DEFAULT_FORM } from '../src/lib/application-form.js';
-import { rejectMail, validEmail, mailHtml, signatureParts, MAIL_LIMITS } from '../src/lib/application-email.js';
+import { rejectMail, validEmail, mailHtml, signatureParts, designProblem, MAIL_LIMITS, HTML_MAX } from '../src/lib/application-email.js';
 
 class HttpError extends Error { constructor(status, message) { super(message); this.status = status; } }
 const b64 = v => Buffer.from(typeof v === 'string' ? v : JSON.stringify(v)).toString('base64url');
@@ -242,10 +243,32 @@ async function rejectEmail(req, b) {
     m = { subject, text };
   }
   const card = signatureParts(s?.signature);
-  await hrScriptMail({ to: String(a.email).trim(), subject: m.subject, text: m.text, html: mailHtml(m.text, !!card), ...(card ? { image: card } : {}) });
+  const design = (await db.get('applicationSettings/rejectDesign'))?.html;
+  let html = mailHtml(m.text, { design, who: a, withCard: !!card });
+  if (html.length > HTML_MAX) html = mailHtml(m.text, { who: a, withCard: !!card });   // too long for the script: the standard design
+  await hrScriptMail({ to: String(a.email).trim(), subject: m.subject, text: m.text, html, ...(card ? { image: card } : {}) });
   await db.transaction(async (read, write) => write(`applications/${id}`,
     { rejectEmailAt: new Date(), rejectEmailBy: uid, rejectEmailSent: m }, ['rejectEmailAt', 'rejectEmailBy', 'rejectEmailSent']));
   return { sent: true };
+}
+
+// "Send a test to me" on the design page: the unsaved design with a sample applicant, to the caller's own sign-in address only
+async function testDesign(req, b) {
+  const db = await store();
+  const me = {};
+  await checkHr(req, db, me);
+  if (!(me.user.role === 'director' || (me.user.role === 'hr' && (me.user.perms || []).includes('mailDesign.view')))) throw new HttpError(403, 'You do not have access to the email design.');
+  if (!validEmail(me.email)) throw new HttpError(400, 'Your account has no email address.');
+  const design = String(b.html || '');
+  const bad = designProblem(design);
+  if (bad) throw new HttpError(400, bad);
+  const s = await db.get('applicationSettings/rejectEmail');
+  const who = { name: 'Ahmad bin Abdullah', position: 'Site Supervisor', receivedAt: new Date() };
+  const m = rejectMail(s, who), card = signatureParts(s?.signature);
+  const html = mailHtml(m.text, { design, who, withCard: !!card });
+  if (html.length > HTML_MAX) throw new HttpError(400, 'With the message filled in, the email is too long. Shorten the design.');
+  await hrScriptMail({ to: me.email, subject: `[Test] ${m.subject}`.slice(0, MAIL_LIMITS.subject), text: m.text, html, ...(card ? { image: card } : {}) });
+  return { sent: true, to: me.email };
 }
 
 // ---- HR or Director: "Check the connections" on the Email settings page. Shows what passes and what does not; no secret is shown. ----
@@ -362,15 +385,17 @@ async function upload(req, b) {
 
 // ---- HR and Directors: bring in the old Fillout applications ----
 // The role is read from the caller's own staff record, as api/drive.js roleOf does
-async function checkHr(req, db) {
+async function checkHr(req, db, out) {
   const m = /^Bearer (.+)$/.exec(req.headers.authorization || '');
   const apiKey = process.env.FIREBASE_API_KEY || process.env.VITE_FIREBASE_API_KEY;
   if (!m || !apiKey) throw new HttpError(401, 'Sign in again.');
   const r = await fetch(`https://identitytoolkit.googleapis.com/v1/accounts:lookup?key=${apiKey}`, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ idToken: m[1] }) });
-  const uid = r.ok ? (await r.json()).users?.[0]?.localId : null;
+  const found = r.ok ? (await r.json()).users?.[0] : null;
+  const uid = found?.localId;
   if (!uid) throw new HttpError(401, 'Sign in again.');
   const u = await db.get(`users/${uid}`);
   if (!u || u.active === false || !['hr', 'director', 'branchDirector'].includes(u.role)) throw new HttpError(403, 'Only HR and Directors can do this.');
+  if (out) Object.assign(out, { user: u, email: String(found.email || '') });
   return uid;
 }
 
@@ -435,7 +460,7 @@ export default async function handler(req, res) {
     const raw = typeof req.body === 'string' ? req.body : JSON.stringify(req.body || {});
     if (raw.length > 400000) throw new HttpError(413, 'That is too much text.');
     const b = JSON.parse(raw || '{}');
-    const run = { submit, upload, import: importOld, form: showForm, saveForm, rejectEmail, checkEmail }[b.action];
+    const run = { submit, upload, import: importOld, form: showForm, saveForm, rejectEmail, checkEmail, testDesign }[b.action];
     if (!run) throw new HttpError(400, 'Unknown action.');
     res.status(200).json(await run(req, b));
   } catch (e) {

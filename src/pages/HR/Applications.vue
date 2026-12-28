@@ -211,10 +211,7 @@
               <dt>To</dt><dd>{{ sel.email }}</dd>
               <dt>Subject</dt><dd><b>{{ mailPreview.subject }}</b></dd>
             </dl>
-            <div class="ap-rj-body">
-              <p>{{ mailPreview.text }}</p>
-              <img v-if="emailSettings && emailSettings.signature" :src="emailSettings.signature" alt="Signature card">
-            </div>
+            <MailPreview :html="mailPreviewHtml" />
           </div>
         </div>
         <div class="notice error ap-rj-err" v-if="rej.err && rej.step < 3" role="alert">{{ rej.err }}</div>
@@ -314,8 +311,9 @@ import OptionPicker from '@/components/OptionPicker.vue';
 import Paged from '@/components/Paged.vue';
 import SkeletonRows from '@/components/SkeletonRows.vue';
 import FileViewer from '@/components/FileViewer.vue';
-import { watchApplications, setStatus, saveNotes, checkImported, runImport, loadForm, loadEmailSettings, sendRejectEmail } from './applications.js';
-import { MAIL_LIMITS, rejectMail, validEmail } from '@/lib/application-email.js';
+import { watchApplications, setStatus, saveNotes, checkImported, runImport, loadForm, loadEmailSettings, loadDesign, sendRejectEmail } from './applications.js';
+import MailPreview from '@/components/MailPreview.vue';
+import { MAIL_LIMITS, rejectMail, validEmail, mailHtml, signatureParts } from '@/lib/application-email.js';
 import { STATUSES, FILE_KINDS, phoneKey, emailKey } from '@/lib/application-fields.js';
 import { DEFAULT_FORM, questions, isShown } from '@/lib/application-form.js';
 import { buildApplicationPdf, sectionsOf } from '@/lib/application-pdf.js';
@@ -336,10 +334,10 @@ const monthKey = t => { const d = toDate(t); return d ? `${d.getFullYear()}-${St
 
 export default {
   mixins: [liveMixin],
-  components: { LoadOlder, OptionPicker, Paged, SkeletonRows, FileViewer },
+  components: { LoadOlder, OptionPicker, Paged, SkeletonRows, FileViewer, MailPreview },
   data() {
     return { list: [], loading: true, loadErr: '', q: '', status: 'all', position: 'all', month: 'all', selId: '', notes: '', busy: false, actErr: '',
-      settings: false, forms: {}, openSec: {}, emailSettings: null, rej: null, sentOpen: false, limits: MAIL_LIMITS, rejReasons: ['Not suitable for the role', 'Does not meet the requirements', 'Salary expectation too high', 'Cannot start in time', 'No answer from the applicant', 'The applicant withdrew', 'The position is filled', 'Other'].map(v => ({ value: v, label: v })), recentN: 200, hasOlder: false, olderBusy: false, older: {}, imp: null, prn: null, statuses: STATUSES, kinds: FILE_KINDS, form: DEFAULT_FORM };
+      settings: false, forms: {}, openSec: {}, emailSettings: null, design: '', rej: null, sentOpen: false, limits: MAIL_LIMITS, rejReasons: ['Not suitable for the role', 'Does not meet the requirements', 'Salary expectation too high', 'Cannot start in time', 'No answer from the applicant', 'The applicant withdrew', 'The position is filled', 'Other'].map(v => ({ value: v, label: v })), recentN: 200, hasOlder: false, olderBusy: false, older: {}, imp: null, prn: null, statuses: STATUSES, kinds: FILE_KINDS, form: DEFAULT_FORM };
   },
   computed: {
     // The loaded applications, plus older ones read for "Applied before" or a notification
@@ -399,6 +397,11 @@ export default {
     pct() { const p = this.imp?.progress, all = p ? p.total + p.fileTotal : 0; return all ? Math.min(100, Math.round((p.saved + p.files + (p.failed || 0)) / all * 100)) : 0; },
     canEmail() { return !!this.sel && validEmail(this.sel.email) && this.emailSettings?.enabled !== false; },
     mailPreview() { return this.sel ? rejectMail(this.emailSettings, this.sel) : { subject: '', text: '' }; },
+    mailPreviewHtml() {
+      if (!this.sel) return '';
+      const card = signatureParts(this.emailSettings?.signature) ? this.emailSettings.signature : '';
+      return mailHtml(this.mailPreview.text, { design: this.design, who: this.sel, withCard: !!card }).replace('cid:card', card);
+    },
     initials() { return String(this.sel?.name || this.sel?.ref || '').split(/\s+/).filter(Boolean).slice(0, 2).map(w => w[0]).join('').toUpperCase(); },
     // The answers as foldable sections, then the stage history as the last one
     allSections() {
@@ -433,6 +436,7 @@ export default {
   },
   mounted() {
     loadEmailSettings().then(v => { this.emailSettings = v; }).catch(() => {});   // only used for the preview; the server reads it itself
+    loadDesign().then(v => { this.design = v; }).catch(() => {});
     this.watchList();
   },
   watch: { '$route.query.id'() { this.openFromQuery(); } },   // a notification clicked while already on this page

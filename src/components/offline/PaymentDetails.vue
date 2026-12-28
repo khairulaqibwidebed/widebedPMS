@@ -122,7 +122,7 @@ const monthsBetween = (a, b) => {
 // 23 Nov 2026: rental (Rental tab), u (Utilities tab, lib/utility-bills.js blankUtil); amount is only typed for Unknown payments
 // 1 Dec 2026 (Khairul): Personal payments at HQ: the picker's value; saved as propertyId '' and propertyName 'HQ' (not a property)
 const HQ = 'hq-office';
-const blank = () => ({ renoId: '', renoCost: '', renoBilled: 0, items: [newCharge()], sstOn: false, receiptTemplate: '', ownerId: '', ownerName: '', oPropertyId: '', oUnits: [], gNew: { on: false }, gSameRent: true, gRent: '', gSameBills: true, gPeriods: {}, gSameCharge: true, gCharge: '', groupChargeNote: '', groupId: '', groupSearch: '', groupRows: [], groupMonths: [], groupLabels: {}, groupAuto: '', date: today(), amount: '', lines: [newPayLine()], u: blankUtil(), lastAuto: '', propertyId: '', unitCode: '', guest: '', purpose: '', mode: '', bankRef: '', docsLink: '', status: 'Pending', remarks: '', bookingId: '', bookingNo: '', forMonth: '', bookingMonths: [], monthNotes: {}, monthLabels: {} });
+const blank = () => ({ renoId: '', renoCost: '', renoBilled: 0, items: [newCharge()], receiptTemplate: '', ownerId: '', ownerName: '', oPropertyId: '', oUnits: [], gNew: { on: false }, gSameRent: true, gRent: '', gSameBills: true, gPeriods: {}, gSameCharge: true, gCharge: '', groupChargeNote: '', groupId: '', groupSearch: '', groupRows: [], groupMonths: [], groupLabels: {}, groupAuto: '', date: today(), amount: '', lines: [newPayLine()], u: blankUtil(), lastAuto: '', propertyId: '', unitCode: '', guest: '', purpose: '', mode: '', bankRef: '', docsLink: '', status: 'Pending', remarks: '', bookingId: '', bookingNo: '', forMonth: '', bookingMonths: [], monthNotes: {}, monthLabels: {} });
 
 export default {
   components: { FormField, OptionPicker, PropertyPicker, DriveFiles, ComboInput, PaymentLines, OwnerCharges, ReceiptRow },
@@ -180,8 +180,8 @@ export default {
     },
     // An owner payment's charges for Edit; an older one is a single line from its purpose
     itemsOf(r) {
-      if (r.items?.length) return r.items.map(x => ({ ...x, by: x.pct ? 'pct' : 'amt', pct: x.pct || '' }));
-      return [{ for: String(r.purpose || '').slice(0, 120), amount: r2((Number(r.amount) || 0) - (r.sst || 0)), note: '', by: 'amt', pct: '' }];
+      if (r.items?.length) return r.items.map(x => ({ ...x, by: x.pct ? 'pct' : 'amt', pct: x.pct || '', sst: !!r.sst && !!x.sst }));   // saved without SST: no tick
+      return [{ for: String(r.purpose || '').slice(0, 120), amount: r2((Number(r.amount) || 0) - (r.sst || 0)), note: '', by: 'amt', pct: '', sst: !!r.sst }];
     },
     saveFolder(r, link) {
       if (!link || link === r.docsLink) return;
@@ -192,7 +192,7 @@ export default {
       const r = this.view;
       const pp = partsOf(r);
       if (r.kind === 'owner') this.loadReceiptTemplates();
-      this.ed = { renoId: r.renovationId || '', renoCost: r.renoCost || '', renoBilled: 0, items: this.itemsOf(r), sstOn: !!r.sst, receiptTemplate: r.receiptTemplate || '', date: r.date, amount: r.amount, propertyId: r.propertyId || (r.kind === 'personal' && r.propertyName === 'HQ' ? HQ : ''), unitCode: r.unitCode || '', guest: r.guest, purpose: r.purpose, mode: r.mode || '', bankRef: r.bankRef || '', remarks: r.remarks || '', forMonth: r.forMonth || pp.forMonth || '', bookingId: r.bookingId || '', bookingNo: r.bookingNo || '',
+      this.ed = { renoId: r.renovationId || '', renoCost: r.renoCost || '', renoBilled: 0, items: this.itemsOf(r), receiptTemplate: r.receiptTemplate || '', date: r.date, amount: r.amount, propertyId: r.propertyId || (r.kind === 'personal' && r.propertyName === 'HQ' ? HQ : ''), unitCode: r.unitCode || '', guest: r.guest, purpose: r.purpose, mode: r.mode || '', bankRef: r.bankRef || '', remarks: r.remarks || '', forMonth: r.forMonth || pp.forMonth || '', bookingId: r.bookingId || '', bookingNo: r.bookingNo || '',
         u: null, lines: [], leaseKeys: [], leaseLabels: {} };
       this.ed.itemsStart = JSON.stringify(this.chargeState(this.ed));
       if (r.bookingId) this.loadEditLease(r.bookingId);
@@ -244,7 +244,7 @@ export default {
       // An owner payment's amount and purpose come from its charges, only when they (or the template) were changed
       let own = null;
       if (r.kind === 'owner' && JSON.stringify(this.chargeState(e)) !== e.itemsStart) {
-        own = chargeTotals(e.items, e.sstOn, this.setupFor(e.receiptTemplate, r.sstRate), e.renoCost);
+        own = chargeTotals(e.items, this.setupFor(e.receiptTemplate, r.sstRate), e.renoCost);
         if (own.error) { this.formError = own.error; return this.showError('edErr'); }
         e.amount = own.total; e.purpose = own.purpose;
       }

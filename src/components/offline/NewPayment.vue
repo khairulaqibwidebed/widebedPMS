@@ -257,7 +257,7 @@ const monthsBetween = (a, b) => {
 // 1 Dec 2026 (Khairul): Personal payments at HQ: the picker's value; saved as propertyId '' and propertyName 'HQ' (not a property)
 const HQ = 'hq-office';
 const PAY_TYPES = [{ key: 'single', label: 'Single booking' }, { key: 'group', label: 'Group booking' }, { key: 'owner', label: 'Owner' }, { key: 'personal', label: 'Personal' }];
-const blank = () => ({ renoId: '', renoCost: '', renoBilled: 0, items: [newCharge()], sstOn: false, receiptTemplate: '', ownerId: '', ownerName: '', oPropertyId: '', oUnits: [], gNew: { on: false }, gSameRent: true, gRent: '', gSameBills: true, gPeriods: {}, gSameCharge: true, gCharge: '', groupChargeNote: '', groupId: '', groupSearch: '', groupRows: [], groupMonths: [], groupLabels: {}, groupAuto: '', date: today(), amount: '', lines: [newPayLine()], u: blankUtil(), lastAuto: '', propertyId: '', unitCode: '', guest: '', purpose: '', mode: '', bankRef: '', docsLink: '', status: 'Pending', remarks: '', bookingId: '', bookingNo: '', forMonth: '', bookingMonths: [], monthNotes: {}, monthLabels: {} });
+const blank = () => ({ renoId: '', renoCost: '', renoBilled: 0, items: [newCharge()], receiptTemplate: '', ownerId: '', ownerName: '', oPropertyId: '', oUnits: [], gNew: { on: false }, gSameRent: true, gRent: '', gSameBills: true, gPeriods: {}, gSameCharge: true, gCharge: '', groupChargeNote: '', groupId: '', groupSearch: '', groupRows: [], groupMonths: [], groupLabels: {}, groupAuto: '', date: today(), amount: '', lines: [newPayLine()], u: blankUtil(), lastAuto: '', propertyId: '', unitCode: '', guest: '', purpose: '', mode: '', bankRef: '', docsLink: '', status: 'Pending', remarks: '', bookingId: '', bookingNo: '', forMonth: '', bookingMonths: [], monthNotes: {}, monthLabels: {} });
 
 export default {
   components: { FormField, OptionPicker, PropertyPicker, DriveFiles, ComboInput, PaymentLines, DateInput, OwnerCharges },
@@ -317,7 +317,7 @@ export default {
   methods: {
     // What the new payment form holds, to tell if anything was typed since it opened
     snapOf(f) {
-      return JSON.stringify([f.items, f.sstOn, f.renoId === 'new' ? f.renoCost : '', f.ownerName, f.oPropertyId, f.oUnits, f.groupId, f.gNew, (f.groupRows || []).map(r => [r.amount, r.ticks, r.charges, r.chargeNote, r.nb]), f.gRent, f.gCharge, f.gPeriods, f.gSameRent, f.gSameBills, f.gSameCharge, f.groupChargeNote, f.date, f.amount, f.status, f.mode, f.bankRef, f.guest, f.propertyId, f.unitCode, f.purpose, f.docsLink, f.remarks, f.bookingId,
+      return JSON.stringify([f.items, f.renoId === 'new' ? f.renoCost : '', f.ownerName, f.oPropertyId, f.oUnits, f.groupId, f.gNew, (f.groupRows || []).map(r => [r.amount, r.ticks, r.charges, r.chargeNote, r.nb]), f.gRent, f.gCharge, f.gPeriods, f.gSameRent, f.gSameBills, f.gSameCharge, f.groupChargeNote, f.date, f.amount, f.status, f.mode, f.bankRef, f.guest, f.propertyId, f.unitCode, f.purpose, f.docsLink, f.remarks, f.bookingId,
         (f.lines || []).map(x => [x.type, x.amount, x.forMonth, x.note]), r2(f.u?.amount), Object.keys(f.u?.ticks || {}).filter(k => f.u.ticks[k]).sort(), !!f.u?.add?.on]);
     },
     newDirty() { return this.open && !!this.fSnap && this.snapOf(this.f) !== this.fSnap; },
@@ -374,7 +374,7 @@ export default {
     async submitOwner() {
       if (this.f.mode === 'Cash') this.f.bankRef = '';
       if (!this.canEdit) this.f.status = 'Pending';
-      const f = this.f, me = useSession(), c = chargeTotals(f.items, f.sstOn, this.setupFor(f.receiptTemplate), f.renoCost), amount = c.total, sst = c.sst, purpose = c.purpose;
+      const f = this.f, me = useSession(), c = chargeTotals(f.items, this.setupFor(f.receiptTemplate), f.renoCost), amount = c.total, sst = c.sst, purpose = c.purpose;
       this.formError = !f.date ? 'Choose the payment date.' : !f.mode ? 'Choose the payment method.'
         : !f.ownerId ? 'Choose the owner from the list.' : !f.oPropertyId ? 'Choose the property.'
         : c.error ? c.error

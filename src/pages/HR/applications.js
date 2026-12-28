@@ -57,6 +57,18 @@ export async function saveEmailSettings(me, data) {
   audit(b, me, { action: 'application.emailSettings', entity: 'applicationSettings/rejectEmail', changes: [{ field: 'rejectEmail', old: null, new: 'changed' }] });
   await b.commit();
 }
+// The changed design of the rejection email; '' = the standard one (lib/application-email.js)
+export async function loadDesign() {
+  const d = await getDoc(doc(db, 'applicationSettings', 'rejectDesign'));
+  return d.exists() ? d.data().html || '' : '';
+}
+export async function saveDesign(me, html) {
+  const b = writeBatch(db);
+  b.set(doc(db, 'applicationSettings', 'rejectDesign'), { html, ...stamp(me) });
+  audit(b, me, { action: 'application.emailDesign', entity: 'applicationSettings/rejectDesign', changes: [{ field: 'design', old: null, new: html ? 'changed' : 'standard' }] });
+  await b.commit();
+}
+export const testDesign = html => call({ html }, 'testDesign');
 // Emails the applicant of a rejected application (the server checks everything again)
 // mail: { subject, text } edited for this applicant; left out = the template
 export const sendRejectEmail = (id, mail) => call({ id, ...mail }, 'rejectEmail');

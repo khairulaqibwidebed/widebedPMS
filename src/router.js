@@ -156,6 +156,8 @@ const routes = [
   page('/HR/company-property', () => import('./pages/HR/CompanyProperty.vue'), 'Company Property', DH),   // 16 Dec 2026
   page('/HR/applications', () => import('./pages/HR/Applications.vue'), 'Applications', DH),
   page('/HR/applications/email', () => import('./pages/HR/ApplicationEmail.vue'), 'Applications', DH),
+  // 24 Dec 2026: the rejection email's HTML design. HR with the tick, and Directors.
+  page('/HR/applications/design', () => import('./pages/HR/ApplicationDesign.vue'), 'Applications', DH, { allow: me => ['hr', 'director'].includes(me.role) && can(me, 'mailDesign.view') }),
   page('/HR/applications/form', () => import('./pages/HR/FormBuilder.vue'), 'Applications', DH),   // keeps "Applications" lit in the sidebar
   // Leave and MC (26 Nov 2026, rules Drafts 1.14 to 1.16): one page for everyone. Staff see only My leave; HR, Directors and
   // Branch Directors also get Requests, Add leave, Leave days and Leave types (the page decides). The attendance app's PMS
