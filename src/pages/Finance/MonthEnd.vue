@@ -257,7 +257,7 @@
           <!-- Approve & complete is per unit (Khairul, Oct 2026) -->
           <div class="unit-done" v-if="sel.status === 'completed'">
             <p class="help" style="margin:14px 0 10px">{{ `Completed${sel.completedByName ? ' by ' + sel.completedByName : ''}${sel.revision > 1 ? ` · revision ${sel.revision}` : ''}. This statement is read-only.` }}</p>
-            <button class="btn" v-show="isDir() && !reopening && !paidOut(sel)" @click="reopening = true" :disabled="busy">Reopen statement (Director)</button>
+            <button class="btn" v-show="canRecall() && !reopening && !paidOut(sel)" @click="reopening = true" :disabled="busy">Reopen statement (Director)</button>
             <p class="help" v-if="paidOut(sel)">Paid to the owner, so it can't be reopened. A Director can undo the payment on Invoices & Receipts first.</p>
           </div>
           <div class="unit-done" v-else-if="sentState(sel) === 'submitted'">
@@ -356,6 +356,7 @@
 </template>
 
 <script>
+import { can } from '@/lib/access.js';
 import { collection, doc, getDoc, getDocFromCache, getDocs, setDoc, writeBatch, serverTimestamp, query, where, deleteField }
   from 'firebase/firestore';
 import { db } from '@/lib/firebase.js';
@@ -434,7 +435,7 @@ export default {
       await this.load();
       // Opened from Invoices & Receipts (Recall): go straight to the unit, with the reopen box open for a Director
       const unit = params.get('unit');
-      if (unit && this.rows.some(x => x.unitId === unit)) { await this.reloadAt(unit); if (params.get('recall') && ['director', 'branchDirector'].includes(me.role) && !this.paidOut(this.sel)) this.reopening = true; }
+      if (unit && this.rows.some(x => x.unitId === unit)) { await this.reloadAt(unit); if (params.get('recall') && can(me, 'statementRecall.view') && !this.paidOut(this.sel)) this.reopening = true; }
     } catch (e) { this.error = friendlyError(e, 'load the page'); this.loading = false; }
   },
   computed: {
@@ -628,6 +629,7 @@ export default {
     poolOneOwner() { const o = new Set(this.poolRows().map(r => r.ownerId || '')); return this.poolRows().length > 1 && o.size === 1 && !o.has(''); },
     poolHead() { const p = this.poolInfo(); return p ? `${this.poolRows().length} units · pot RM ${amt(p.pot)} · Net Rental # ${pct(p.netRentalPct)}` : `${this.poolRows().length} units`; },
     canEditPool() { return ['director', 'branchDirector', 'finance'].includes(me.role); },
+    canRecall() { return can(me, 'statementRecall.view'); },
     isDir() { return ['director', 'branchDirector'].includes(me.role); },   // 24 Nov 2026: Branch Directors too
     // Tick or untick "Confirmed 0 bookings" (saved on the month document with who and when, and in the audit log)
     async confirmZero(r, on) {
@@ -986,7 +988,7 @@ export default {
     // Director only: the unit's statement is saved as a revision, then it is a draft again.
     async reopen() {
       const r = this.sel;
-      if (!r || r.status !== 'completed' || !['director', 'branchDirector'].includes(me.role) || !this.overrideReason.trim()) return;
+      if (!r || r.status !== 'completed' || !can(me, 'statementRecall.view') || !this.overrideReason.trim()) return;
       if (this.paidOut(r)) { this.error = `${r.unitCode} is marked Paid. Undo the payment on Invoices & Receipts before reopening it.`; return; }
       this.busy = true; this.error = '';
       try {

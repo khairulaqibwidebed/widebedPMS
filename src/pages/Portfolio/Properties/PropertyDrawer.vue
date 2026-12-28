@@ -35,14 +35,14 @@
           <div class="field"><label for="pEzName">Name in the eZee report</label><input class="input" id="pEzName" v-model="np.info.ezeeName" placeholder="As it appears in the export"></div>
         </div>
         <div class="field" v-show="np.id"><label for="pWhy" class="req">Reason (audit log)</label><input class="input" id="pWhy" v-model="np.reason" placeholder="e.g. New TNB account number">
-          <span class="help" v-if="np.id && isDirector">Also used for Switch off and Delete property below.</span></div>
+          <span class="help" v-if="np.id && (isDirector || canRemove)">Also used for Switch off and Delete property below.</span></div>
         <!-- 17 Nov 2026: Directors switch a property off (hidden everywhere, restorable) or delete one that has no history -->
-        <template v-if="np.id && isDirector">
+        <template v-if="np.id && (isDirector || canRemove)">
           <div class="form-sec">Switch off or delete</div>
           <p class="help" style="margin:-4px 0 10px">Switch off hides the property from every list and drop-down; switch it back on from Portfolio > Properties > Switched off. Delete works only when the property has no units and no history. Neither touches its Google Drive folder.</p>
           <div class="prop-danger">
-            <button type="button" class="btn" @click="switchOff()" :disabled="busy">Switch off</button>
-            <button type="button" class="btn btn-danger-outline" @click="remove()" :disabled="busy">Delete property</button>
+            <button type="button" class="btn" v-if="isDirector" @click="switchOff()" :disabled="busy">Switch off</button>
+            <button type="button" class="btn btn-danger-outline" v-if="canRemove" @click="remove()" :disabled="busy">Delete property</button>
           </div>
         </template>
         <p class="help" v-show="!np.id">{{ acc.viewOnly ? 'After saving, add its units from the Units tab. It starts with the standard OTA rates; Accounting or a Director can change them. The change is recorded in the audit log.'
@@ -56,6 +56,7 @@
 <script>
 // Property drawer: add a property (Properties list) or edit one (a property's Overview). Tells the page "saved"
 // (edited) or "created" with the new property's id, plus the message to show.
+import { can } from '@/lib/access.js';
 import { friendlyError } from '@/lib/finance-data.js';
 import { useSession } from '@/stores/session.js';
 import { PROP_INFO, noteOnListing, updateProperty, createProperty, forgetProperties, forgetUnits,
@@ -113,6 +114,7 @@ export default {
   computed: {
     askBranch() { return !this.np.id && this.branches.length > 0; },
     isDirector() { return ['director', 'branchDirector'].includes(me.role); },
+    canRemove() { return can(me, 'placeDelete.view'); },
     // Editing: only a Director sets or changes the state. Adding: anyone, from their own states.
     stateLocked() { return !!this.np.id && !this.isDirector; },
     stateOptions() {

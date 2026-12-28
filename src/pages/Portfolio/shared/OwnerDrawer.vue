@@ -91,7 +91,7 @@
         </template>
       </form>
       <div class="drawer-foot">
-        <button class="icon-btn trash od-trash" style="margin-right:auto" v-if="acc.isDirector && !o.isNew" @click="remove()" :disabled="busy" title="Delete this owner from the system" aria-label="Delete owner"><Icon name="trash" /></button>
+        <button class="icon-btn trash od-trash" style="margin-right:auto" v-if="canRemove && !o.isNew" @click="remove()" :disabled="busy" title="Delete this owner from the system" aria-label="Delete owner"><Icon name="trash" /></button>
         <button class="btn" v-show="full && !o.isNew && o.active !== false && !o.deactivating" @click="startDeactivate()">Deactivate</button>
         <button class="btn btn-primary" v-show="full && !o.isNew && o.active === false" @click="reactivate()" :disabled="busy">Reactivate</button>
         <button class="btn" @click="$emit('close')">{{ readOnly ? 'Close' : 'Cancel' }}</button>
@@ -102,6 +102,7 @@
 </template>
 
 <script>
+import { can } from '@/lib/access.js';
 import DateInput from '@/components/DateInput.vue';
 // Owner drawer: view, add or edit an owner, deactivate / reactivate, and delete (Directors, only with no units).
 // Used by the Owners page and a property's Owners tab. Tells the page "saved" with the message to show; the page
@@ -155,6 +156,7 @@ export default {
     };
   },
   computed: {
+    canRemove() { return can(useSession(), 'ownerDelete.view'); },
     myUnits() { return this.o.id ? ownerUnits(this.units, this.o.id) : []; },
     carriedAmt() { return this.o.id ? carried(this.units, this.bfLines, this.o.id) : 0; },
     pagePropertyId() { return this.propertyId === 'all' ? null : this.propertyId; },

@@ -518,7 +518,7 @@ export default {
     // 28 Dec 2026: canManage = Directors (Settings, delete); canAssign = they and the people in charge (Settings > Assigning);
     // canSelf = Tenant Leads Full may take a lead nobody has. KEEP IN STEP WITH offlineInquiries in the rules (Draft 1.86).
     canManage() { return ASSIGNERS.includes(me.role); },
-    canAssign() { return this.canManage || (can(me, 'offlineInquiries.edit') && this.assigning.pics.includes(me.user?.uid)); },
+    canAssign() { return this.canManage || can(me, 'leadAssign.view') || (can(me, 'offlineInquiries.edit') && this.assigning.pics.includes(me.user?.uid)); },
     canSelf() { return !this.canAssign && this.assigning.selfAssign && can(me, 'offlineInquiries.edit'); },
     // How they were reached, when the date was set by hand (its line in Activity)
     reachedVia() {

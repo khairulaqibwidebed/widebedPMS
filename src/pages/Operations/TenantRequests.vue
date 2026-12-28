@@ -125,6 +125,7 @@
 <script>
 // Issues > Tenant requests (4 Dec 2026): lib/tenant-requests.js. The Tenant Requests tick (Base reads, Full acts).
 // Directors every property, others their own.
+import { callIssueWebhook } from '@/lib/issue-webhook.js';
 import { collection, doc, query, where, limit } from 'firebase/firestore';
 import { db, CUSTOM_ROLES, issueTagOf } from '@/lib/firebase.js';
 import { useSession } from '@/stores/session.js';
@@ -233,6 +234,7 @@ export default {
           tags: [issueTagOf('operations'), ...(maintRole ? [maintRole] : [])], assignees });
       } catch (e) { a.error = e.plain ? e.message : friendlyError(e, 'make the ticket'); this.busy = false; return; }
       this.accept = null;
+      callIssueWebhook({ id: issueId, event: 'new' }).catch(e => { console.error('Issue webhook:', e); toast.warn('Ticket made, but the webhook was not called. ' + e.message); });
       try { await copyChat(me, r, issueId); toast(`${issueId} created.`); }
       catch (e) { console.error('Chat copy:', e); this.error = `${issueId} was created, but the chat was not copied. Use the button under Details to try again.`; }
       for (const p of assignees) if (p.uid !== me.user.uid)

@@ -10,7 +10,7 @@
         <h1>Aircon Service</h1>
         <div class="sub">Each unit's last aircon service, who did it and when the next is due (6 months later).</div>
       </div>
-      <button class="btn btn-primary" @click="openForm()">+ Add service record</button>
+      <button class="btn btn-primary" v-if="canEdit" @click="openForm()">+ Add service record</button>
     </div>
 
     <div class="notice error" v-show="error">{{ error }}</div>
@@ -120,7 +120,7 @@
           <div class="ac-acs" v-if="histTab === 'aircons'" role="tabpanel" id="acPanelAc" aria-labelledby="acTabAc">
             <div class="ac-acs-head">
               <span class="small ac-acs-note">{{ acEd ? 'Save or cancel before going back to Service history.' : acNote() }}</span>
-              <button type="button" class="btn btn-sm ac-edit" v-if="!acEd" @click="editAircons()">Edit aircons</button>
+              <button type="button" class="btn btn-sm ac-edit" v-if="!acEd && canEdit" @click="editAircons()">Edit aircons</button>
             </div>
             <!-- One card row per aircon: icon, name, last / next under it, status -->
             <div class="ac-list" v-if="!acEd">
@@ -174,7 +174,7 @@
                 </span>
                 <span class="small ac-soft ac-rec-count">{{ recCount(r) }}</span>
               </button>
-              <button type="button" class="btn btn-sm" @click="openForm(r)" :aria-label="'Edit record of ' + dmy(r.serviceDate)">Edit</button>
+              <button type="button" class="btn btn-sm" v-if="canEdit" @click="openForm(r)" :aria-label="'Edit record of ' + dmy(r.serviceDate)">Edit</button>
             </div>
             <Transition name="ac-drop">
               <div class="ac-rec-body" v-if="recOpen[r.id]" :id="'acRec-' + r.id">
@@ -205,7 +205,7 @@
           </div>
           <div class="modal-foot" v-else>
             <button type="button" class="btn" @click="hist = null">Close</button>
-            <button type="button" class="btn btn-primary" @click="openForm(null, hist)">+ Add service record</button>
+            <button type="button" class="btn btn-primary" v-if="canEdit" @click="openForm(null, hist)">+ Add service record</button>
           </div>
         </div>
       </template>
@@ -271,7 +271,7 @@ import { db } from '@/lib/firebase.js';
 import { useSession } from '@/stores/session.js';
 import { scoped, getScoped, myProperties, NO_PROPERTY } from '@/lib/property-scope.js';
 import { maintenanceStaff, maintenanceRoleId, myDay } from '@/lib/maintenance.js';
-import { canDeleteAircon, isMaintenanceRole, recordCovers, nextService, airconsOf, unitAircons, airconListProblem, newAirconId, MAX_AIRCONS } from '@/lib/aircon.js';
+import { canDeleteAircon, canEditAircon, isMaintenanceRole, recordCovers, nextService, airconsOf, unitAircons, airconListProblem, newAirconId, MAX_AIRCONS } from '@/lib/aircon.js';
 import { friendlyError } from '@/lib/finance-data.js';
 import { askConfirm } from '@/lib/confirm.js';
 import { toast } from '@/lib/toast.js';
@@ -321,7 +321,8 @@ export default {
       return r.airconIds.map((id, i) => ({ id, name: (r.airconNames || [])[i] || 'Aircon' })).filter(a => !ids.has(a.id));
     },
     canDelete() { return canDeleteAircon(me); },
-    readyForTms() { return !this.loading && this.loaded && !this.error && !this.tmsSent; },
+    canEdit() { return canEditAircon(me); },   // Base (view) only looks (28 Dec 2026)
+    readyForTms() { return !this.loading && this.loaded && !this.error && !this.tmsSent && this.canEdit; },
     rows() {
       const seen = new Set(), out = [];
       for (const list of this.chunks) for (const r of list || []) if (!seen.has(r.id)) { seen.add(r.id); out.push(r); }

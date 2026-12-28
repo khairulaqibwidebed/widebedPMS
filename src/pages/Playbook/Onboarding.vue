@@ -226,6 +226,7 @@
 </template>
 
 <script>
+import { can } from '@/lib/access.js';
 import { collection, doc, getDoc, getDocs, writeBatch, serverTimestamp } from 'firebase/firestore';
 import { db, ROLE_LABEL } from '@/lib/firebase.js';
 import { audit, friendlyError } from '@/lib/finance-data.js';
@@ -333,7 +334,7 @@ export default {
     return {
       TABS, how: copy(HOW), who: copy(WHO), dayOne: [...DAY_ONE], dayOneNote: DAY_ONE_NOTE, walk: copy(WALK), faq: copy(FAQ), gloss: copy(GLOSS),
       editTab: '', askLeave: false, goTab: '', dc: {}, newRole: '', stages: withIds(STAGES), newcomers: [],
-      seesAll: ['director', 'branchDirector', 'hr'].includes(me.role), canEdit: ['director', 'hr'].includes(me.role), intern: !!me.intern,
+      seesAll: ['director', 'branchDirector', 'hr'].includes(me.role), canEdit: can(me, 'playbook.edit'), intern: !!me.intern,
       tab: 'checklist', walkRole: ({ finance: 'Accounting', operations: 'Operations', housekeeping: 'Housekeeping' })[me.role] || 'Everyone', ticks: {},
       loading: true, error: '', editing: false, draft: [], editErr: '', busy: false
     };

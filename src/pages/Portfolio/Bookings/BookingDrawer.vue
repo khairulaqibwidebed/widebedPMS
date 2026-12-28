@@ -22,10 +22,10 @@
           <div v-if="et.refundNote">{{ `Refund note: ${et.refundNote}` }}</div>
           <div class="et-files" v-if="(et.files || []).length">Tenant's notice: <button type="button" class="et-link" v-for="x in et.files" :key="x.id || x.url" @click="viewNotice(x)">{{ x.name }}</button></div>
           </div>
-          <div class="et-acts" v-if="canTerminate || isDirector">
+          <div class="et-acts" v-if="canTerminate || canUndoTerm">
             <label class="btn btn-sm" v-if="canTerminate" :class="{ disabled: bk.busy }">{{ term.upBusy ? `Uploading… ${Math.round(term.progress * 100)}%` : 'Add notice image' }}<input type="file" accept="image/*" multiple hidden :disabled="bk.busy" @change="addNotice($event)"></label>
             <button type="button" class="btn btn-sm" v-if="canTerminate && et.type === 'notice' && deposit > 0 && !refund.open" @click="startRefund()" :disabled="bk.busy">Update refund</button>
-            <button type="button" class="btn btn-sm" v-if="isDirector" @click="undoTerm()" :disabled="bk.busy">Restore original check-out</button>
+            <button type="button" class="btn btn-sm" v-if="canUndoTerm" @click="undoTerm()" :disabled="bk.busy">Restore original check-out</button>
           </div>
           <div class="et-refund" v-if="refund.open">
             <div class="field"><label for="etCharges">Property charges taken off the deposit (RM)</label><input class="input" id="etCharges" type="number" min="0" step="0.01" v-model="refund.charges" placeholder="0.00"></div>
@@ -467,6 +467,7 @@ export default {
     // 20 Nov 2026 (Khairul): early termination. The Early termination tick (Directors always); undo is Directors only.
     et() { const e = this.bk.earlyTermination; return e && e.date ? e : null; },
     canTerminate() { return can(me, 'earlyTermination.edit'); },
+    canUndoTerm() { return can(me, 'termUndo.view'); },
     isDirector() { return ['director', 'branchDirector'].includes(me.role); },
     // 28 Dec 2026: a stay not yet over, on a unit, can be moved to another unit of the property
     swapAllowed() { const b = this.bk; return this.editable && !!b.propertyId && !!b.unitId && b.departure > todayIso(); },

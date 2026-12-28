@@ -293,7 +293,7 @@
 // Directors and Operations edit; the link is checked through /api/drive (support@widebed.com must be able to add to it).
 import { useSession } from '@/stores/session.js';
 import { STATES, stateOf } from '@/lib/states.js';
-import { loadDriveStates, saveDriveState, canSetUpStates, loadDriveSeen, saveDriveSeen } from '@/lib/drive-states.js';
+import { loadDriveStates, saveDriveState, canEditStateFolders, loadDriveSeen, saveDriveSeen } from '@/lib/drive-states.js';
 import { folderIdOf, checkFolder, linkCheck, unitPlan, makeUnitFolders } from '@/lib/drive.js';
 import { watchProperties, loadUnits, friendlyError } from '@/lib/finance-data.js';
 import { forgetUnits } from '@/lib/portfolio-data.js';
@@ -319,7 +319,7 @@ export default {
   },
   data() { return { map: {}, seen: {}, props: [], open: {}, unitsOpen: {}, form: null, plan: null, infoOpen: false, guideOpen: [true, false, false, false, false, false, false, false, false], loading: true, busy: false, error: '', results: {} }; },
   computed: {
-    canEdit() { return canSetUpStates(me); },
+    canEdit() { return canEditStateFolders(me); },
     // Kuala Lumpur and Johor always; any other state once Add state has saved its folder
     shown() { return this.onlyState ? [this.onlyState] : STATES.filter(s => BASE.includes(s) || this.map[s]); },
     others() { return STATES.filter(s => !this.shown.includes(s)); },

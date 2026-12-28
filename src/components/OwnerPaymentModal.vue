@@ -51,6 +51,7 @@
 // Invoices & Receipts: pay an owner for one completed statement. Finance (or a Director) records the date, amount, reference
 // and the pay slip (Google Drive, folder Owner Payments/<statement>) and the status becomes Paid. A Director can undo it with a reason.
 //   <OwnerPaymentModal v-if="paying" :doc="d" @close @saved="load()" />   (d = Invoices row: { id, no, unitCode, month, amount, statement })
+import { can } from '@/lib/access.js';
 import { doc as docRef, writeBatch, serverTimestamp, deleteField } from 'firebase/firestore';
 import { db } from '@/lib/firebase.js';
 import { audit, friendlyError } from '@/lib/finance-data.js';
@@ -74,7 +75,7 @@ export default {
   emits: ['close', 'saved'],
   data() {
     const s = this.doc.statement;
-    return { PAY, amt, dmy, monthName, busy: false, error: '', undoing: false, undoReason: '', isDirector: ['director', 'branchDirector'].includes(me.role),
+    return { PAY, amt, dmy, monthName, busy: false, error: '', undoing: false, undoReason: '', isDirector: can(me, 'payUndo.view'),   // Directors, or ticked
       f: { date: today(), amount: s.totals?.payout ?? '', ref: '' } };
   },
   computed: {

@@ -18,7 +18,10 @@ export default async function handler(req, res) {
     if (!/^\d{4}-\d{2}-\d{2}$/.test(date)) throw new HttpError(400, 'Choose the day.');
     const key = adminKey(), tok = await googleToken(key);
     const me = await getDoc(key, tok, `users/${uid}`);
-    if (!me || me.active === false || !ALLOWED.includes(me.role)) throw new HttpError(403, 'Not allowed.');
+    // 28 Dec 2026: also anyone ticked for Housekeeping (their own list, else their role's saved list on the Roles page)
+    let ticked = false;
+    if (me && me.role && !ALLOWED.includes(me.role)) ticked = (me.perms || (await getDoc(key, tok, `roles/${me.role}`))?.perms || []).includes('housekeeping.view');
+    if (!me || me.active === false || !(ALLOWED.includes(me.role) || ticked)) throw new HttpError(403, 'Not allowed.');
     const mine = me.role === 'director' ? null : new Set(me.properties || []);
 
     const next = new Date(Date.parse(date + 'T00:00:00Z') + 86400e3).toISOString().slice(0, 10);

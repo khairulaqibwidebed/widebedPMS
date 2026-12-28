@@ -422,6 +422,7 @@
 // Issues in Firestore: issues/{IS-0001} (title, unit, tags, status, Drive links, a short audit trail) and
 // issues/{id}/replies/{autoId} for comments. Files stay in the company Google Drive; tickets keep only links.
 // Completed tickets are locked by the rules too (no updates or replies once status is 'done').
+import { callIssueWebhook } from '@/lib/issue-webhook.js';
 import { collection, doc, getDoc, getDocs, updateDoc, query, where, orderBy, limit, writeBatch, runTransaction,
   arrayUnion, increment, serverTimestamp } from 'firebase/firestore';
 import { db, ROLE_LABEL, CUSTOM_ROLES, issueTagOf, tagLabel } from '@/lib/firebase.js';
@@ -933,6 +934,7 @@ export default {
         await this.loadList();
 
         // Customer tickets go to the task system (Maintenance); In-house ones stay here
+        if (r.type === 'customer') this.hook(id, 'new');
         if (r.type === 'customer') await this.toTms(this.tickets.find(x => x.id === id) || { id, status: 'open', tags });
 
       } catch (e) {
@@ -1075,6 +1077,7 @@ export default {
         Object.assign(t, fields);
         this.toCust = null; this.okMsg = `${t.id} is now an On-site ticket for ${fields.unit}.`;
         this.toTms(t);   // its task system card is made
+        this.hook(t.id, 'new');
         if (newTags.length) this.notify({ ...t, propertyId }, { title: `${t.id} tagged to ${newTags.join(', ')}`, message: `${myLabel} changed "${t.title}" to an On-site ticket (${propertyName} · ${fields.unit}).`, tags: await this.otherTags(newTags, added.length), includeRaiser: false });
         this.assignNotices({ ...t, propertyId }, added, assignees, `${propertyName} · ${fields.unit}`);
       } catch (e) { c.error = friendlyError(e, 'change the ticket to On-site'); }
@@ -1245,6 +1248,7 @@ export default {
           ...(completion ? { completion: { ...completion, completedAt: nowIso() }, billing: { status: 'pending' } } : {}) });
         this.confirmDone = false; this.doneForm = null;
         this.toTms(t);
+        if (typeOf(t) === 'customer') this.hook(t.id, 'done');
         this.notify(t, { title: `${t.id} completed`, message: `${myLabel} marked "${t.title}" completed.` });
         // Accounting is told, so they charge the owner (Expenses & Reimbursements > Maintenance)
         // 9 Dec 2026: to people who can edit Expenses and have the property (Finance by default)
@@ -1303,6 +1307,10 @@ export default {
       const link = `/Operations/issues?id=${t.id}`;
       for (const uid of uids || []) if (uid !== me.user.uid)
         notifyUser({ recipientUid: uid, title, message, type: 'issue', refId: t.id, link }).catch(e => console.error('Notification failed:', e));
+    },
+    // 28 Dec 2026: the automation app sends the owner and Maintenance emails (Settings > Webhooks)
+    hook(id, event) {
+      callIssueWebhook({ id, event }).catch(e => { console.error('Issue webhook:', e); toast.warn('Ticket saved, but the webhook was not called. ' + e.message); });
     },
     // 10 Dec 2026 (Khairul): when people are put on a ticket, they are told it is theirs, the property's other Maintenance
     // staff get a "CC" notice, and one email goes To the people with Maintenance in CC (api/issue-mail.js).

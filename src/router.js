@@ -5,7 +5,7 @@ import { createRouter, createWebHistory } from 'vue-router';
 import { SITE_TITLE } from '@/lib/site-title.js';
 import { signOut } from 'firebase/auth';
 import { auth, ALLOWED_ROLES, markSeen } from './lib/firebase.js';
-import { canOpen, can } from './lib/access.js';
+import { canOpen, can, canStaffAccounts, canAuditLog } from './lib/access.js';
 import { canAircon, AIRCON_PATH } from './lib/aircon.js';
 import { canHousekeeping, isHousekeeper, HK_PATH, CR_PATH, MY_TASKS_PATH } from './lib/cleaning-access.js';
 import { homeFor } from './nav.js';
@@ -37,9 +37,9 @@ const routes = [
   // 2 Dec 2026: also the Tenant portal tab (days after check-out), opened with Booking settings or the Tenant portal settings tick
   page('/Portfolio/bookings/settings/:tab(invoice|sources|fees|portal)?', () => import('./pages/Portfolio/Bookings/BookingSettings.vue'), 'Booking settings', [], { allow: me => can(me, 'bookingSettings.edit') || can(me, 'tenantPortal.edit'), navLabel: 'Bookings', viewKey: 'booking-settings' }),
   { path: '/Portfolio/bookings/invoice-settings', redirect: '/Portfolio/bookings/settings/invoice' },
-  ticked('/Portfolio/bookings/new', () => import('./pages/Portfolio/Bookings/NewBooking.vue'), 'New booking', 'bookingForms', { navLabel: 'Bookings' }),
+  ticked('/Portfolio/bookings/new', () => import('./pages/Portfolio/Bookings/NewBooking.vue'), 'New booking', 'newBooking', { navLabel: 'Bookings' }),
   // Fees & Rates (12 Nov 2026): one set for every property. Opens with Portfolio View (the page shows a notice); the sidebar item needs Edit (access.js editTo).
-  ticked('/Portfolio/fees-rates', () => import('./pages/Portfolio/FeesRates/FeesRatesPage.vue'), 'Fees & Rates', 'portfolio'),
+  ticked('/Portfolio/fees-rates', () => import('./pages/Portfolio/FeesRates/FeesRatesPage.vue'), 'Fees & Rates', 'feesRates'),
   ticked('/Portfolio/bulk-upload', () => import('./pages/Portfolio/BulkUpload.vue'), 'Bulk Upload', 'bulkUpload'),
   // Converter (13 Nov 2026): any Excel/CSV -> the Bulk Upload template layout. Same tick as Bulk Upload; nothing is saved to the database.
   ticked('/Portfolio/bulk-upload/converter', () => import('./pages/Portfolio/BulkConverter.vue'), 'Bulk Upload', 'bulkUpload'),
@@ -119,18 +119,20 @@ const routes = [
   page('/Performance/kpi', () => import('./pages/Performance/KPI.vue'), 'KPI Management', ALL),
   page('/Performance/tms', () => import('./pages/Performance/TMS.vue'), 'TMS Performance', ALL),
   page('/Performance/my', () => import('./pages/Performance/MyPerformance.vue'), 'My Performance', ALL),
-  ticked('/Performance/approval', () => import('./pages/Performance/Approval.vue'), 'Final Approval', 'performance'),
+  ticked('/Performance/approval', () => import('./pages/Performance/Approval.vue'), 'Final Approval', 'finalApproval'),
   // One To One Session (12 Nov 2026): Directors and HR only (only they can read the COH marks), never tickable.
   page('/Performance/one-to-one', () => import('./pages/Performance/OneToOne.vue'), 'One-to-One', DH),
 
   // Staff accounts and Audit log: Director and HR (Khairul 21 Oct). Never tickable.
-  page('/Settings/staff', () => import('./pages/Settings/Staff.vue'), 'Staff Accounts', DH),
+  page('/Settings/staff', () => import('./pages/Settings/Staff.vue'), 'Staff Accounts', [], { allow: canStaffAccounts }),   // 28 Dec 2026: or ticked
   page('/Settings/staff-hr', () => import('./pages/Settings/StaffHR.vue'), 'Staff Accounts', DH, { title: 'HR details' }),
-  page('/Settings/roles', () => import('./pages/Settings/Roles.vue'), 'Roles', D, { topOnly: true }),   // Director only, never tickable
+  page('/Settings/roles', () => import('./pages/Settings/Roles.vue'), 'Roles', [], { perm: 'roles' }),   // Director, or ticked (28 Dec 2026)
   ticked('/Settings/branches', () => import('./pages/Settings/BranchManagement.vue'), 'Branch Management', 'driveFolders'),   // 23 Nov 2026: branches (same access tick)
-  ticked('/Settings/states', () => import('./pages/Settings/DriveStates.vue'), 'Google Drive Folders', 'driveFolders'),   // 17 Nov 2026: each state's Drive folder; access tick
-  page('/Settings/brand-logos', () => import('./pages/Settings/BrandLogos.vue'), 'Brand Logos', D, { topOnly: true }),
-  page('/Settings/audit-log', () => import('./pages/Settings/AuditLog.vue'), 'Audit Log', DH, { topOnly: true }),
+  ticked('/Settings/states', () => import('./pages/Settings/DriveStates.vue'), 'Google Drive Folders', 'stateFolders'),   // 17 Nov 2026: each state's Drive folder; access tick
+  page('/Settings/brand-logos', () => import('./pages/Settings/BrandLogos.vue'), 'Brand Logos', [], { perm: 'brandLogos' }),
+  // 28 Dec 2026: Director only (holds the webhook secret)
+  page('/Settings/webhooks', () => import('./pages/Settings/Webhooks.vue'), 'Webhooks', D, { topOnly: true }),
+  page('/Settings/audit-log', () => import('./pages/Settings/AuditLog.vue'), 'Audit Log', [], { allow: canAuditLog }),
   page('/Settings/appearance', () => import('./pages/Settings/Appearance.vue'), 'Profile & Appearance', ALLOWED_ROLES),
 
   // HR > SOPs (6 Nov 2026): one page lists every SOP, each at /HR/sops/<key>. The four old SOP addresses redirect.

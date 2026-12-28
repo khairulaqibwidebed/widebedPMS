@@ -78,6 +78,7 @@ import { db } from '@/lib/firebase.js';
 import { audit, friendlyError } from '@/lib/finance-data.js';
 import { toast } from '@/lib/toast.js';
 import { useSession } from '@/stores/session.js';
+import { can } from '@/lib/access.js';
 
 const me = useSession();
 
@@ -105,7 +106,7 @@ export default {
               { key: 'dark', title: 'Logo on dark background', use: 'used in dark mode' }],
       saved: { light: START('light'), dark: START('dark') },
       draft: { light: null, dark: null },
-      canEdit: me.role === 'director', loading: true, busy: false, error: '', okMsg: ''
+      canEdit: can(me, 'brandLogos.view'), loading: true, busy: false, error: '', okMsg: ''
     };
   },
   async mounted() {

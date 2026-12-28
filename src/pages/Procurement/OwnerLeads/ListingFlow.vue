@@ -376,7 +376,7 @@ export default {
     return {
       STAGES, LEAD_STATUS, UNIT_TYPES, SOURCES,
       newRemark: '',   // the Remarks "new comment" box: added to d.remarksLog on Save
-      uid: me.user?.uid || '', isDirector: ['director', 'branchDirector'].includes(me.role), isTop: me.role === 'director', mover: STATUS_MOVERS.includes(me.role), readsLeads: LEAD_READERS.includes(me.role),
+      uid: me.user?.uid || '', isDirector: can(me, 'leadDelete.view'), isTop: me.role === 'director', mover: STATUS_MOVERS.includes(me.role), readsLeads: LEAD_READERS.includes(me.role),
       leads: [], leadsError: '', leadsLoaded: false, leadsIn: false, syncing: false, syncNotes: [], now: Date.now(),
       webLeads: [], startContact: { ownerPhone: '', ownerEmail: '' }, webNo: false, webNoReason: '',   // website owner leads (1 Dec 2026)
       startLead: null, startForm: {}, startError: '', npOpen: false, npReason: '', delOpen: false, delReason: '', delTyped: '',

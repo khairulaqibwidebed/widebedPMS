@@ -12,10 +12,10 @@ import { loadBookingLines, loadAgent } from '@/lib/agent-commission.js';
 import { depositOf, leaseMonths, leaseSpan } from '@/lib/booking-invoice.js';
 import { payCounts, rentalParts } from '@/lib/booking-pay.js';
 import { loadBank } from '@/pages/Marketing/agents.js';
-import { dirLike } from '@/lib/access.js';
+import { can } from '@/lib/access.js';
 
 // Who may make the form: Finance, Directors and Operations
-export const canMakeRentalForm = me => dirLike(me) || ['finance', 'operations'].includes(me?.role);
+export const canMakeRentalForm = me => ['finance', 'operations'].includes(me?.role) || can(me, 'rentalForm.view');
 
 const r2 = n => Math.round((Number(n) || 0) * 100) / 100;
 const sum = (list, f) => r2(list.reduce((a, x) => a + (Number(f(x)) || 0), 0));

@@ -5,9 +5,9 @@
     <div class="page-head">
       <div>
         <h1>Roles</h1>
-        <div class="sub">Director only. Make new roles and set the pages each role starts with. People with the role get these pages unless their own ticks were changed on Staff accounts.</div>
+        <div class="sub">Make new roles and set the pages each role starts with. People with the role get these pages unless their own ticks were changed on Staff accounts.</div>
       </div>
-      <div class="head-tools"><button class="btn btn-primary" @click="openNew()">+ Create role</button></div>
+      <div class="head-tools" v-if="canEdit"><button class="btn btn-primary" @click="openNew()">+ Create role</button></div>
     </div>
 
 
@@ -23,25 +23,25 @@
             <td>{{ people[r.id] || 0 }}</td>
             <td>{{ r.id === 'director' ? 'All' : r.id === 'branchDirector' ? 'All (own branches)' : permCount(r) + (r.isAi ? ' (view only)' : '') }}</td>
             <td><span class="pill" :class="r.active ? 'green' : 'grey'">{{ r.active ? 'Active' : 'Turned off' }}</span></td>
-            <td class="row-acts"><template v-if="!r.locked"><button class="act-pill" @click="openEdit(r)">Edit</button> <button class="act-pill" :class="{ danger: canDelete(r) || r.active }" :disabled="r.builtin" :title="r.builtin ? 'Built-in roles cannot be removed or turned off' : canDelete(r) ? 'Nothing uses this role, so it can be deleted' : whyKept(r) || (r.active ? 'Turn this role off' : 'Turn this role back on')" @click="rowAction(r)">{{ rowLabel(r) }}</button></template><span class="muted" v-else>-</span></td>
+            <td class="row-acts"><template v-if="!r.locked"><button class="act-pill" @click="openEdit(r)">{{ canChange(r) ? 'Edit' : 'View' }}</button> <button v-if="canChange(r)" class="act-pill" :class="{ danger: canDelete(r) || r.active }" :disabled="r.builtin" :title="r.builtin ? 'Built-in roles cannot be removed or turned off' : canDelete(r) ? 'Nothing uses this role, so it can be deleted' : whyKept(r) || (r.active ? 'Turn this role off' : 'Turn this role back on')" @click="rowAction(r)">{{ rowLabel(r) }}</button></template><span class="muted" v-else>-</span></td>
             <td class="ct-m"><div class="mc-body" :role="r.locked ? null : 'button'" :tabindex="r.locked ? -1 : 0" @click="r.locked || openEdit(r)" @keydown.enter.prevent="r.locked || openEdit(r)">
               <div class="mc-top"><span class="mc-title"><span class="dot m-dot" :style="{ background: colourOf(r) }"></span>{{ r.name }}<span class="tag" v-if="r.builtin">Built-in</span></span><span class="mc-tags"><span class="pill" :class="r.active ? 'green' : 'grey'">{{ r.active ? 'Active' : 'Turned off' }}</span></span></div>
               <div class="mc-sub" v-if="r.description">{{ r.description }}</div>
               <div class="mc-sub">{{ `${people[r.id] || 0} ${(people[r.id] || 0) === 1 ? 'person' : 'people'} · pages ticked: ${r.id === 'director' ? 'All' : r.id === 'branchDirector' ? 'All (own branches)' : permCount(r) + (r.isAi ? ' (view only)' : '')}` }}</div>
-              <button type="button" class="act-pill m-role-act" v-if="!r.locked && !r.builtin" :class="{ danger: canDelete(r) || r.active }" @click.stop="rowAction(r)">{{ rowLabel(r) }}</button>
+              <button type="button" class="act-pill m-role-act" v-if="!r.locked && !r.builtin && canChange(r)" :class="{ danger: canDelete(r) || r.active }" @click.stop="rowAction(r)">{{ rowLabel(r) }}</button>
             </div></td>
           </tr>
         </tbody>
       </table>
     </div>
-    <p class="note">New roles can sign in, see their Dashboard, Issues, Agreements, Playbook and the staff HR pages, plus every page given access below. The AI Agent only reads: each page is None or Base (view), never Full, and it can't open the PMS screens. Statement Approvals, Brand Logos, Staff accounts, Roles, Audit log and complaints can't be ticked. Role-wide notifications only reach the built-in roles for now.</p>
+    <p class="note">New roles can sign in, see their Dashboard, Issues, Agreements, Playbook and the staff HR pages, plus every page given access below. The AI Agent only reads: each page is None or View, never Full, and it can't open the PMS screens. Statement Approvals and the HR pages can't be ticked. Role-wide notifications only reach the built-in roles for now.</p>
 
     <template v-if="panelOpen">
       <div>
         <div class="drawer-back" @click="close()"></div>
-        <aside class="drawer sp-fixed" role="dialog" :aria-label="panel.isNew ? 'Create role' : 'Edit role'" v-esc="() => { close() }">
+        <aside class="drawer sp-fixed sp-wide" role="dialog" :aria-label="panel.isNew ? 'Create role' : 'Edit role'" v-esc="() => { close() }">
           <div class="drawer-head">
-            <h2>{{ panel.isNew ? 'Create role' : `Edit ${panel.name}` }}</h2>
+            <h2>{{ panel.isNew ? 'Create role' : `${readOnly ? '' : 'Edit '}${panel.name}` }}</h2>
             <button class="icon-btn" @click="close()" aria-label="Close">×</button>
           </div>
           <!-- 16 Nov 2026: two tabs instead of one long scrolling popup -->
@@ -51,6 +51,7 @@
           </div>
           <form class="drawer-body" id="roleForm" @submit.prevent="save()">
             <div class="notice error" v-show="panel.error">{{ panel.error }}</div>
+            <p class="help" v-if="whyReadOnly">{{ whyReadOnly }}</p>
             <div v-show="panel.tab === 'details'">
             <div class="field">
               <label for="rName" class="req">Role name</label>
@@ -92,32 +93,18 @@
             <div class="field">
               <div class="perm-top">
                 <label>Default page access</label>
-                <button type="button" class="link" v-if="panel.builtin" @click="panel.perms = (panel.isAi ? cleanAiPerms : cleanPerms)(ORIGINAL[panel.id] || [])">Reset to built-in defaults</button>
+                <button type="button" class="link" v-if="panel.builtin && !readOnly" @click="panel.perms = (panel.isAi ? cleanAiPerms : cleanPerms)(ORIGINAL[panel.id] || [])">Reset to built-in defaults</button>
               </div>
-              <span class="help" v-if="panel.isAi">What the AI agent may read. Base (view) only: it can never change anything, and IC, passport, bank details, door passcodes and payments stay hidden whatever is picked here.</span>
-              <span class="help" v-else>Base (view) lets them open and read the page. Full (edit) also lets them change it. Anyone in this role starts with these levels.</span>
-              <div class="perm-wrap">
-                <table class="perm-table">
-                  <thead><tr><th>Page</th><th>Access</th></tr></thead>
-                  <tbody>
-                    <template v-for="grp in (panel.isAi ? aiGroups : pageGroups)" :key="grp.name">
-                      <tr class="perm-grp"><td colspan="2">{{ grp.name }}<small v-if="groupNote(grp.name)">{{ groupNote(grp.name) }}</small></td></tr>
-                      <tr v-for="row in grp.pages" :key="row.id" :class="{ on: rowLevel(panel.perms, row) !== 'none' }">
-                        <td :class="{ 'sub-row': row.sub }">{{ row.label }}<small class="row-help" v-if="row.help">{{ row.help }}</small></td>
-                        <td><select class="lvl-select" :value="rowLevel(panel.perms, row)" :aria-label="`${row.label} access`" @change="panel.perms = setRowLevel(panel.perms, row, $event.target.value)">
-                          <option v-for="lv in levelsOf(row)" :key="lv" :value="lv">{{ levelLabel(row, lv) }}</option>
-                        </select></td>
-                      </tr>
-                    </template>
-                  </tbody>
-                </table>
-              </div>
+              <span class="help" v-if="panel.isAi">What the AI agent may read. View only: it can never change anything, and IC, passport, bank details, door passcodes and payments stay hidden whatever is picked here.</span>
+              <span class="help" v-else>View lets them open and read the page. Full also lets them change it. Anyone in this role starts with these levels.</span>
+              <AccessEditor v-model="panel.perms" :rows="panel.isAi ? aiRows : accessRows" :notes="editorNotes" :disabled="readOnly" :locked="lockedRows" :included="includedRows" :copy-options="copyOptions" />
             </div>
             </div>
           </form>
           <div class="drawer-foot">
-            <button class="btn" @click="close()">Cancel</button>
-            <button class="btn btn-primary" type="submit" form="roleForm" :disabled="panel.busy">{{ panel.busy ? 'Saving…' : (panel.isNew ? 'Create role' : 'Save changes') }}</button>
+            <span class="unsaved" v-if="unsaved">{{ `${unsaved} ${unsaved === 1 ? 'change' : 'changes'} not saved` }}</span>
+            <button class="btn" @click="close()">{{ readOnly ? 'Close' : 'Cancel' }}</button>
+            <button class="btn btn-primary" v-if="!readOnly" type="submit" form="roleForm" :disabled="panel.busy">{{ panel.busy ? 'Saving…' : (panel.isNew ? 'Create role' : 'Save changes') }}</button>
           </div>
         </aside>
       </div>
@@ -131,8 +118,11 @@ import { db, ROLE_LABEL, BUILTIN_ROLES, CUSTOM_ROLES, BUILTIN_TAG, DEFAULT_LABEL
 import { friendlyError } from '@/lib/finance-data.js';
 import { askConfirm } from '@/lib/confirm.js';
 import { useSession } from '@/stores/session.js';
+import AccessEditor from '@/components/AccessEditor.vue';
+import { isMaintenanceRole } from '@/lib/aircon.js';
+import { directorGivenLocks, includedByRole } from '@/lib/access.js';
 import { roleColor } from '@/lib/avatars.js';
-import { ACCESS_ROWS, AI_ROWS, AI_GROUP_NOTES, cleanAiPerms, GROUP_NOTES, PRESETS, cleanPerms, samePerms, pageCount, levelsOf, rowLevel, setRowLevel, LEVEL_LABEL, levelLabel, AI_ROLE } from '@/lib/access.js';
+import { ACCESS_ROWS, AI_ROWS, AI_GROUP_NOTES, cleanAiPerms, GROUP_NOTES, PRESETS, cleanPerms, samePerms, pageCount, can, changedRows, AI_ROLE } from '@/lib/access.js';
 
 const me = useSession();
 const BUILTIN_TEXT = {
@@ -146,18 +136,8 @@ const COLOURS = ['#E0603F', '#2F86D6', '#C98A12', '#7E5BD6', '#1C9A8F', '#3E9B5A
 const slug = s => s.toLowerCase().normalize('NFKD').replace(/[^a-z0-9]+/g, '-').replace(/^-+|-+$/g, '');
 // Built-in roles' usual pages as shipped (before any change on this page).
 const ORIGINAL = JSON.parse(JSON.stringify(PRESETS));
-// Access table rows by group heading (Portfolio, Accounting…).
-function groupRows(rows) {
-  const groups = [];
-  for (const pg of rows) {
-    let g = groups.find(x => x.name === pg.group);
-    if (!g) groups.push(g = { name: pg.group, pages: [] });
-    g.pages.push(pg);
-  }
-  return groups;
-}
-
 export default {
+  components: { AccessEditor },
   // 4 Dec 2026 (lib/drafts.js): the open role comes back with what was changed
   draft: {
     name: 'roles', label: 'the role',
@@ -172,7 +152,7 @@ export default {
     },
     discard() { this.panelOpen = false; }
   },
-  data() { return { ORIGINAL, COLOURS, GROUP_NOTES, LEVEL_LABEL, BUILTIN_TAG, DEFAULT_LABEL, loading: true, error: '', okMsg: '', rolesDocs: {}, people: {}, accounts: {}, ticketUse: {}, panel: {}, panelOpen: false }; },
+  data() { return { ORIGINAL, COLOURS, BUILTIN_TAG, DEFAULT_LABEL, loading: true, error: '', okMsg: '', rolesDocs: {}, people: {}, accounts: {}, ticketUse: {}, panel: {}, panelOpen: false }; },
   computed: {
     rows() {
       const built = BUILTIN_ROLES.map(id => ({ id, name: ROLE_LABEL[id], builtin: true, active: true, description: this.rolesDocs[id]?.description || BUILTIN_TEXT[id], perms: LOCKED_ROLES.includes(id) ? [] : (PRESETS[id] || []), locked: LOCKED_ROLES.includes(id) }));
@@ -181,13 +161,36 @@ export default {
       const ai = { id: AI_ROLE, name: ROLE_LABEL[AI_ROLE], builtin: true, isAi: true, active: true, description: BUILTIN_TEXT[AI_ROLE], perms: cleanAiPerms(PRESETS[AI_ROLE] || []) };
       return [...built, ai, ...custom];
     },
-    pageGroups() { return groupRows(ACCESS_ROWS); },
-    aiGroups() { return groupRows(AI_ROWS); }
+    accessRows() { return ACCESS_ROWS; },
+    aiRows() { return AI_ROWS; },
+    // Who may change what here (28 Dec 2026). KEEP IN STEP WITH match /roles/{rid} in firestore.rules (Draft 1.87).
+    isDirectorMe() { return me.role === 'director'; },
+    canEdit() { return can(me, 'roles.edit'); },
+    panelRow() { return this.rows.find(r => r.id === this.panel.id) || null; },
+    readOnly() { return !this.panel.isNew && !!this.panelRow && !this.canChange(this.panelRow); },
+    whyReadOnly() {
+      if (!this.readOnly) return '';
+      if (!this.canEdit) return 'You can see roles but not change them.';
+      return this.panel.id === me.role ? 'You can\'t change your own role.' : 'Only a Director can change this role.';
+    },
+    editorNotes() { return this.panel.isAi ? { ...GROUP_NOTES, ...AI_GROUP_NOTES } : GROUP_NOTES; },
+    lockedRows() { return directorGivenLocks(me); },
+    // What the role has by its name, whatever is ticked (lib/aircon.js, lib/cleaning-access.js)
+    includedRows() {
+      const id = this.panel.id;
+      if (this.panel.isAi || !id) return {};
+      return includedByRole(id, isMaintenanceRole(id));
+    },
+    copyOptions() {
+      if (this.panel.isAi) return [];
+      return this.rows.filter(r => !r.locked && !r.isAi && r.active && r.id !== this.panel.id).map(r => ({ value: r.id, label: r.name, perms: r.perms }));
+    },
+    unsaved() { return this.panel.isNew || this.readOnly || !this.panel.before ? 0 : changedRows(this.panel.isAi ? AI_ROWS : ACCESS_ROWS, this.panel.perms, this.panel.before); }
   },
   async mounted() { await this.load(); },
   methods: {
-    cleanPerms, cleanAiPerms, levelsOf, rowLevel, setRowLevel, levelLabel,
-    groupNote(name) { return (this.panel.isAi && AI_GROUP_NOTES[name]) || GROUP_NOTES[name] || ''; },
+    cleanPerms, cleanAiPerms,
+    canChange(r) { return this.canEdit && (this.isDirectorMe || (!r.isAi && r.id !== me.role)); },
     colourOf(r) { return roleColor(r.id); },
     permCount(r) { const n = pageCount(r.perms); return n ? `${n} pages` : 'None'; },
     async load() {
@@ -256,6 +259,7 @@ export default {
     close() { if (!this.panel.busy) this.panelOpen = false; },
     async save() {
       const p = this.panel; p.error = '';
+      if (this.readOnly) return;
       const name = p.name.trim();
       if (!name) return p.tab = 'details', p.error = 'Enter a role name.';
       let id = p.id;
@@ -308,6 +312,8 @@ export default {
 <style scoped>
 /* Tabbed popup (16 Nov 2026): same height on both tabs, only the content changes */
 .drawer.sp-fixed { height: min(820px, 90dvh); }
+@media (min-width: 721px) { .drawer.sp-wide { width: 56rem; } }
+.unsaved { margin-right: auto; align-self: center; font-size: 12px; color: var(--muted); }
 .sp-tabs { margin: 0; padding: 0 24px; flex: none; }   /* stays put; only the content below scrolls */
 .name-btn { border: 0; background: none; padding: 0; font: inherit; color: var(--text); cursor: pointer; text-align: left; overflow-wrap: anywhere; }
 .roles-table { table-layout: fixed; width: 100%; }
@@ -325,24 +331,7 @@ export default {
 .swatch.custom input { position: absolute; inset: 0; width: 100%; height: 100%; opacity: 0; cursor: pointer; }
 .swatch.on { outline: 2px solid var(--accent); outline-offset: 2px; }
 .perm-top { display: flex; justify-content: space-between; align-items: center; }
-.perm-wrap { border: 1px solid var(--border); border-radius: 10px; overflow: hidden; margin: 4px 0; }
-.perm-table { width: 100%; border-collapse: collapse; font-size: 13px; }
-.perm-table th { text-align: left; font-size: 12px; font-weight: 500; color: var(--muted); background: var(--head); padding: 8px 12px; border-bottom: 1px solid var(--border); }
-.perm-table th:not(:first-child), .perm-table td:not(:first-child) { width: 164px; text-align: right; }
-.lvl-select { appearance: none; -webkit-appearance: none; width: 140px; font: inherit; font-size: 13px; font-weight: 500; text-align: left; padding: 5px 28px 5px 12px; border: 1px solid var(--border); border-radius: 999px; background: var(--surface) url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 10 6'%3E%3Cpath d='M1 1l4 4 4-4' fill='none' stroke='%237A8190' stroke-width='1.5' stroke-linecap='round' stroke-linejoin='round'/%3E%3C/svg%3E") no-repeat right 11px center / 10px 6px; color: var(--text); cursor: pointer; }
-.lvl-select:hover { border-color: var(--muted); }
-.lvl-select option { background: var(--surface); color: var(--text); font-weight: 400; }
-.perm-table td { padding: 8px 12px; border-bottom: 1px solid var(--line); }
-.perm-table tr:last-child td { border-bottom: 0; }
-.perm-table tr.on td { background: var(--accent-soft); }
-.perm-table tr.on td:first-child { color: var(--accent); font-weight: 600; }
-.perm-table .perm-grp td { background: var(--hover); font-size: 11px; font-weight: 700; letter-spacing: .04em; text-transform: uppercase; color: var(--text-2); text-align: left; }
-.perm-table .perm-grp small { display: block; font-size: 11px; font-weight: 400; letter-spacing: 0; text-transform: none; color: var(--muted); margin-top: 2px; }
-.perm-table input { width: 16px; height: 16px; accent-color: var(--accent); cursor: pointer; }
 .act-pill:disabled { opacity: .4; cursor: not-allowed; background: none; border-color: var(--border); color: var(--muted); }
 .row-acts { white-space: nowrap; }
-.sub-row { padding-left: 34px !important; color: var(--text-2); }
-.perm-table .row-help { display: block; font-size: 12px; font-weight: 400; color: var(--muted); margin-top: 2px; line-height: 1.35; }   /* 3 Dec 2026: one line per row */
-.sub-arrow { color: var(--muted); margin-right: 8px; }
 @media (max-width: 600px) { .m-dot { display: inline-block; margin-right: 6px; } .m-role-act { justify-self: start; margin-top: 4px; } .mc-title .tag { margin-left: 6px; } }
 </style>

@@ -51,6 +51,7 @@
 </template>
 
 <script>
+import { can } from '@/lib/access.js';
 import { doc, getDoc, writeBatch, serverTimestamp } from 'firebase/firestore';
 import { db, ROLE_LABEL } from '@/lib/firebase.js';
 import { audit, friendlyError } from '@/lib/finance-data.js';
@@ -85,7 +86,7 @@ const REF = () => doc(db, 'playbook', 'businessModel');
 export default {
   data() {
     return {
-      canEdit: ['director', 'hr'].includes(me.role), page: { ...copy(DEFAULT), updatedBy: '', updatedOn: '' }, draft: copy(DEFAULT),
+      canEdit: can(me, 'businessModel.edit'), page: { ...copy(DEFAULT), updatedBy: '', updatedOn: '' }, draft: copy(DEFAULT),
       editing: false, okMsg: '', error: '', loading: true, busy: false
     };
   },

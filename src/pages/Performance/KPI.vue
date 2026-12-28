@@ -338,6 +338,7 @@
 </template>
 
 <script setup>
+import { can } from '@/lib/access.js';
 import { useDraft, until } from '@/lib/drafts.js';
 import { nextTick } from 'vue';
 import { ref, reactive, computed, watch, onMounted } from 'vue';
@@ -362,17 +363,17 @@ import DateInput from '@/components/DateInput.vue';
 
 const session = useSession();
 // KPI review, rating and discussions: Directors only. can('performance.edit') doesn't grant it; firestore.rules agrees.
-const canManageKpi = computed(() => ['director', 'branchDirector'].includes(session.role));
+const canManageKpi = computed(() => can(session, 'kpiManage.view'));
 // 19 Nov 2026 (firestore.rules Draft 0.90): HR also assign and edit KPIs on the "All employees" tab, for everyone except
 // themselves and the Directors (a Director assigns HR's). HR don't see ratings or review status (kpiSubmissions stay Director only).
-const canAssignKpi = computed(() => ['director', 'branchDirector', 'hr'].includes(session.role));
+const canAssignKpi = computed(() => canManageKpi.value || session.role === 'hr');
 
 const loading = ref(true);
 const saving = ref(false);
 const error = ref('');
 const okMsg = ref('');
 // Director lands on the review dashboard by default; everyone else only ever sees their own KPIs.
-const tab = ref(['director', 'branchDirector'].includes(session.role) ? 'admin' : 'mine');
+const tab = ref(can(session, 'kpiManage.view') ? 'admin' : 'mine');
 
 const quarters = ref([]);
 const quarterId = ref('');

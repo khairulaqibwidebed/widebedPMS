@@ -2,17 +2,19 @@
 // airconServices/{auto id}: propertyId, propertyName, unitId, unitCode, serviceDate 'YYYY-MM-DD' (Malaysia time), staffUids [uid],
 //   staff [{ uid, name }], notes, createdBy, createdByName, createdAt, updatedBy, updatedByName, updatedAt.
 // Who opens the page: Directors, Branch Directors, Operations and the custom role named "Maintenance" (Settings > Roles).
-// A fixed list, not a tick on Roles. Everyone with access adds and edits (their own properties); only Directors delete.
-// KEEP IN STEP WITH airconStaff() in firestore.rules (Draft 1.19; named aircons Draft 1.21).
+// 28 Dec 2026: anyone else may be ticked for it (Aircon Service Base = see, Full = record and edit). Own properties only;
+// only Directors delete. KEEP IN STEP WITH airconStaff() / acView() / acEdit() in firestore.rules (Draft 1.87).
 import { CUSTOM_ROLES } from '@/lib/firebase.js';
-import { dirLike } from '@/lib/access.js';
+import { dirLike, can } from '@/lib/access.js';
 
 export const AIRCON_PATH = '/Operations/aircon-service';
 
 // The role is the custom role named "Maintenance" (any capitals), same test as maintenanceRoleId() in lib/maintenance.js
 export const isMaintenanceRole = role => !!role && (CUSTOM_ROLES[role]?.name || '').trim().toLowerCase() === 'maintenance';
-export const canAircon = me => !!me?.role && (dirLike(me) || me.role === 'operations' || isMaintenanceRole(me.role));
-export const canDeleteAircon = me => dirLike(me);
+const byRole = me => dirLike(me) || me.role === 'operations' || isMaintenanceRole(me.role);
+export const canAircon = me => !!me?.role && (byRole(me) || can(me, 'aircon.view'));
+export const canEditAircon = me => !!me?.role && (byRole(me) || can(me, 'aircon.edit'));
+export const canDeleteAircon = me => !!me?.role && can(me, 'airconDelete.view');
 
 // Next service: 6 months after the last one, 'YYYY-MM-DD'. A day the month doesn't have goes to its last day (31 Aug -> 28/29 Feb).
 export const SERVICE_MONTHS = 6;

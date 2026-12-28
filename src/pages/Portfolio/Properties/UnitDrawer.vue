@@ -106,7 +106,7 @@
         <div class="field"><label for="uWhy" class="req">Reason (audit log)</label><textarea class="input" id="uWhy" v-model="u.reason" placeholder="e.g. New owner agreement from June"></textarea></div>
       </form>
       <div class="drawer-foot">
-        <button class="icon-btn trash" style="margin-right:auto" v-if="acc.isDirector && !u.isNew" @click="remove()" :disabled="busy" title="Delete this unit from the system" aria-label="Delete unit"><Icon name="trash" /></button>
+        <button class="icon-btn trash" style="margin-right:auto" v-if="canRemove && !u.isNew" @click="remove()" :disabled="busy" title="Delete this unit from the system" aria-label="Delete unit"><Icon name="trash" /></button>
         <button class="btn" @click="$emit('close')">Cancel</button>
         <button class="btn btn-primary" type="submit" form="unitForm" :disabled="busy">{{ busy ? 'Saving…' : 'Save unit' }}</button>
       </div>
@@ -118,6 +118,7 @@
 // Unit drawer (a property's Units tab): add or edit a unit, its owner, details and, for Accounting and Directors,
 // its arrangement and fees from a month on. Directors can delete a unit with no history.
 // Tells the page "saved" with the message to show; the page closes it and loads again.
+import { can } from '@/lib/access.js';
 import { unitIdOf } from '@/lib/engine.js';
 import { FEE_TYPES, arrangementsOf } from '@/lib/fee-types.js';
 import { amt, monthName, pct } from '@/lib/format.js';
@@ -187,6 +188,7 @@ export default {
     }
   },
   computed: {
+    canRemove() { return can(useSession(), 'placeDelete.view'); },
     udTabs() { return [{ key: 'unit', label: 'Unit' }, { key: 'bills', label: 'Bills & management' }, { key: 'rent', label: 'Rent & fees' }, ...(this.acc.viewOnly || this.u.isNew ? [] : [{ key: 'history', label: 'History' }])]; },
     renamed() { const u = this.u; return !u.isNew && u.original && u.unitCode.trim().replace(/\s+/g, ' ') !== u.original.unitCode; },
     monthOptions() { return this.months.map(m => ({ value: m, label: monthName(m) })); },

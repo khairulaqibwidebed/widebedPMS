@@ -5,8 +5,8 @@
     <div class="page-head"><div><h1>COH Reviews</h1><div class="sub">Code of Honor reviews for the quarter.</div></div></div>
 
     <!-- 3 Dec 2026: the shared page tabs (app.css .tabs), same as Leave; the open tab is in the address (?tab=) -->
-    <div class="tabs" role="tablist" aria-label="COH Reviews" v-if="canManageQuestions">
-      <button type="button" role="tab" v-for="t in COH_TABS" :key="t.key" :class="{ on: tab === t.key }" :aria-selected="String(tab === t.key)" @click="tab = t.key">{{ t.label }}</button>
+    <div class="tabs" role="tablist" aria-label="COH Reviews" v-if="canQuestions">
+      <button type="button" role="tab" v-for="t in shownTabs" :key="t.key" :class="{ on: tab === t.key }" :aria-selected="String(tab === t.key)" @click="tab = t.key">{{ t.label }}</button>
     </div>
 
 
@@ -220,7 +220,7 @@
       </div>
     </template>
 
-    <template v-else-if="tab === 'questions' && canManageQuestions">
+    <template v-else-if="tab === 'questions' && canQuestions">
       <!-- Questions per quarter (12 Nov 2026): each quarter has its own set; a new quarter can start from another quarter's. -->
       <div class="card" style="margin-bottom:16px;">
         <h3 style="margin-top:0;">Questions for a quarter</h3>
@@ -371,6 +371,7 @@
 </template>
 
 <script setup>
+import { can } from '@/lib/access.js';
 import { toast } from '@/lib/toast.js';
 import { useDraft, until } from '@/lib/drafts.js';
 import { ref, reactive, computed, watch, onMounted, nextTick } from 'vue';
@@ -397,9 +398,12 @@ const session = useSession();
 // Confirmed business rule: only Director and HR may configure COH questions — not whoever happens to hold the
 // generic performance.edit tick (that tick still governs Quarters/KPI/TMS admin elsewhere).
 const canManageQuestions = computed(() => session.role === 'director' || session.role === 'hr');
+// 28 Dec 2026: the COH questions tick opens Manage questions only, never other people's reviews
+const canQuestions = computed(() => canManageQuestions.value || can(session, 'cohQuestions.view'));
 const tab = ref('evaluate');
 const COH_TABS = [{ key: 'evaluate', label: 'Evaluate' }, { key: 'monitor', label: 'Team overview' }, { key: 'questions', label: 'Manage questions' },
   { key: 'housekeeping', label: 'Assigned raters' }, { key: 'settings', label: 'Settings' }];
+const shownTabs = computed(() => (canManageQuestions.value ? COH_TABS : COH_TABS.filter(t => t.key === 'evaluate' || t.key === 'questions')));
 const route = useRoute(), router = useRouter();
 
 const loading = ref(true);
@@ -564,7 +568,7 @@ async function load() {
     const quarters = await listQuarters();
     // COH is open while the quarter is Active (old 'evaluation' / 'pendingApproval' quarters count as Active too).
     quarter.value = quarters.find(q => normalizeStatus(q.status) === 'active') || null;
-    if (canManageQuestions.value) {
+    if (canQuestions.value) {
       quartersAll.value = quarters;
       if (!manageQuarterId.value) manageQuarterId.value = (quarter.value || quarters[0])?.id || '';   // its watcher loads the questions
     }
@@ -589,11 +593,11 @@ async function load() {
 onMounted(async () => {
   await load();
   const t = route.query.tab;
-  if (canManageQuestions.value && t !== 'evaluate' && COH_TABS.some(x => x.key === t)) tab.value = t;
+  if (canQuestions.value && t !== 'evaluate' && shownTabs.value.some(x => x.key === t)) tab.value = t;
 });
 watch(() => route.query.tab, t => {
   if (route.path !== '/Performance/coh') return;
-  const v = canManageQuestions.value && COH_TABS.some(x => x.key === t) ? t : 'evaluate';
+  const v = canQuestions.value && shownTabs.value.some(x => x.key === t) ? t : 'evaluate';
   if (v !== tab.value) tab.value = v;
 });
 watch(tab, t => { if ((route.query.tab || 'evaluate') === t) return; const q = { ...route.query }; if (t === 'evaluate') delete q.tab; else q.tab = t; router.replace({ query: q }); });
@@ -859,7 +863,7 @@ useDraft({
   quiet: d => !(d.newQ || d.hk),
   async restore(d) {
     search.value = d.search; statusFilter.value = d.status; sortBy.value = d.sort;
-    if (d.newQ && canManageQuestions.value) { manageQuarterId.value = d.manageId; await nextTick(); newQ.value = d.newQ; }
+    if (d.newQ && canQuestions.value) { manageQuarterId.value = d.manageId; await nextTick(); newQ.value = d.newQ; }
     if (d.hk && canManageQuestions.value) {
       hk.quarterId = d.hk.quarterId; await nextTick(); await until(() => !hk.loading);
       if (hkBase.value !== d.hk.base) toast.warn('Your Assigned raters changes were not put back: someone changed them after you started.');

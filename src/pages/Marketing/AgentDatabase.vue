@@ -160,7 +160,7 @@
                   <div class="cm-act">
                     <button type="button" class="btn btn-sm" v-if="canPay && l.status === 'unpaid'" @click="startPay(l)">Mark paid</button>
                     <button type="button" class="link" v-if="l.status === 'paid' && l.paid?.slip" @click="viewSlip(l.paid.slip)">Pay slip</button>
-                    <button type="button" class="link" v-if="isDirector && l.status === 'paid'" @click="startUndo(l)">Undo</button>
+                    <button type="button" class="link" v-if="canUndoPay && l.status === 'paid'" @click="startUndo(l)">Undo</button>
                   </div>
                 </div>
               </div>
@@ -179,7 +179,7 @@
 
         </div>
         <div class="drawer-foot" v-if="drawer.mode === 'view'">
-          <button type="button" class="btn btn-danger" v-if="isDirector" @click="remove(drawer.agent)" :disabled="busy">Delete</button>
+          <button type="button" class="btn btn-danger" v-if="canRemove" @click="remove(drawer.agent)" :disabled="busy">Delete</button>
           <span class="grow"></span>
           <button type="button" class="btn" @click="closeDrawer()">Close</button>
           <button type="button" class="btn btn-primary" v-if="canEdit" @click="openForm(drawer.agent)">Edit</button>
@@ -443,7 +443,8 @@ export default {
         return { ...g, monthly, total: g.lines.reduce((a, l) => a + (Number(l.amount) || 0), 0), live: live.length, count: live.length ? `${live.filter(l => l.status === 'paid').length} of ${live.length} paid` : 'Cancelled', pill: !live.length ? 'grey' : live.every(l => l.status === 'paid') ? 'green' : 'amber' };
       });
     },
-    isDirector() { return ['director', 'branchDirector'].includes(me.role); },
+    canUndoPay() { return can(me, 'payUndo.view'); },
+    canRemove() { return can(me, 'agentDelete.view'); },
     filters() {
       return [{ id: 'all', label: 'All', n: this.agents.length }, ...AGENCIES.map(t => ({ id: t.id, label: t.label, n: this.agents.filter(a => a.agency === t.id).length }))];
     },

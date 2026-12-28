@@ -20,7 +20,8 @@ export async function loadDriveStates(fresh = false) {
 // The states a new property may get: set up, in the usual order
 export const setUpStates = map => STATES.filter(s => map?.[s]?.folderId);
 // Full (edit) on Google Drive Folders (Staff accounts / Roles access; Directors and Operations by default)
-export const canSetUpStates = me => can(me, 'driveFolders.edit');
+export const canSetUpStates = me => can(me, 'driveFolders.edit');   // a property's own units folder
+export const canEditStateFolders = me => can(me, 'stateFolders.edit');   // the states page (28 Dec 2026)
 
 // Saves one state's folder (folder = { id, name, link }) or removes it (folder = null)
 export async function saveDriveState(me, state, folder) {

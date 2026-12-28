@@ -213,7 +213,7 @@ async function driveAccess(user) {
   let perms = u.perms ? listOf(u) : null;
   if (!perms) { const r = role ? await readDoc(user, `roles/${role}`) : null; perms = r?.perms ? listOf(r) : null; }
   if (!perms) perms = role === 'operations' ? ['driveFolders.view', 'driveFolders.edit'] : [];
-  return perms.includes('driveFolders.edit') ? 'edit' : perms.includes('driveFolders.view') ? 'view' : '';
+  return perms.some(p => p === 'driveFolders.edit' || p === 'stateFolders.edit') ? 'edit' : perms.some(p => p === 'driveFolders.view' || p === 'stateFolders.view') ? 'view' : '';
 }
 const FOLDER = 'application/vnd.google-apps.folder';
 // "DM 13-11", "dm1311" and "DM 1311" are the same name
@@ -521,8 +521,8 @@ const director = me => me.role === 'director' || me.role === 'branchDirector';
 const any = (me, ...ticks) => director(me) || ticks.some(t => can(me, t));
 // view = open and list; write = upload and remove. A kind with no entry here is open to all staff.
 const PAYMENTS = {
-  view: me => any(me, 'offlinePayments.view', 'bookings.view', 'bookingForms.view', 'offlineInquiries.view'),
-  write: me => any(me, 'offlinePayments.edit', 'bookings.edit', 'bookingForms.view', 'offlineInquiries.view')
+  view: me => any(me, 'offlinePayments.view', 'bookings.view', 'bookingForms.view', 'newBooking.view', 'offlineInquiries.view'),
+  write: me => any(me, 'offlinePayments.edit', 'bookings.edit', 'bookingForms.view', 'newBooking.view', 'offlineInquiries.view')
 };
 const AREA = {
   'offline-payments': PAYMENTS,
@@ -535,7 +535,7 @@ const AREA = {
   agents: { view: me => any(me, 'agents.view'), write: me => any(me, 'agents.edit') },
   claims: { view: me => any(me, 'claims.view'), write: me => any(me, 'claims.edit') },
   'claim-slips': { view: me => any(me, 'claims.view'), write: me => any(me, 'claims.edit') },
-  'cleaning-cash': { view: me => me.role === 'finance' || me.role === 'operations' || director(me), write: director },
+  'cleaning-cash': { view: me => me.role === 'finance' || me.role === 'operations' || any(me, 'housekeeping.view'), write: director },
   'cleaning-photos': { write: director },
   'cleaning-reviews': { write: () => false },
   sops: { write: me => can(me, 'sops.edit') },

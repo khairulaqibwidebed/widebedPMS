@@ -242,7 +242,7 @@ export default {
     discard() { this.sel = null; this.pay = blankPay(); this.rejecting = false; this.reason = ''; }
   },
   data() {
-    const isDir = ['director', 'branchDirector'].includes(me.role);
+    const isDir = can(me, 'claimApprove.view');   // Directors, or ticked
     return { TYPES, PAY_METHODS, list: [], loading: true, loadErr: '', okMsg: '', sel: null, sheetFor: null, groups: [], groupsErr: '', openGroupId: '', openG: {}, closingG: {}, grouping: false, groupNote: '', groupErr: '', picked: [], selecting: false, lastPicked: '', zipping: '', zipNote: '', actErr: '', busy: false,
       isDir, isTop: me.role === 'director', canPay: can(me, 'claims.edit'), needDirector: true, pay: blankPay(), rejecting: false, reason: '',
       recentN: 100, hasOlder: false, olderBusy: false, baseList: [], extra: {}, search: '', fStatus: 'all', fType: 'all', fMonth: 'all', tab: this.$route.query.tab === 'suppliers' ? 'suppliers' : 'claims' };

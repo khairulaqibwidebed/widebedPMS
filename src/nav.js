@@ -7,7 +7,7 @@
 // 3 Dec 2026 (Khairul): one group order for every role: Dashboard and Issues on top, then Self Service, Performance, Portfolio, Sales & Leasing,
 // Site Ops, Accounting, Staff Center, Company Settings. 7 Dec 2026 (Khairul): Performance moved down to sit under Accounting (was 6 Nov 2026: Portfolio, Leads, Accounting, Performance, Playbook, HR, ...).
 // Tickable pages a role can't view are dropped by navFor(), so one list can serve several roles.
-import { can, navPerm } from './lib/access.js';
+import { can, navPerm, canStaffAccounts, canAuditLog } from './lib/access.js';
 import { canAircon, AIRCON_PATH } from './lib/aircon.js';
 import { canHousekeeping, isHousekeeper, HK_PATH, MY_TASKS_PATH } from './lib/cleaning-access.js';   // 2 Dec 2026: Cleaning Requests is a Housekeeping tab
 
@@ -79,18 +79,18 @@ const HR_HR = G('Staff Center', 'idCard', [P('Announcements', '/HR/announcements
   P('Staff Complaints', '/HR/staff-complaints', 'messageAlert'), P('Director Complaints', '/HR/director-complaints', 'shieldAlert'), QC_INSPECTION, ...READING]);
 
 // Director-only pages (never for Branch Directors). KEEP IN STEP WITH meta.topOnly in router.js.
-export const TOP_ONLY = ['/Settings/roles', '/Settings/brand-logos', '/Settings/audit-log'];
+export const TOP_ONLY = ['/Settings/roles', '/Settings/brand-logos', '/Settings/webhooks', '/Settings/audit-log'];
 
 export const NAV = {
   finance: [TOP, MY_WORK, PORTFOLIO, LEADS, OPERATIONS, ACCOUNTING, PERFORMANCE, HR_STAFF],
   director: [TOP, MY_WORK, PORTFOLIO, LEADS_DIR, OPERATIONS, ACCOUNTING_DIR, PERFORMANCE_ADMIN, HR_DIR,
-    G('Company Settings', 'settings', [P('Staff Accounts', '/Settings/staff', 'users'), P('Roles', '/Settings/roles', 'userCog'), P('Brand Logos', '/Settings/brand-logos', 'image'), P('Audit Log', '/Settings/audit-log', 'history')])],
+    G('Company Settings', 'settings', [{ ...P('Staff Accounts', '/Settings/staff', 'users'), only: canStaffAccounts }, P('Roles', '/Settings/roles', 'userCog'), P('Brand Logos', '/Settings/brand-logos', 'image'), P('Webhooks', '/Settings/webhooks', 'settings'), { ...P('Audit Log', '/Settings/audit-log', 'history'), only: canAuditLog }])],
   // Portfolio is view-only for Operations, Procurement and Marketing (no fees, payouts or owner contact details).
   operations: [TOP, MY_WORK, PORTFOLIO, LEADS, OPERATIONS, PERFORMANCE, HR_STAFF],
   // IT and HR: no Agreements (6 Nov 2026). Pages ticked for them still show (navFor below).
   it: [TOP, MY_WORK, OPERATIONS, PERFORMANCE, HR_STAFF],
   hr: [TOP, MY_WORK, OPERATIONS, PERFORMANCE_ADMIN, HR_HR,
-    G('Company Settings', 'settings', [P('Staff Accounts', '/Settings/staff', 'users'), P('Audit Log', '/Settings/audit-log', 'history')])],
+    G('Company Settings', 'settings', [{ ...P('Staff Accounts', '/Settings/staff', 'users'), only: canStaffAccounts }, { ...P('Audit Log', '/Settings/audit-log', 'history'), only: canAuditLog }])],
   procurement: [TOP, MY_WORK, PORTFOLIO, LEADS, OPERATIONS, PERFORMANCE, HR_STAFF],
   marketing: [TOP, MY_WORK, PORTFOLIO, LEADS, OPERATIONS, PERFORMANCE, HR_STAFF],
   // Housekeeping (17 Nov 2026): like IT to start; pages ticked for them are added by navFor()
@@ -117,7 +117,8 @@ export function navFor(me) {
   const role = (me && me.role) || '';
   // Directors: everything, minus items only for another role (30 Nov 2026: My Cleaning Tasks is for housekeepers)
   if (role === 'director') return NAV.director.map(g => ({ ...g, items: g.items.filter(it => !it.only || it.only(me)) })).filter(g => g.items.length);
-  const allowed = it => { if (it.only && !it.only(me)) return false; const perm = navPerm(it.to); return !perm || can(me, perm); };
+  // an `only` item decides by itself (role or tick); the rest follow their tick
+  const allowed = it => { if (it.only) return it.only(me); const perm = navPerm(it.to); return !perm || can(me, perm); };
   // Branch Directors (24 Nov 2026): the Director's sidebar minus the company-wide pages (and ticks they don't get)
   if (role === 'branchDirector') return NAV.director.map(g => ({ ...g, items: g.items.filter(it => !TOP_ONLY.includes(it.to) && allowed(it)) })).filter(g => g.items.length);
 

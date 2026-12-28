@@ -171,7 +171,7 @@
               <button type="button" class="btn" :disabled="!!(tmsSend && tmsSend.busy)" @click="sendTickets">Send to task system</button>
               <p class="help" v-if="tmsSend && tmsSend.id === form.id" role="status">{{ tmsSend.note }}</p>
             </div>
-            <div class="bm-full" v-if="isTop && !form.isNew">
+            <div class="bm-full" v-if="canDeleteBranch && !form.isNew">
               <button type="button" class="link rm" :disabled="busy" @click="removeBranch()">Delete branch</button>
             </div>
           </div>
@@ -488,6 +488,7 @@ import { collection, getDocs, query, where } from 'firebase/firestore';
 import { syncIssue, syncAircon, syncStaff } from '@/lib/tms.js';
 import { db, ROLE_LABEL } from '@/lib/firebase.js';
 import { useSession } from '@/stores/session.js';
+import { can } from '@/lib/access.js';
 import { STATES, stateOf, shortState } from '@/lib/states.js';
 import { loadProperties, loadUnits, friendlyError } from '@/lib/finance-data.js';
 import { loadDriveStates } from '@/lib/drive-states.js';
@@ -575,6 +576,7 @@ export default {
       tmsSend: null, tmsReview: null, testingIds: [], isTop: me.role === 'director', form: null, guideOpen: false, menu: null, mv: null, sync: null, isDirector: ['director', 'branchDirector'].includes(me.role), isBD: me.role === 'branchDirector', nextYear: String(new Date().getFullYear() + 1), tab: 'details', q: '', canEdit: canEditBranches(me), canStaff: ['director', 'branchDirector', 'hr'].includes(me.role) };
   },
   computed: {
+    canDeleteBranch() { return can(useSession(), 'branchDelete.view'); },
     // Payment tab: the bank accounts as cards. i: 0 = the main account (pay.bankName...), n = pay.accounts[n - 1]
     acctCards() {
       const p = this.pay; if (!p || p.loading) return [];

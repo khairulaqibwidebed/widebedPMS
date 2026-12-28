@@ -19,6 +19,7 @@
 // RM amounts, a discount line); the rental type is an arrangement from Portfolio > Fees & Rates; new stage Operations Setup
 // (after Payment, before Marketing, done by Operations); the Agreement stage holds the property and owners, and marking it
 // Signed creates the property, owner and unit in Portfolio (createInPortfolio). Operations work listings like Procurement.
+import { can } from '@/lib/access.js';
 import { doc, getDoc, writeBatch, updateDoc, runTransaction, arrayUnion, serverTimestamp, deleteField, Timestamp } from 'firebase/firestore';
 import { db } from '@/lib/firebase.js';
 import { useSession } from '@/stores/session.js';
@@ -916,7 +917,7 @@ export const listingLink = id => `/Procurement/listing-flow/${id}`;
 // Resolves { message }.
 export async function deleteListing(l, reason = '') {
   const me = useSession();
-  if (!['director', 'branchDirector'].includes(me.role)) throw Object.assign(new Error('Only Directors can delete a listing.'), { plain: true });
+  if (!can(me, 'leadDelete.view')) throw Object.assign(new Error('Only Directors can delete a listing.'), { plain: true });
   const ref = listingRef(l.id), why = reason.trim();
   const b = writeBatch(db);
   b.delete(doc(ref, 'private', 'main'));
@@ -1045,7 +1046,7 @@ export async function reconcile(leads, listings) {
         continue;
       }
       if (lead.column === l.tmsColumn) continue;
-      const { changes, line } = leadChanges(l, lead.status, lead.column, { name: me.name, uid: me.user.uid, isDirector: ['director', 'branchDirector'].includes(me.role) });
+      const { changes, line } = leadChanges(l, lead.status, lead.column, { name: me.name, uid: me.user.uid, isDirector: can(me, 'leadDelete.view') });
       const b = writeBatch(db);
       if (line) {
         const h = entry(line);

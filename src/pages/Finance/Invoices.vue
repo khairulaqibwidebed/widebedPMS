@@ -160,6 +160,7 @@
 </template>
 
 <script>
+import { can } from '@/lib/access.js';
 import { collection, getDocs, query, where } from 'firebase/firestore';
 import { db } from '@/lib/firebase.js';
 import { toast } from '@/lib/toast.js';
@@ -252,7 +253,7 @@ export default {
       if (d.type !== 'statement') return [];
       const p = this.payOf(d), list = [];
       if (this.canPay && p !== 'none') list.push({ key: 'pay', label: p === 'paid' ? 'View payment' : 'Mark as paid' });
-      if (this.isDirector && p !== 'paid') list.push({ key: 'recall', label: 'Recall statement' });
+      if (can(useSession(), 'statementRecall.view') && p !== 'paid') list.push({ key: 'recall', label: 'Recall statement' });
       return list;
     },
     openMenu(d, e) {
