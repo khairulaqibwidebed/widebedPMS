@@ -5,6 +5,7 @@
       <div class="tabs lsd-tabs" role="tablist">
         <button type="button" role="tab" :class="{ on: tab === 'sources' }" :aria-selected="tab === 'sources'" @click="tab = 'sources'">Sources</button>
         <button type="button" role="tab" :class="{ on: tab === 'templates' }" :aria-selected="tab === 'templates'" @click="tab = 'templates'">Templates</button>
+        <button type="button" role="tab" :class="{ on: tab === 'assign' }" :aria-selected="tab === 'assign'" @click="tab = 'assign'">Assigning</button>
       </div>
       <div v-if="tab === 'sources'" class="lsd-body">
         <p class="lsd-help" style="margin-top:0">The choices in the Source box, in this order. Drag a row to move it. Renaming or removing one doesn't change leads that already have it.</p>
@@ -35,6 +36,27 @@
         <div class="notice error" v-show="err">{{ err }}</div>
         <div class="modal-foot"><span class="grow"></span><button class="btn" @click="$emit('close')">Cancel</button><button class="btn btn-primary" @click="saveSourceList()" :disabled="saving || loading">Save sources</button></div>
       </div>
+      <div v-else-if="tab === 'assign'" class="lsd-body">
+        <p class="muted" v-if="loading">Loading…</p>
+        <template v-else>
+          <label class="as-self"><input type="checkbox" v-model="selfAssign"><span><b>Staff with Full access can assign leads to themselves</b><small>Only leads nobody has yet. Off: they wait for a person in charge.</small></span></label>
+          <h3 class="as-h">People in charge of assigning</h3>
+          <p class="lsd-help" style="margin-top:0">They can assign or reassign any lead to anyone.</p>
+          <ul class="as-list">
+            <li><b>Directors and Branch Directors</b><span class="muted">Always</span></li>
+            <li v-for="p in picRows" :key="p.uid"><span><b>{{ p.name }}</b><small v-if="!p.full">Needs Tenant Leads Full access before they can assign</small></span><button type="button" class="editlink" :aria-label="`Remove ${p.name}`" @click="pics = pics.filter(x => x !== p.uid)">Remove</button></li>
+          </ul>
+          <div class="src-add">
+            <select class="select" v-model="newPic" aria-label="Add a person in charge">
+              <option value="">{{ picChoices.length ? 'Choose staff with Full access' : 'No other staff have Full access' }}</option>
+              <option v-for="s in picChoices" :key="s.uid" :value="s.uid">{{ s.name }}</option>
+            </select>
+            <button type="button" class="btn" @click="addPic()" :disabled="!newPic || pics.length >= 30">+ Add</button>
+          </div>
+        </template>
+        <div class="notice error" v-show="err">{{ err }}</div>
+        <div class="modal-foot"><span class="grow"></span><button class="btn" @click="$emit('close')">Cancel</button><button class="btn btn-primary" @click="saveAssign()" :disabled="saving || loading">Save assigning</button></div>
+      </div>
       <LeadTemplatesDialog v-else embedded :my-name="myName" @close="$emit('close')" />
     </div>
   </div>
@@ -44,16 +66,26 @@
 import Icon from '@/components/Icon.vue';
 import LeadTemplatesDialog from '@/components/leads/LeadTemplatesDialog.vue';
 import { askConfirm } from '@/lib/confirm.js';
-import { loadSources, saveSources, LOCKED_SOURCES } from '@/lib/lead-contact.js';
+import { loadSources, saveSources, LOCKED_SOURCES, loadAssigning, saveAssigning } from '@/lib/lead-contact.js';
 import { friendlyError } from '@/lib/finance-data.js';
+import { toast } from '@/lib/toast.js';
 
-// Settings popup for the Tenant Leads page (21 Dec 2026, Khairul): Sources and Templates as tabs (Directors and Branch Directors; the page shows the button only to them)
+// Settings popup for the Tenant Leads page (21 Dec 2026, Khairul): Sources, Templates and Assigning (28 Dec 2026) as tabs (Directors and Branch Directors; the page shows the button only to them)
 export default {
   components: { Icon, LeadTemplatesDialog },
-  props: { myName: { type: String, default: '' } },
-  emits: ['close', 'sources'],
-  data() { return { tab: 'sources', sources: [], loading: true, saving: false, err: '', newSource: '', editIdx: -1, editText: '', dragFrom: -1, dragOver: -1 }; },
-  async mounted() { this.sources = await loadSources(); this.loading = false; },
+  // staff: [{ uid, name, full, director }] from the page (full = has Tenant Leads Full)
+  props: { myName: { type: String, default: '' }, staff: { type: Array, default: () => [] } },
+  emits: ['close', 'sources', 'assigning'],
+  data() { return { tab: 'sources', sources: [], loading: true, saving: false, err: '', newSource: '', editIdx: -1, editText: '', dragFrom: -1, dragOver: -1, selfAssign: true, pics: [], newPic: '' }; },
+  async mounted() {
+    const [src, as] = await Promise.all([loadSources(), loadAssigning()]);
+    this.sources = src; this.selfAssign = as.selfAssign; this.pics = as.pics; this.loading = false;
+  },
+  watch: { tab() { this.err = ''; } },
+  computed: {
+    picRows() { return this.pics.map(uid => this.staff.find(s => s.uid === uid) || { uid, name: 'Staff no longer active', full: false }); },
+    picChoices() { return this.staff.filter(s => s.full && !s.director && !this.pics.includes(s.uid)); }
+  },
   methods: {
     locked(x) { return LOCKED_SOURCES.some(l => l.toLowerCase() === String(x).toLowerCase()); },
     addSource() {
@@ -79,6 +111,13 @@ export default {
       const x = this.sources[i];
       if (!await askConfirm({ title: 'Remove this source?', message: `"${x}" will be removed when you press Save sources. Leads that already have it keep it.`, confirmText: 'Remove', danger: true })) return;
       this.sources.splice(i, 1);
+    },
+    addPic() { if (this.newPic && !this.pics.includes(this.newPic)) this.pics.push(this.newPic); this.newPic = ''; },
+    async saveAssign() {
+      this.saving = true; this.err = '';
+      try { const as = await saveAssigning({ selfAssign: this.selfAssign, pics: this.pics }, this.myName); toast('Assigning saved.'); this.$emit('assigning', as); this.$emit('close'); }
+      catch (e) { this.err = friendlyError(e, 'save the assigning settings'); }
+      this.saving = false;
     },
     async saveSourceList() {
       this.saving = true; this.err = '';
@@ -113,4 +152,12 @@ export default {
 .src-btn.rm:hover { color: #b3261e; }
 .src-add { display: flex; gap: 8px; max-width: 560px; }
 .src-add .input { flex: 1; }
+.src-add .select { flex: 1; min-width: 0; }
+.as-self { display: flex; gap: 12px; align-items: flex-start; margin: 14px 0 20px; cursor: pointer; }
+.as-self input { width: 20px; height: 20px; margin: 1px 0 0; accent-color: var(--accent); flex: none; }
+.as-self small, .as-list small { display: block; color: var(--muted); font-size: 13px; font-weight: 400; }
+.as-h { margin: 0 0 2px; font-size: 15px; }
+.as-list { list-style: none; margin: 10px 0 12px; padding: 0; max-width: 560px; border: 1px solid var(--border); border-radius: 12px; }
+.as-list li { display: flex; justify-content: space-between; align-items: center; gap: 12px; padding: 11px 14px; }
+.as-list li + li { border-top: 1px solid var(--border); }
 </style>

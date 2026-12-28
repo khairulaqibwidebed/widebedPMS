@@ -299,6 +299,7 @@
       <div class="drawer-foot">
         <span class="foot-left" v-if="(acc.bkEdit && !cancelled) || termAllowed">
           <button class="btn" v-if="acc.bkEdit && !cancelled" v-show="!cancelling && !terminating" @click="startCancel()" :disabled="bk.busy">Cancel booking</button>
+          <button class="btn" v-if="swapAllowed" v-show="!cancelling && !terminating" @click="startSwap()" :disabled="bk.busy || !bk.loaded">Swap unit</button>
           <button class="btn" v-if="termAllowed" v-show="!cancelling && !terminating" @click="startTerm()" :disabled="bk.busy || !bk.loaded">Early termination</button>
         </span>
         <template v-if="acc.bkEdit && cancelled">
@@ -310,6 +311,7 @@
       </div>
     </aside>
     <FileViewer ref="viewer" />
+    <UnitSwapDialog v-if="swapping" :booking="bk" @close="swapping = false" @swapped="onSwapped" />
     <InvoiceDialog v-if="invoice" :invoice="invoice" :booking-no="bk.bookingNo || ''" :booking-id="booking.id" @close="invoice = null" />
   </div>
 </template>
@@ -345,6 +347,7 @@ import { loadAllBookings, guestNames, forgetBookings } from '@/lib/booking-searc
 import { writeBatch, deleteField } from 'firebase/firestore';
 import { audit } from '@/lib/finance-data.js';
 import DateInput from '@/components/DateInput.vue';
+import UnitSwapDialog from './UnitSwapDialog.vue';
 
 const me = useSession();
 const PRIV = ['name', 'phone', 'email', 'company', 'icPassport', 'mainDoorPasscode', 'currentExpiryDate', 'nextDoorPasscode', 'nextExpiryDate'];
@@ -369,7 +372,7 @@ export default {
     booking: { type: Object, required: true },   // the row from the bookings list
     acc: { type: Object, required: true }
   },
-  components: { RentalFormDialog, DateInput, InvoiceDialog, FileViewer, OptionPicker, DriveFiles, FormulaInfo, TenantPortalBox },
+  components: { UnitSwapDialog, RentalFormDialog, DateInput, InvoiceDialog, FileViewer, OptionPicker, DriveFiles, FormulaInfo, TenantPortalBox },
   emits: ['close', 'saved', 'deleted', 'patched'],
   // 4 Dec 2026 (lib/drafts.js): after a reload or update the open tab and anything typed (details, reason, cancel, end of
   // tenancy, refund) come back. Files picked for the end of tenancy are not kept. If the booking was saved by someone else
@@ -407,7 +410,7 @@ export default {
       arrival: r.arrival || '', departure: r.departure || '', rent: rm(r.longTerm ? r.monthlyRent : ''), extraNight: !!r.extraNight,
       bookingSource: r.bookingSource || '', rentalStatus: r.rentalStatus || '', ezeeReservationNo: r.ezeeReservationNo || '', remark: r.remark || '',
       monthCharges: cleanCharges(allMonthCharges(r)) };
-    return { startF: '', rentalForm: false, canRentalForm: canMakeRentalForm(me), comm: null, commLines: [], group: null, grpAdding: false, grpQ: '', grpPicked: [], grpAll: [], grpLoading: false, grpBusy: false, PILL, billOpen: '', billEd: null, billBusy: false, billErr: '', MONTH_PAY, FEE_LABELS, sources: normSources(null), feeSet: boxFees(normFees(null)), tab: 'details', chargesOpen: false, mpFilter: 'all', yearsShut: {}, add: { m: '', key: '', amount: '', note: '' }, canForms: can(me, 'bookingForms.view'), invoice: null, invBusy: false, cancelling: false, cancelReason: '',
+    return { swapping: false, startF: '', rentalForm: false, canRentalForm: canMakeRentalForm(me), comm: null, commLines: [], group: null, grpAdding: false, grpQ: '', grpPicked: [], grpAll: [], grpLoading: false, grpBusy: false, PILL, billOpen: '', billEd: null, billBusy: false, billErr: '', MONTH_PAY, FEE_LABELS, sources: normSources(null), feeSet: boxFees(normFees(null)), tab: 'details', chargesOpen: false, mpFilter: 'all', yearsShut: {}, add: { m: '', key: '', amount: '', note: '' }, canForms: can(me, 'bookingForms.view'), invoice: null, invBusy: false, cancelling: false, cancelReason: '',
       terminating: false, term: { date: '', type: '', noticeDate: '', reason: '', files: [], upBusy: false, progress: 0 }, refund: { open: false, charges: '', note: '' }, bk: { ...r, f, hasPrivate: false, bills: null, reason: '', error: '', busy: false, loaded: false } };
   },
   computed: {
@@ -465,6 +468,8 @@ export default {
     et() { const e = this.bk.earlyTermination; return e && e.date ? e : null; },
     canTerminate() { return can(me, 'earlyTermination.edit'); },
     isDirector() { return ['director', 'branchDirector'].includes(me.role); },
+    // 28 Dec 2026: a stay not yet over, on a unit, can be moved to another unit of the property
+    swapAllowed() { const b = this.bk; return this.editable && !!b.propertyId && !!b.unitId && b.departure > todayIso(); },
     // A stay that has started and not ended (not cancelled, not awaiting payment, not already terminated)
     termAllowed() {
       const b = this.bk, today = todayIso();
@@ -887,6 +892,17 @@ export default {
       b.busy = false;
     },
     viewNotice(x) { this.$refs.viewer.open({ name: x.name, url: x.url, id: x.id, kind: 'terminations', recordId: this.bk.id }); },
+    // 28 Dec 2026 (Khairul): Swap unit (lib/unit-swap.js). It works on the saved booking, so typed changes are saved first.
+    startSwap() {
+      this.bk.error = this.edited() ? 'Save or discard your changes before swapping the unit.' : '';
+      this.swapping = !this.bk.error;
+    },
+    onSwapped(main) {
+      this.swapping = false;
+      forgetBookings();
+      toast(`Booking moved to ${main.unitCode}`);
+      this.$emit('saved', main);
+    },
     startCancel() {
       this.cancelling = true; this.terminating = false;
       this.$nextTick(() => { const el = document.getElementById('bkCancelWhy'); if (el) { el.scrollIntoView({ behavior: 'smooth', block: 'center' }); el.focus({ preventScroll: true }); } });

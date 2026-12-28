@@ -1,4 +1,8 @@
 rules_version = '2';
+// Draft 1.86, 28 Dec 2026 (Crane): Tenant Leads assigning. leadTemplates/assign { selfAssign, pics } (Directors write). With Tenant
+//   Leads Full: take a lead nobody has (selfAssign), or assign any lead (the uids in pics). Everything else = 1.85.
+// Draft 1.85, 28 Dec 2026 (Khairul): Swap unit. Bookings Full may move a booking to another unit of its property, clear its
+//   door passcodes, and make its payments, utility bills and open cleaning requests show the new unit.
 // Draft 1.84, 24 Dec 2026 (Khairul): applicationSettings/rejectDesign (the rejection email's HTML): Directors, or HR with the
 //   'mailDesign.view' tick.
 // Draft 1.83, 24 Dec 2026 (Khairul): check-in guides may also be read and written with Portfolio Base or Full (own properties).
@@ -254,6 +258,9 @@ service cloud.firestore {
     function lMax(v, n)          { return v is list && v.size() <= n; }
     function nNeg(v)             { return v is number && v >= 0; }
     function newKeysOnly(keys)   { return nd().keys().hasOnly(keys); }
+    // Draft 1.85 (Swap unit): the new unit is in this property; a record takes the unit its booking now has
+    function unitIn(pid)         { return get(docPath('units', nd().unitId)).data.propertyId == pid; }
+    function followsUnit(bid)    { return nd().unitCode == getAfter(docPath('offlineBookings', bid)).data.unitCode && can('bookings.edit'); }
     // Draft 0.57: a Director stamping states. Only `state` (a string) or `states` (a list) changes.
     function stampOnly() {
       return isDirector() && changed().hasOnly(['state', 'states'])
@@ -1004,7 +1011,8 @@ service cloud.firestore {
     // Draft 1.70: WhatsApp templates for Tenant Leads (one document, items [{ id, name, body }]). Anyone with the Tenant Leads tick reads; Directors write.
     match /leadTemplates/{docId} {
       allow read: if finOrDir() || isIT() || isOps();
-      allow write: if isDirector() && (docId == 'whatsapp' || docId == 'sources' || docId == 'email');   // Draft 1.71: sources; 1.72: email
+      allow write: if isDirector() && (docId in ['whatsapp', 'sources', 'email']   // Draft 1.71: sources; 1.72: email
+        || (docId == 'assign' && nd().selfAssign is bool && lMax(nd().pics, 30)));   // Draft 1.86 (Crane)
     }
     match /offlineInquiries/{id} {
       allow read: if finOrDir() || isIT() || isOps();   // Draft 1.69: everyone with the Tenant Leads tick reads all leads (contact details stay private below)
@@ -1026,6 +1034,14 @@ service cloud.firestore {
             || (!changed().hasAny(['tenantId', 'bookingId']) && (nd().status != 'booked' || resource.data.status == 'booked'))
             // Draft 0.71: Awaiting payment booking finished -> the inquiry becomes booked
             || (!changed().hasAny(['tenantId', 'bookingId']) && nd().status == 'booked' && bookingPaidNow(resource.data.get('bookingId', null))));
+      // Draft 1.86 (Crane): a person in charge assigns any lead; Tenant Leads Full takes one nobody has yet
+      function assignCfg() { let p = docPath('leadTemplates', 'assign'); return exists(p) ? get(p).data : {}; }
+      allow update: if changed().hasOnly(['assignedToUid', 'assignedToName', 'history', 'updatedAt', 'status'])
+        && (nd().status == resource.data.status || (resource.data.status != 'booked' && nd().status in ['new', 'interested', 'considering', 'uninterested']))
+        && isOps() && can('offlineInquiries.edit')
+        && (request.auth.uid in assignCfg().get('pics', [])
+          || (resource.data.get('assignedToUid', null) == null && nd().assignedToUid == request.auth.uid
+            && nd().status == resource.data.status && assignCfg().get('selfAssign', true) == true));
       // Draft 0.57: Stamp states (a Director copies the property's state onto the record; nothing else changes)
       allow update: if stampOnly();
       // Draft 1.27: a lead with no booking, Directors only (Tenant leads > open a lead > Delete)
@@ -1089,6 +1105,7 @@ service cloud.firestore {
       allow create: if can('offlinePayments.edit') && nd().createdBy == request.auth.uid && nd().status in ['Pending', 'Checked', 'Unknown']
         && partsOk(nd());   // Draft 1.03
       allow update: if can('offlinePayments.edit') && (!changed().hasAny(['parts', 'billIds']) || partsOk(nd()));   // Draft 1.03
+      allow update: if changed().hasOnly(['unitCode']) && followsUnit(resource.data.get('bookingId', '-'));   // Draft 1.85
       // Draft 1.62: Operations add money received from an owner, always Pending, linked to no booking or bill.
       allow create: if role() == 'operations' && nd().createdBy == request.auth.uid && nd().kind == 'owner' && nd().status == 'Pending'
         && newKeysOnly(['state', 'kind', 'ownerId', 'date', 'amount', 'propertyId', 'propertyName', 'unitCode', 'guest', 'purpose', 'mode', 'bankRef', 'docsLink',
@@ -1213,6 +1230,10 @@ service cloud.firestore {
           && sMax(d.get('doneNote', ''), 300) && hkBy(d);
       }
       allow read: if (hkAdmin() && hkProp(resource.data.get('propertyId', ''))) || (isHK() && resource.data.get('assignedUid', '') == request.auth.uid);
+      // Draft 1.85 (Swap unit): Bookings Full move a booking's open requests with it
+      allow read: if can('bookings.edit');
+      allow update: if changed().hasOnly(['unitId', 'unitCode', 'updatedBy', 'updatedByName', 'updatedAt']) && resource.data.status in ['pending', 'assigned']
+        && unitIn(resource.data.propertyId) && hkBy(nd()) && can('bookings.edit');
       // Added by hand (a tenant who called). Requests from the tenant link are made by the server only.
       allow create: if hkAdmin() && rqOk(nd()) && nd().source == 'staff' && nd().status == 'pending'
         && nd().linkId == '' && hkProp(nd().propertyId)
@@ -1295,6 +1316,10 @@ service cloud.firestore {
             : (after.data.get('billsAt', null) == request.time && ((p in newIds) == (billId in after.data.get('billIds', [])))));
       }
       allow read: if billStaff() && myProp(resource.data.get('propertyId', ''));
+      // Draft 1.85 (Swap unit)
+      allow read: if can('bookings.edit') && myProp(resource.data.get('propertyId', ''));
+      allow update: if changed().hasOnly(['unitCode', 'updatedAt', 'updatedBy', 'updatedByName']) && myProp(resource.data.get('propertyId', ''))
+        && followsUnit(resource.data.bookingId);
       allow create: if billStaff() && newKeysOnly(billKeys())
         && nd().createdBy == request.auth.uid
         && nd().bookingId is string && exists(docPath('offlineBookings', nd().bookingId))
@@ -1398,6 +1423,9 @@ service cloud.firestore {
       // Operations edit any booking's details (Portfolio > Bookings > open a booking); who, source and the inquiry link stay as they were.
       allow update: if can('bookings.edit') && !changed().hasAny(['createdBy', 'createdAt', 'source', 'inquiryId', 'bookingNo', 'tenantId', 'propertyId', 'unitId', 'earlyTermination', 'invoiceTerms'])
         && customFeesKept();   // Draft 1.02
+      // Draft 1.85: Swap unit
+      allow update: if changed().hasOnly(['unitId', 'unitCode', 'updatedAt', 'updatedBy']) && resource.data.get('status', '') != 'cancelled'
+        && unitIn(resource.data.propertyId) && can('bookings.edit');
       // Draft 1.00: Early termination tick: end a stay early, add the tenant's notice images, record the deposit refund.
       allow update: if can('earlyTermination.edit') && resource.data.get('status', '') != 'cancelled'
         && changed().hasOnly(['departure', 'nights', 'earlyTermination', 'updatedAt', 'updatedBy'])
@@ -1422,6 +1450,11 @@ service cloud.firestore {
         allow read: if isAI() && doc == 'contact' && can('bookings.view');   // Draft 0.74: guest name, phone, email
         allow create: if (finOrDir() || isOps() || bulkEzee()) && existsAfter(docPath('offlineBookings', bookingId));
         allow update: if finOrDir() || isOps() || bulkEzee();   // 1.12: bulkEzee
+        // Draft 1.85 (Swap unit): Bookings Full may empty the passcodes, without being able to read them
+        allow create, update: if doc == 'main' && nd().diff(resource == null ? {} : resource.data).affectedKeys()
+            .hasOnly(['mainDoorPasscode', 'currentExpiryDate', 'nextDoorPasscode', 'nextExpiryDate'])
+          && nd().get('mainDoorPasscode', '') == '' && nd().get('currentExpiryDate', '') == ''
+          && nd().get('nextDoorPasscode', '') == '' && nd().get('nextExpiryDate', '') == '' && can('bookings.edit');
         allow delete: if (finOrDir() || isOps()) && get(docPath('offlineBookings', bookingId)).data.get('status', '') == 'cancelled';
       }
     }

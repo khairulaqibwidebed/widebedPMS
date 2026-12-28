@@ -8,7 +8,7 @@
         <div class="page-head">
           <div>
             <h1>Tenant Leads</h1>
-            <div class="sub">{{ canAssign ? 'Log offline inquiries and assign each one to an Operations member to follow up.' : 'Log offline inquiries. A Director assigns each one to an Operations member to follow up.' }}</div>
+            <div class="sub">{{ canAssign ? 'Log offline inquiries and assign each one to a staff member to follow up.' : canSelf ? 'Take a lead nobody has yet, or wait for a person in charge to assign it.' : 'A person in charge assigns each lead to a staff member to follow up.' }}</div>
           </div>
         </div>
         <!-- 25 Nov 2026 (Khairul): search box, status filter to its right, + Log inquiry on the far right (back as before, 21 Dec 2026) -->
@@ -22,7 +22,7 @@
           <button type="button" role="radio" :class="{ on: view2 === 'table' }" :aria-checked="view2 === 'table'" @click="setView('table')">Table</button>
           <button type="button" role="radio" :class="{ on: view2 === 'cards' }" :aria-checked="view2 === 'cards'" @click="setView('cards')">Cards</button>
         </div>
-        <button class="btn gear-btn" v-if="canAssign" type="button" title="Tenant leads settings" aria-label="Tenant leads settings" @click="tplOpen = true">⚙ Settings</button>
+        <button class="btn gear-btn" v-if="canManage" type="button" title="Tenant leads settings" aria-label="Tenant leads settings" @click="tplOpen = true">⚙ Settings</button>
         <button class="btn btn-primary" v-if="canLog" data-tour="leads-new" @click="openNew()">+ Log inquiry</button>
         </div>
         <section class="card">
@@ -40,7 +40,8 @@
                     <option value="">{{ staff.length ? 'Assign to…' : 'No Operations staff yet' }}</option>
                     <option v-for="s in staff" :key="s.uid" :value="s.uid">{{ s.name }}</option>
                   </select>
-                  <span class="muted" v-else>Waiting for a Director</span></div>
+                  <button type="button" class="btn take-btn" v-else-if="canTake(ld)" @click.stop="take(ld)" @keydown.stop :disabled="busy">Assign to me</button>
+                  <span class="muted" v-else>Waiting to be assigned</span></div>
               </div>
               <div class="ld-look">{{ ld.lookingFor }}</div>
               <div class="ld-dates">
@@ -78,7 +79,8 @@
                         </select>
                       </template>
                       <span v-if="ld.assignedTo">{{ ld.assignedTo }}</span>
-                      <span class="muted" v-show="!ld.assignedTo && !canAssign">Waiting for a Director</span>
+                      <button type="button" class="btn take-btn" v-if="canTake(ld)" @click.stop="take(ld)" :disabled="busy">Assign to me</button>
+                      <span class="muted" v-else-if="!ld.assignedTo && !canAssign">Waiting to be assigned</span>
                     </td>
                     <td><span class="pill lead-pill" :class="STATUS[ld.status][1]">{{ statusParts(ld.status)[0] }}<small v-if="statusParts(ld.status)[1]">{{ statusParts(ld.status)[1] }}</small></span></td>
                     <td>{{ short(ld.created) }}</td>
@@ -94,8 +96,9 @@
                         <option value="">{{ staff.length ? 'Assign to…' : 'No Operations staff yet' }}</option>
                         <option v-for="s in staff" :key="s.uid" :value="s.uid">{{ s.name }}</option>
                       </select>
+                      <button type="button" class="btn take-btn" v-if="canTake(ld)" @click.stop="take(ld)" :disabled="busy">Assign to me</button>
                       <div class="mc-sub" v-if="ld.reachedOut || needsReach(ld)">{{ ld.reachedOut ? `Reached out ${short(ld.reachedOut)}` : 'Not reached out' }}</div>
-                      <div class="mc-line"><b v-if="ld.assignedTo">{{ ld.assignedTo }}</b><span class="muted" v-else>{{ canAssign ? 'Not assigned' : 'Waiting for a Director' }}</span><span class="muted">{{ `Came in ${short(ld.created)} · Updated ${short(ld.updated)}` }}</span></div>
+                      <div class="mc-line"><b v-if="ld.assignedTo">{{ ld.assignedTo }}</b><span class="muted" v-else>{{ canAssign || canTake(ld) ? 'Not assigned' : 'Waiting to be assigned' }}</span><span class="muted">{{ `Came in ${short(ld.created)} · Updated ${short(ld.updated)}` }}</span></div>
                     </div><ViewChevron :label="`Open inquiry ${ld.id}`" @click.stop="go('lead', ld.id)" /></div></td>
                   </tr>
                 </template>
@@ -211,7 +214,8 @@
               <span>{{ `${lead.id} · ${lead.source}${lead.chatSite ? ` (${lead.chatSite})` : ''}` }}</span>
               <span>Assigned <b>{{ lead.assignedTo || 'nobody yet' }}</b></span>
               <span>Came in <b>{{ short(lead.created) }}</b></span>
-              <span>Reached out <b :class="{ noreach: !lead.reachedOut && needsReach(lead) }">{{ lead.reachedOut ? short(lead.reachedOut) : 'Not yet' }}</b></span>
+              <span>Reached out <b :class="{ noreach: !lead.reachedOut && needsReach(lead) }">{{ lead.reachedOut ? short(lead.reachedOut) + (reachedVia ? ` · ${reachedVia}` : '') : 'Not yet' }}</b>
+                <button type="button" class="editlink reach-link" v-if="canWork(lead) && lead.status !== 'booked'" @click="openReach()">{{ lead.reachedOut ? 'Change' : 'Mark as reached out' }}</button></span>
               <span>Updated <b>{{ short(lead.updated) }}</b></span>
             </div>
           </div>
@@ -265,9 +269,17 @@
                   <button class="btn btn-primary" @click="submitNote()" :disabled="busy || !canSubmitNote">{{ upd.status !== lead.status ? `Move to ${STATUS[upd.status][0]}` : 'Add note' }}</button></div>
               </div>
               <div class="notice error" v-show="formError && !editing">{{ formError }}</div>
-              <div class="nt" v-for="(n, i) in notes" :key="n.key" :class="{ latest: i === 0 }">
+              <div class="nt" v-for="(n, i) in notes" :key="n.key" :class="{ latest: i === 0 && noteEdit?.key !== n.key }">
                 <span class="nt-av" :style="{ background: avatarColor(n.by) }">{{ (n.by || '?').charAt(0).toUpperCase() }}</span>
-                <div><div><span class="nt-who">{{ n.by }}</span><span class="nt-when">{{ stamp(n.at) }}</span><span class="nt-tag" v-if="i === 0">LATEST</span></div><p>{{ n.text }}</p></div>
+                <div class="nt-body">
+                  <div class="nt-top"><div><span class="nt-who">{{ n.by }}</span><span class="nt-when">{{ stamp(n.at) }}{{ n.edited ? ' · Edited' : '' }}</span><span class="nt-tag" v-if="i === 0">LATEST</span></div>
+                    <div class="nt-tools" v-if="canChangeNote(n) && noteEdit?.key !== n.key"><button type="button" title="Edit note" aria-label="Edit note" @click="noteEdit = { key: n.key, text: n.text }" :disabled="busy"><Icon name="pencil" /></button><button type="button" title="Delete note" aria-label="Delete note" @click="deleteNote(n)" :disabled="busy"><Icon name="trash" /></button></div></div>
+                  <p v-if="noteEdit?.key !== n.key">{{ n.text }}</p>
+                  <template v-else>
+                    <textarea class="input nt-edit" v-model="noteEdit.text" rows="3" aria-label="Edit note" @keydown.esc.stop.prevent="noteEdit = null"></textarea>
+                    <div class="nt-acts"><button type="button" class="btn" @click="noteEdit = null" :disabled="busy">Cancel</button><button type="button" class="btn btn-primary" @click="saveNote(n)" :disabled="busy || !noteEdit.text.trim() || noteEdit.text.trim() === n.text">Save note</button></div>
+                  </template>
+                </div>
               </div>
               <p class="muted sm" v-if="!notes.length">No notes yet.</p>
             </section>
@@ -315,6 +327,7 @@
               <div class="comp-split">
                 <div class="field"><label for="uAssign">Assigned to</label>
                   <OptionPicker class="fld-pick" searchable v-model="upd.assignedToUid" :disabled="!canAssign" :options="[{ value: '', label: canAssign && !staff.length ? 'No Operations staff yet' : 'Not assigned' }, ...(lead.assignedToUid && !staff.some(x => x.uid === lead.assignedToUid) ? [{ value: lead.assignedToUid, label: lead.assignedTo }] : []), ...staff.map(x => ({ value: x.uid, label: x.name }))]" label="Assigned to" /></div>
+                <button type="button" class="btn" v-if="canTake(lead)" @click="take(lead)" :disabled="busy">Assign to me</button>
                 <div class="actions upd-actions" v-if="assignDirty"><button class="btn btn-primary" @click="saveUpdate()" :disabled="busy">Save assignment</button><button class="btn" @click="discardUpdate()" :disabled="busy">Cancel</button></div>
                 <hr class="comp-hr" v-if="canSeeContact(lead) && (lead.phone || lead.email) && lead.status !== 'booked'"><button class="btn btn-primary wa-btn" v-if="canSeeContact(lead) && (lead.phone || lead.email) && lead.status !== 'booked'" @click="openContact(lead)">Contact</button>
               </div>
@@ -355,7 +368,18 @@
     </div>
 
     <LeadContactDialog v-if="contactLead" :lead="contactLead" :my-name="myName" :busy="busy" @close="contactLead = null" @sent="onSent" @call="saveCall" />
-    <LeadSettingsDialog v-if="tplOpen" :my-name="myName" @sources="sources = $event" @close="tplOpen = false" />
+    <LeadSettingsDialog v-if="tplOpen" :my-name="myName" :staff="staff" @sources="sources = $event" @assigning="assigning = $event" @close="tplOpen = false" />
+    <!-- 28 Dec 2026: contacted outside the PMS (own phone, walk-in): set, change or clear the Reached out date by hand -->
+    <div class="modal-back" v-if="reach && lead" @click.self="reach = null" v-esc="() => { reach = null }">
+      <div class="modal" role="dialog" aria-label="When did you reach out?" style="max-width:480px;width:calc(100% - 32px)">
+        <h2>When did you reach out?</h2>
+        <p class="help">Use this if you contacted the tenant outside the PMS.</p>
+        <div class="reach-ways" role="radiogroup" aria-label="How"><button type="button" role="radio" v-for="w in REACH_WAYS" :key="w" :class="{ on: reach.way === w }" :aria-checked="reach.way === w" @click="reach.way = w">{{ w }}</button></div>
+        <div class="field"><label for="reachDate">Date</label><input class="input" id="reachDate" type="date" v-model="reach.date" :max="today()"></div>
+        <div class="notice error" v-if="reach.err">{{ reach.err }}</div>
+        <div class="modal-foot"><button type="button" class="editlink" v-if="lead.reachedOut" @click="saveReach(true)" :disabled="busy">Set back to Not yet</button><span style="flex:1"></span><button class="btn" @click="reach = null" :disabled="busy">Cancel</button><button class="btn btn-primary" @click="saveReach()" :disabled="busy || !reach.date">Save</button></div>
+      </div>
+    </div>
     <!-- After Open WhatsApp / Open email: neither can tell us it was sent, so the person confirms (Khairul, 21 Dec 2026) -->
     <div class="modal-back" v-if="pendingSend">
       <div class="modal" role="dialog" aria-label="Did you send it?" style="max-width:440px;width:calc(100% - 32px)">
@@ -384,7 +408,8 @@ import PropertyPicker from '@/components/PropertyPicker.vue';
 import FormField from '@/components/FormField.vue';
 import LeadContactDialog from '@/components/leads/LeadContactDialog.vue';
 import LeadSettingsDialog from '@/components/leads/LeadSettingsDialog.vue';
-import { loadSources } from '@/lib/lead-contact.js';
+import { loadSources, loadAssigning } from '@/lib/lead-contact.js';
+import { can, dirLike } from '@/lib/access.js';
 import { askConfirm } from '@/lib/confirm.js';
 import { audit, friendlyError, loadProperties } from '@/lib/finance-data.js';
 import { stateChoices, statesOf, stateOf } from '@/lib/states.js';
@@ -409,6 +434,7 @@ const FILTERS = [{ key: 'all', label: 'All' }, { key: 'new', label: 'New' }, { k
   { key: 'booked', label: 'Booked' }, { key: 'uninterested', label: 'Uninterested' }, { key: 'noreach', label: 'Not reached out' }];
 const STEPS = ['Customer', 'Enquiry', 'Follow-up'];
 const ASSIGNERS = ['director', 'branchDirector'];
+const REACH_WAYS = ['WhatsApp', 'Email', 'Phone call', 'In person'];
 const LOGGERS = ['director', 'branchDirector'];
 const SOURCES = ['Walk-in', 'Phone call', 'WhatsApp', 'Referral', 'Agent', 'Website chat', 'Other'];   // Website chat: Shortzy (1 Dec 2026)
 const LIST_LIMIT = 500;
@@ -446,7 +472,7 @@ export default {
   },
   data() {
     return {
-      nextOpen: false, chatOpen: false, contactLead: null, pendingSend: null, view2: savedView(), tplOpen: false, sources: [...SOURCES], step: 1, STEPS, actOpen: true, STATUS, FILTERS, SOURCES, PICKABLE,
+      nextOpen: false, chatOpen: false, contactLead: null, pendingSend: null, reach: null, noteEdit: null, REACH_WAYS, assigning: { selfAssign: false, pics: [] }, view2: savedView(), tplOpen: false, sources: [...SOURCES], step: 1, STEPS, actOpen: true, STATUS, FILTERS, SOURCES, PICKABLE,
       leads: [], staff: [], properties: [], tenant: null, booking: null, tenantStays: 0, known: null,
       view: 'list', lead: null, newOpen: false, newStart: '', filter: 'all', search: '', okMsg: '', formError: '', error: '', loading: true, busy: false,
       form: {}, upd: {}, ezeeAdd: '', editing: false, edit: {}
@@ -486,10 +512,22 @@ export default {
     statusOptions() { const k = this.lead?.status; return [...(PICKABLE.includes(k) ? [] : [{ value: k, label: STATUS[k][0] }]), ...PICKABLE.map(v => ({ value: v, label: STATUS[v][0] }))]; },
     canSubmitNote() { const l = this.lead, u = this.upd; return !!l && !!u && (u.status !== l.status || !!(u.note || '').trim()); },
     // Notes and Activity come from lead.history: an entry made by the note box has kind 'note'; older entries are told apart by their wording (splitEntry)
-    notes() { return (this.lead?.history || []).flatMap((h, i) => { const e = this.splitEntry(h); return e.note ? [{ key: i, by: h.by, at: h.at, text: e.note }] : []; }).reverse(); },
+    notes() { return (this.lead?.history || []).flatMap((h, i) => { const e = this.splitEntry(h); return e.note ? [{ key: i, by: h.by, at: h.at, text: e.note, uid: h.uid || '', edited: !!h.editedAt, src: h }] : []; }).reverse(); },
     acts() { return (this.lead?.history || []).flatMap(h => { const e = this.splitEntry(h); return e.sys ? [{ text: e.sys, at: h.at, by: h.by, cls: this.evClass({ text: e.sys }) }] : []; }).reverse(); },
     assignDirty() { const l = this.lead, u = this.upd; return !!l && !!u && (u.assignedToUid || '') !== (l.assignedToUid || ''); },
-    canAssign() { return ASSIGNERS.includes(me.role); },
+    // 28 Dec 2026: canManage = Directors (Settings, delete); canAssign = they and the people in charge (Settings > Assigning);
+    // canSelf = Tenant Leads Full may take a lead nobody has. KEEP IN STEP WITH offlineInquiries in the rules (Draft 1.86).
+    canManage() { return ASSIGNERS.includes(me.role); },
+    canAssign() { return this.canManage || (can(me, 'offlineInquiries.edit') && this.assigning.pics.includes(me.user?.uid)); },
+    canSelf() { return !this.canAssign && this.assigning.selfAssign && can(me, 'offlineInquiries.edit'); },
+    // How they were reached, when the date was set by hand (its line in Activity)
+    reachedVia() {
+      for (const h of [...(this.lead?.history || [])].reverse()) {
+        if (/^Reached out set back/.test(h.text || '')) return '';
+        const m = /^Reached out by (.+) on /.exec(h.text || ''); if (m) return m[1];
+      }
+      return '';
+    },
     canLog() { return LOGGERS.includes(me.role); },
     who() { const t = this.tenant, l = this.lead || {}; return t ? { name: t.name, phone: t.phone, email: t.email } : { name: l.contactName, phone: l.phone, email: l.email }; },
   },
@@ -555,8 +593,9 @@ export default {
       this.$router.push({ query, state: { okMsg: this.okMsg } });
     },
     async show(view, id) {
-      this.formError = ''; this.editing = false;
+      this.formError = ''; this.editing = false; this.noteEdit = null; this.reach = null;
       try {
+        this.assigning = await loadAssigning();
         if (view === 'list') await Promise.all([this.loadList(), this.loadStaff()]);
         if (view === 'new') {
           if (!this.canLog) view = 'list';
@@ -595,7 +634,7 @@ export default {
       // 20 Nov 2026 (Khairul): base setting is Operations only (ASSIGN_ROLES = ['operations']); opened to all active staff for now
       const snap = await getDocs(ASSIGN_ROLES ? query(collection(db, 'users'), where('role', 'in', ASSIGN_ROLES), where('active', '==', true)) : collection(db, 'users'));
       this.staff = snap.docs.map(d => ({ uid: d.id, ...d.data() })).filter(u => u.active !== false && u.role && u.role !== 'ai')
-        .map(u => ({ uid: u.uid, name: u.displayName || u.email || u.uid })).sort((a, b) => a.name.localeCompare(b.name));
+        .map(u => ({ uid: u.uid, name: u.displayName || u.email || u.uid, full: can(u, 'offlineInquiries.edit'), director: dirLike(u) })).sort((a, b) => a.name.localeCompare(b.name));
     },
     async loadLead(id) {
       this.lead = null; this.tenant = null; this.booking = null; this.tenantStays = 0;
@@ -636,7 +675,7 @@ export default {
       if (/^Logged/.test(t)) return { sys: this.evText(h) };
       const m = /^((?:(?:Assigned to|Unassigned|Status:)[^.]*\.\s*)+)([\s\S]*)$/.exec(t);
       if (m) return { sys: m[1].trim(), ...(m[2].trim() ? { note: m[2].trim() } : {}) };
-      if (/^(Assigned|Unassigned|Status:|Linked eZee|Updated tenant|Updated the customer|WhatsApp sent|Email sent|Phone call:|Moved the card|Booking)/.test(t)) return { sys: t };
+      if (/^(Assigned|Unassigned|Status:|Linked eZee|Updated tenant|Updated the customer|WhatsApp sent|Email sent|Phone call:|Moved the card|Booking|Reached out (?:by|set back)|Deleted a note\.)/.test(t)) return { sys: t };
       return { note: t };
     },
     avatarColor(name) { const c = ['#c4432a', '#2c5aa0', '#2fa36b', '#7c5cc4', '#b7791f', '#0e7490']; let n = 0; for (const ch of String(name || '')) n = (n + ch.charCodeAt(0)) % 997; return c[n % c.length]; },
@@ -647,7 +686,7 @@ export default {
       const w = /^(Logged by [^:]*? chat):\s/.exec(t); if (w) return w[1] + '.';
       const l = /^(Logged the inquiry[^.]*\.)\s+[\s\S]+$/.exec(t); return l ? l[1] : t;
     },
-    evClass(h) { const t = String(h.text || ''); return /^(WhatsApp sent|Email sent|Phone call:)/.test(t) ? 'w' : /^Assigned|^Unassigned|Assigned to/.test(t) ? 'a' : /^Logged/.test(t) ? 'm' : ''; },
+    evClass(h) { const t = String(h.text || ''); return /^(WhatsApp sent|Email sent|Phone call:|Reached out by)/.test(t) ? 'w' : /^Assigned|^Unassigned|Assigned to/.test(t) ? 'a' : /^Logged/.test(t) ? 'm' : ''; },
     setView(v) { this.view2 = v; try { localStorage.setItem(VIEW_KEY, v); } catch { /* not remembered */ } },
     openContact(ld) { this.contactLead = ld; },
     // WhatsApp or the email app was opened: remember what, and ask "Did you send it?"
@@ -754,7 +793,7 @@ export default {
       return m ? m[1].trim() : '';
     },
     // 30 Nov 2026 (Khairul): Directors and Branch Directors; never a lead with a booking (Booked or Awaiting payment)
-    canDelete(ld) { return this.canAssign && !ld.bookingId && ld.status !== 'booked'; },
+    canDelete(ld) { return this.canManage && !ld.bookingId && ld.status !== 'booked'; },
     async deleteLead() {
       const ld = this.lead;
       if (!this.canDelete(ld)) return;
@@ -777,7 +816,88 @@ export default {
     // 21 Dec 2026 (Khairul): after every save the lead's card on the TMS board Tenant Leads is made or updated. A failure never blocks the save.
     toTms(id) { syncTenantLead(id).catch(e => { console.error('Task system sync failed:', e); toast(`${id} saved. Its task system card will update on the next change (${e.message}).`); }); },
     canBook(ld) { return ld.status === 'interested' && !ld.bookingId && this.canSeeContact(ld); },
-    entry(text) { return { at: nowIso(), by: me.name, text }; },
+    entry(text) { return { at: nowIso(), by: me.name, uid: me.user.uid, text }; },
+    today() { return nowIso().slice(0, 10); },
+    // Who may change a lead (status, notes, reached out): as the rules' offlineInquiries update
+    canWork(ld) { return CONTACT_ALL.includes(me.role) || me.role === 'operations' || this.isMine(ld); },
+    canTake(ld) { return this.canSelf && !ld.assignedToUid && !ld.assignedTo; },
+    // Your own notes; Directors any. Entries before 28 Dec 2026 have no uid, so they go by name.
+    canChangeNote(n) { return this.canWork(this.lead) && (this.canManage || (n.uid ? n.uid === me.user.uid : n.by === me.name)); },
+
+    openReach() { this.reach = { way: this.reachedVia || 'WhatsApp', date: (this.lead.reachedOut || nowIso()).slice(0, 10), err: '' }; },
+    async saveReach(clear = false) {
+      const ld = this.lead, r = this.reach; if (!r || this.busy) return;
+      if (!clear && (!r.date || r.date > this.today())) return r.err = 'Choose today or an earlier date.';
+      const h = this.entry(clear ? 'Reached out set back to Not yet.' : `Reached out by ${r.way} on ${this.short(r.date)}.`);
+      const at = clear ? null : r.date === this.today() ? new Date() : new Date(`${r.date}T12:00:00`);
+      this.busy = true; r.err = '';
+      try {
+        const b = writeBatch(db);
+        b.update(doc(db, 'offlineInquiries', ld.id), { reachedOutAt: at, updatedAt: serverTimestamp(), history: arrayUnion(h) });
+        audit(b, me, { action: 'offlineInquiry.reachedOut', entity: `offlineInquiries/${ld.id}`, changes: [{ field: 'reachedOut', old: ld.reachedOut || null, new: clear ? null : `${r.date} (${r.way})` }] });
+        await b.commit();
+        this.toTms(ld.id);
+        Object.assign(ld, { reachedOut: clear ? '' : r.date, updated: h.at });
+        ld.history.push(h);
+        this.reach = null;
+        toast(clear ? `${ld.id}: set back to Not yet.` : `${ld.id}: reached out date saved.`);
+      } catch (e) { r.err = friendlyError(e, 'save the reached out date'); }
+      this.busy = false;
+    },
+
+    // Notes live in the lead's history list. Read it again inside a transaction, so a line someone just added is never lost.
+    async changeNote(n, text) {
+      const ld = this.lead, ref = doc(db, 'offlineInquiries', ld.id), now = nowIso();
+      const same = h => h.at === n.src.at && h.by === n.src.by && h.text === n.src.text;
+      const history = await runTransaction(db, async tx => {
+        const list = [...((await tx.get(ref)).data()?.history || [])];
+        const i = list[n.key] && same(list[n.key]) ? n.key : list.findIndex(same);
+        if (i < 0) throw stop('This note was changed or deleted by someone else. Reload the page to see the latest.');
+        const h = list[i], sys = h.kind === 'note' ? '' : this.splitEntry(h).sys || '';   // older lines hold a status change and a note together
+        list.splice(i, 1, ...(sys ? [{ ...h, text: sys }] : []), ...(text ? [{ ...h, text, kind: 'note', editedAt: now }] : []));
+        if (!text) list.push(this.entry('Deleted a note.'));
+        tx.update(ref, { history: list, updatedAt: serverTimestamp() });
+        audit(tx, me, { action: text ? 'offlineInquiry.noteEdit' : 'offlineInquiry.noteDelete', entity: `offlineInquiries/${ld.id}`, changes: [{ field: 'note', old: n.text, new: text || null }] });
+        return list;
+      });
+      Object.assign(ld, { history, updated: now });
+      this.toTms(ld.id);
+    },
+    async saveNote(n) {
+      const text = (this.noteEdit?.text || '').trim(); if (!text || this.busy) return;
+      this.busy = true; this.formError = '';
+      try { await this.changeNote(n, text); this.noteEdit = null; toast('Note saved.'); }
+      catch (e) { this.formError = errText(e, 'save the note'); }
+      this.busy = false;
+    },
+    async deleteNote(n) {
+      if (this.busy || !(await askConfirm({ title: 'Delete this note?', message: `"${n.text.length > 120 ? n.text.slice(0, 120) + '…' : n.text}" will be removed. This can't be undone.`, confirmText: 'Delete note', danger: true }))) return;
+      this.busy = true; this.formError = '';
+      try { await this.changeNote(n, ''); this.noteEdit = null; toast('Note deleted.'); }
+      catch (e) { this.formError = errText(e, 'delete the note'); }
+      this.busy = false;
+    },
+
+    // Assign to me: a transaction, so two people pressing at once can't both get the lead
+    async take(ld) {
+      if (this.busy || !this.canTake(ld)) return;
+      const h = this.entry(`Assigned to ${me.name}.`), ref = doc(db, 'offlineInquiries', ld.id);
+      this.busy = true; this.error = ''; this.formError = '';
+      try {
+        await runTransaction(db, async tx => {
+          const d = (await tx.get(ref)).data() || {};
+          if (d.assignedToUid) throw stop(`${ld.id} was just assigned to ${d.assignedToName || 'someone else'}.`);
+          tx.update(ref, { assignedToUid: me.user.uid, assignedToName: me.name, updatedAt: serverTimestamp(), history: arrayUnion(h) });
+          audit(tx, me, { action: 'offlineInquiry.assign', entity: `offlineInquiries/${ld.id}`, changes: [{ field: 'assignedTo', old: null, new: me.name }] });
+        });
+        this.toTms(ld.id);
+        toast.ok(`${ld.id} is assigned to you.`);
+        // Phone, email and the website chat open up now that it is theirs; a note being typed stays
+        if (this.view === 'lead') { const { note, status } = this.upd; await this.loadLead(ld.id); if (this.lead) this.upd = { assignedToUid: this.lead.assignedToUid || '', status, note }; }
+        else await this.loadList();
+      } catch (e) { toast(errText(e, 'assign the inquiry')); }
+      this.busy = false;
+    },
 
     async assign(ld, uid) {
       const who = this.staff.find(s => s.uid === uid);
@@ -1169,6 +1289,19 @@ export default {
     .nt.latest { background: #fffbea; border-color: #f3e3a1; color: #1a2230; }
     .nt p { margin: 4px 0 0; font-size: 15px; white-space: pre-wrap; overflow-wrap: anywhere; }
     .nt-av { width: 32px; height: 32px; border-radius: 50%; color: #fff; display: inline-flex; align-items: center; justify-content: center; font-size: 13px; font-weight: 700; flex: none; }
+    .nt-body { flex: 1; min-width: 0; }
+    .nt-top { display: flex; justify-content: space-between; align-items: flex-start; gap: 6px 12px; }
+    .nt-tools { display: flex; gap: 4px; flex: none; margin: -4px -6px 0 0; }
+    .nt-tools button { border: 0; background: none; color: var(--accent); font-size: 16px; line-height: 1; cursor: pointer; width: 34px; height: 34px; padding: 0; border-radius: 8px; display: inline-flex; align-items: center; justify-content: center; }
+    .nt-tools button:hover { background: var(--accent-soft); }
+    .nt.latest .nt-tools button { color: #b03a22; } .nt.latest .nt-tools button:hover { background: #fdecc8; }
+    .nt-edit { width: 100%; margin-top: 8px; resize: vertical; line-height: 1.45; }
+    .nt-acts { display: flex; justify-content: flex-end; gap: 8px; margin-top: 8px; }
+    .reach-link { margin-left: 6px; }
+    .reach-ways { display: flex; gap: 8px; flex-wrap: wrap; margin: 14px 0; }
+    .reach-ways button { border: 1px solid var(--border); background: var(--surface); color: var(--text); border-radius: 10px; padding: 8px 14px; font: inherit; font-weight: 600; font-size: 14px; cursor: pointer; }
+    .reach-ways button.on { border-color: var(--accent); background: var(--accent-soft); color: var(--accent); }
+    .take-btn { padding: 5px 12px; min-height: 34px; font-size: 13px; border-color: var(--accent); color: var(--accent); white-space: nowrap; }
     .nt-who { font-weight: 700; } .nt-when { color: var(--muted); font-size: 12.5px; margin-left: 8px; }
     .nt.latest .nt-when { color: #6b7280; }
     .nt-tag { font-size: 11px; font-weight: 700; letter-spacing: .05em; color: #8a5a00; background: #fdecc8; border-radius: 6px; padding: 2px 7px; margin-left: 8px; }

@@ -38,6 +38,20 @@ export async function saveSources(list, by) {
   await setDoc(doc(db, 'leadTemplates', 'sources'), { items, updatedAt: serverTimestamp(), updatedBy: by || '' });
   return items;
 }
+// Who may assign tenant leads (28 Dec 2026): leadTemplates/assign { selfAssign, pics: [uid] } (Directors edit, rules Draft 1.86).
+// Directors and Branch Directors always assign. pics: staff with Tenant Leads Full who may assign any lead to anyone.
+// selfAssign: staff with Tenant Leads Full may take a lead nobody has yet. No document saved yet = on, no pics.
+export async function loadAssigning() {
+  try {
+    const s = await getDoc(doc(db, 'leadTemplates', 'assign')), d = s.exists() ? s.data() : {};
+    return { selfAssign: d.selfAssign !== false, pics: Array.isArray(d.pics) ? d.pics.filter(x => typeof x === 'string' && x) : [] };
+  } catch (e) { return { selfAssign: false, pics: [] }; }   // not readable: nobody extra may assign
+}
+export async function saveAssigning({ selfAssign, pics }, by) {
+  const clean = { selfAssign: !!selfAssign, pics: [...new Set(pics)].slice(0, 30) };
+  await setDoc(doc(db, 'leadTemplates', 'assign'), { ...clean, updatedAt: serverTimestamp(), updatedBy: by || '' });
+  return clean;
+}
 export const TEMPLATE_FIELDS = ['{name}', '{lookingFor}', '{property}', '{leadNo}', '{assignedTo}', '{myName}'];
 
 export async function loadTemplates(channel = 'whatsapp') {

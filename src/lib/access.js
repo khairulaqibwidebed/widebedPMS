@@ -111,6 +111,7 @@ export const ROW_HELP = {
   bookingSettings: 'The gear on Bookings: invoice header, default T&Cs and bank details.',
   tenantPortal: 'How many days before check-in and after check-out tenants can sign in to the tenant portal.',
   driveFolders: 'Base: see branches, their links, staff and Drive folders. Full: edit branches and folders.',
+  offlineInquiries: 'Base: see every lead. Full: also take leads nobody has yet. Tenant Leads > Settings sets who can assign to others.',
   agents: 'Base: agents and their contact details. Full: add and edit agents, see bank account numbers.',
   agreements: 'Base: see the records. Full: fill in, edit, generate and send agreements.',
   renewals: 'Base: see the renewals list. Full: renew, mark not renewing, set who is in charge.',
